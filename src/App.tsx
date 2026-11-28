@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, Check, CheckCheck,
@@ -10,7 +11,7 @@ import { useRestaurant } from './lib/useRestaurant'
 import type { Restaurant } from './lib/useRestaurant'
 import { itemIsDrink, itemTotal, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, recommendedPrepMinutes, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { Business, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
-import { analyze, dayKey, paymentTimes } from './lib/analytics'
+import { analyze, dayKey, paymentTimes, TZ } from './lib/analytics'
 import { OrderList } from './OrderList'
 import { Reports } from './Reports'
 import { Inventory } from './Inventory'
@@ -27,6 +28,14 @@ type Route = { page: Page; cashBusiness: Business | null; photo?: ReceiptPhoto |
 const number = (n: number) => displayNumber(n)
 const movementKindLabel = (kind: MovementKind) => ({ ingreso: 'Ingreso', gasto: 'Gasto', retiro: 'Retiro', cobro: 'Cobro', correccion: 'Corrección', transferencia: 'Transferencia' }[kind])
 const dateTime = (d: string) => displayNumericText(new Date(d).toLocaleString('es-EC', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))
+const movementDayLabel = (key: string) => {
+  const todayKey = dayKey(new Date())
+  const yesterdayKey = dayKey(new Date(Date.now() - 24 * 60 * 60 * 1000))
+  if (key === todayKey) return 'Hoy'
+  if (key === yesterdayKey) return 'Ayer'
+  const [year, month, day] = key.split('-').map(Number)
+  return new Intl.DateTimeFormat('es-EC', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(Date.UTC(year, month - 1, day, 17)))
+}
 const today = () => displayNumericText(new Date().toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))
 const drinksTrackingStart = '2026-11-13' // Inicio del seguimiento acumulado de aguas y colas.
 const notificationsSeenKey = 'palatto:notifications-seen'
@@ -1374,16 +1383,21 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
       {!visibleMovements.length
         ? <p className="empty-line">Aquí verás cada ingreso, gasto, retiro y cobro.</p>
         : <ul className="movement-list">
-            {visibleMovements.map(movement => {
+            {visibleMovements.map((movement, index) => {
               const photo = movement.receipt ? movementPhoto(movement) : null
-              return <li className="movement" key={movement.id}>
-                <button type="button" className="movement-open" onClick={() => openMovement(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
-                  <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowUpRight size={18}/> : <ArrowRight size={18}/>}</span>
-                  <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)}{cashOnly ? ' · Efectivo' : ` · ${movement.method === 'efectivo' ? 'Efectivo' : 'Transferencia'}`}</small>{(() => { const actor = app.data.profiles.find(person => person.id === movement.actor); return actor ? <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small> : null })()}</div>
-                  {photo && <span className="movement-photo-indicator" title="Tiene foto adjunta" aria-hidden="true"><ImageIcon size={16}/></span>}
-                  <b className={movement.amount < 0 ? 'negative' : 'positive'}>{movement.amount > 0 ? '+' : '−'}{money(Math.abs(movement.amount))}</b>
-                </button>
-              </li>
+              const date = dayKey(movement.created_at)
+              const previousDate = index > 0 ? dayKey(visibleMovements[index - 1].created_at) : null
+              return <Fragment key={movement.id}>
+                {date !== previousDate && <li className="movement-date-separator"><span>{movementDayLabel(date)}</span></li>}
+                <li className="movement">
+                  <button type="button" className="movement-open" onClick={() => openMovement(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
+                    <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowUpRight size={18}/> : <ArrowRight size={18}/>}</span>
+                    <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)}{cashOnly ? ' · Efectivo' : ` · ${movement.method === 'efectivo' ? 'Efectivo' : 'Transferencia'}`}</small>{(() => { const actor = app.data.profiles.find(person => person.id === movement.actor); return actor ? <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small> : null })()}</div>
+                    {photo && <span className="movement-photo-indicator" title="Tiene foto adjunta" aria-hidden="true"><ImageIcon size={16}/></span>}
+                    <b className={movement.amount < 0 ? 'negative' : 'positive'}>{movement.amount > 0 ? '+' : '−'}{money(Math.abs(movement.amount))}</b>
+                  </button>
+                </li>
+              </Fragment>
             })}
           </ul>}
     </section>

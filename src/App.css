@@ -1734,6 +1734,9 @@ dialog.native-dialog.dialog-large {
 .report-net span { color: var(--ink); font-weight: 800; }
 
 .movement-list { list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; }
+.movement-date-separator { display: flex; align-items: center; gap: 12px; margin: 18px 0 5px; color: var(--muted); font-size: .76rem; font-weight: 800; text-transform: capitalize; }
+.movement-date-separator::before, .movement-date-separator::after { content: ''; flex: 1; height: 1px; background: var(--line-strong); }
+.movement-date-separator:first-child { margin-top: 8px; }
 .movement {
   display: flex;
   align-items: center;
