@@ -13,6 +13,16 @@ node_modules
 dist
 dist-ssr
 *.local
+.palatto-signing/
+.gradle-apk-cache/
+android/android.keystore
+android/*.apk*
+android/*.aab
+android/.gradle/
+android/build/
+android/app/build/
+android/app-release-*.apk
+android/app-release-*.aab
 
 # Editor directories and files
 .vscode/*
@@ -24,3 +34,5 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+android/Palatto.apk
+android/app-release-unsigned-aligned.apk

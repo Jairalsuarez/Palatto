@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.vercel.palatto.twa",
+      "sha256_cert_fingerprints": [
+        "9D:BF:90:06:B2:C7:DC:E3:D8:55:9E:E4:6E:B9:DE:F2:6F:20:D7:50:4A:02:F5:7E:7A:3E:A7:1F:7A:5C:C4:88"
+      ]
+    }
+  }
+]
