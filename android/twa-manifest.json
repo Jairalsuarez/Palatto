@@ -19,8 +19,8 @@
     "path": "C:\\Users\\jaira\\Documents\\PROYECTOS\\Palatto\\android\\android.keystore",
     "alias": "palatto-key"
   },
-  "appVersionName": "3",
-  "appVersionCode": 3,
+  "appVersionName": "4",
+  "appVersionCode": 4,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
   "webManifestUrl": "https://palatto.vercel.app/manifest.webmanifest",
@@ -42,5 +42,5 @@
   "fileHandlers": [],
   "launchHandlerClientMode": "",
   "displayOverride": [],
-  "appVersion": "3"
+  "appVersion": "4"
 }

@@ -82,10 +82,14 @@ public class DelegationService extends
                 .putExtra(KitchenAlertActivity.EXTRA_PLATFORM_TAG, platformTag)
                 .putExtra(KitchenAlertActivity.EXTRA_PLATFORM_ID, platformId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        if (notification.contentIntent != null) {
-            alertIntent.putExtra(KitchenAlertActivity.EXTRA_OPEN_INTENT, notification.contentIntent);
-        }
         int requestCode = platformId == 0 ? platformTag.hashCode() : platformId;
+        PendingIntent appOpenIntent = PendingIntent.getActivity(
+                this, requestCode + 1,
+                new Intent(this, LauncherActivity.class)
+                        .setData(Uri.parse("https://palatto.vercel.app/"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        alertIntent.putExtra(KitchenAlertActivity.EXTRA_OPEN_INTENT, appOpenIntent);
         PendingIntent fullScreenIntent = PendingIntent.getActivity(
                 this, requestCode, alertIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -109,14 +113,14 @@ public class DelegationService extends
         } else if (overlayAllowed && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             builder.setSound(null);
         }
-        if (notification.contentIntent != null) builder.setContentIntent(notification.contentIntent);
+        builder.setContentIntent(appOpenIntent);
 
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         manager.notify(platformTag, platformId, builder.build());
 
         if (overlayAllowed) {
             handler.post(() -> showOverlay(platformTag, platformId, body,
-                    notification.contentIntent, notification, fullScreenIntent));
+                    appOpenIntent, notification, fullScreenIntent));
         }
         return true;
     }
