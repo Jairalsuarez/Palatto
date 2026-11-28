@@ -368,7 +368,7 @@ export function useRestaurant() {
                     if (error) throw error;
                     updatedOrder = refreshed as Order;
                 } else {
-                    savedId = String(await rpc('create_order_with_pickup_code', { ...args, p_prep_minutes: prepMinutes ?? null, p_require_pickup_code: requirePickupCode }));
+                    savedId = String(await rpc('create_order_with_pickup_code', { ...args, p_prep_minutes: prepMinutes ?? null, p_ask_kitchen: false, p_require_pickup_code: requirePickupCode }));
                 }
             }, order ? 'Pedido actualizado' : 'Pedido puesto en cola', () => ({
                 event: order ? 'order_updated' : 'order_created',

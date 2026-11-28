@@ -104,10 +104,11 @@ drop function if exists public.create_order_with_pickup_code(text,text,jsonb,boo
 drop function if exists public.create_order_with_pickup_code(text,text,jsonb,boolean,integer,boolean);
 create function public.create_order_with_pickup_code(
   p_customer text,p_notes text,p_items jsonb,p_takeaway boolean default false,
-  p_prep_minutes integer default null,p_require_pickup_code boolean default false
+  p_prep_minutes integer default null,p_ask_kitchen boolean default false,p_require_pickup_code boolean default false
 ) returns uuid language plpgsql security definer set search_path = '' as $$
 declare oid uuid;
 begin
+  if coalesce(p_ask_kitchen,false) then raise exception 'La solicitud de tiempo de cocina ya no está disponible.'; end if;
   oid := public.create_order(p_customer,p_notes,p_items,p_takeaway,p_prep_minutes);
   if coalesce(p_require_pickup_code,false) then
     update public.orders set security_code_enabled=true,security_code=lpad(floor(random()*100)::integer::text,2,'0')
@@ -116,8 +117,8 @@ begin
   end if;
   return oid;
 end $$;
-revoke all on function public.create_order_with_pickup_code(text,text,jsonb,boolean,integer,boolean) from public,anon;
-grant execute on function public.create_order_with_pickup_code(text,text,jsonb,boolean,integer,boolean) to authenticated;
+revoke all on function public.create_order_with_pickup_code(text,text,jsonb,boolean,integer,boolean,boolean) from public,anon;
+grant execute on function public.create_order_with_pickup_code(text,text,jsonb,boolean,integer,boolean,boolean) to authenticated;
 
 -- Drop the old approval APIs and guards; no order should wait for a cook response.
 drop trigger if exists guard_pending_kitchen_request_changes on public.orders;
