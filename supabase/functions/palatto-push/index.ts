@@ -30,6 +30,7 @@ type Details = {
   name?: string
   paid?: boolean
   received?: boolean
+  delivered?: boolean
   reconciliationId?: string
   cashBalance?: number
   transferBalance?: number
@@ -55,7 +56,7 @@ function buildNotice(event: string, details: Details) {
     case 'order_updated':
       return { title: 'Pedido actualizado', body: `${orderLabel(details)} se actualizó.`, push: true }
     case 'order_paid':
-      return { title: 'Pedido cobrado', body: `${orderLabel(details)} · ${amount || 'Cobrado'} en ${details.method === 'efectivo + transferencia' ? 'efectivo y transferencia' : methodLabel(details.method)}.`, push: true }
+      return { title: details.delivered ? 'Pedido cobrado y entregado' : 'Pedido cobrado', body: `${orderLabel(details)} · ${amount || 'Cobrado'} en ${details.method === 'efectivo + transferencia' ? 'efectivo y transferencia' : methodLabel(details.method)}${details.delivered ? ' · Entregado' : ''}.`, push: true }
     case 'order_delivered':
       return { title: 'Pedido entregado', body: `${orderLabel(details)} fue marcado como entregado.`, push: true }
     case 'split_payment':
@@ -203,7 +204,7 @@ Deno.serve(async request => {
       if (!publicKey || !privateKey) return reply({ ok: true, notified, sent: 0, reason: 'push_not_configured' })
       // Every active account should receive activity notifications, including
       // the account that performed the action. A user may have several devices.
-      let recipientsQuery = admin.from('profiles').select('id').eq('active', true)
+      const recipientsQuery = admin.from('profiles').select('id').eq('active', true)
       const { data: recipients, error: recipientsError } = await recipientsQuery
       if (recipientsError) throw recipientsError
       if (!recipients?.length) {

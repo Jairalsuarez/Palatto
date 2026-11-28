@@ -219,7 +219,11 @@
 .pickup-code > b, .pickup-code > span { display: grid; gap: 2px; }
 .pickup-code small { color: var(--muted); font-size: .72rem; }
 .pickup-code > strong { color: var(--copper-dark); font-size: 1.4rem; letter-spacing: .12em; }
-.pickup-code-detail { flex-wrap: wrap; }
+.pickup-code-detail { flex-wrap: wrap; gap: 8px; padding: 8px 10px; }
+.pickup-code-detail > strong { font-size: 1.1rem; }
+.order-pickup-code { display: inline-flex; align-self: start; width: fit-content; gap: 7px; padding: 4px 9px; border-radius: 999px; }
+.order-pickup-code > b { display: inline; font-size: .68rem; }
+.order-pickup-code > strong { font-size: .92rem; letter-spacing: .08em; }
 .pickup-share { align-self: center; color: var(--copper-dark); font-size: .75rem; font-weight: 800; text-decoration: none; white-space: nowrap; }
 .pickup-share:hover { text-decoration: underline; }
 .collect-choice { display: flex; gap: 10px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }

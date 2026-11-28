@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import { Banknote, CheckCheck, ChevronRight, Download, Image as ImageIcon, Timer, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { displayNumber, displayNumericText, money, orderService, orderTotal } from './lib/domain'
+import { displayNumber, displayNumericText, itemIsDrink, money, orderService, orderTotal } from './lib/domain'
 import type { Method, Movement, Order, OrderPayment, Profile } from './lib/domain'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
@@ -69,6 +69,7 @@ export function OrderList({
       const items = order.items.reduce((count, item) => count + item.quantity, 0)
       const summary = order.items.map(item => `${displayNumber(item.quantity)} × ${item.name}`).join(' · ')
       const payable = !order.paid && canPay
+      const kitchenReady = order.status === 'completado' || !order.items.some(item => !itemIsDrink(item))
       const split = payments.filter(payment => payment.order_id === order.id)
       const splitPaid = split.reduce((sum, payment) => sum + payment.amount, 0)
       const orderValue = orderTotal(order)
@@ -126,29 +127,28 @@ export function OrderList({
           {!order.delivered_at && order.ready_at && <span className="order-prep-line"><span>Preparación estimada · {time(order.ready_at)}{order.prep_minutes ? ` · ${displayNumber(order.prep_minutes)} min` : ''}</span><PrepClock order={order}/></span>}
           <span className="order-items">{summary}</span>
           {(() => { const creator = profiles.find(profile => profile.id === order.created_by); return creator ? <span className="order-actor"><span className="actor-avatar">{creator.avatar_path && photoUrl ? <img src={photoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por {creator.name}</span> : null })()}
-          {order.security_code_enabled && order.security_code && <span className="pickup-code"><b>Código de retiro</b><strong>{order.security_code}</strong></span>}
+          {order.security_code_enabled && order.security_code && <span className="pickup-code order-pickup-code"><b>Código</b><strong>{order.security_code}</strong></span>}
           {order.notes && <span className="order-note-line">{order.notes}</span>}
           {!!split.length && <span className="order-split-line"><Users size={14} aria-hidden="true"/>{displayNumber(split.length)} {split.length === 1 ? 'pago' : 'pagos'} · falta {money(remaining)}</span>}
         </button>
         <div className="order-foot">
           <span className="order-total">{money(orderValue)}</span>
-          {payable
-            ? <button type="button" className="btn btn-money btn-sm" onClick={() => pay(order)}>
-                <Banknote size={17} aria-hidden="true"/>{split.length ? 'Cobrar resto' : 'Cobrar'}
-              </button>
-              : <div className="order-foot-actions">
-                {order.security_code_enabled && order.security_code && <a className="pickup-share" href={`https://wa.me/?text=${encodeURIComponent(`Gracias por tu compra, retira tu pedido con el siguiente código: ${order.security_code}`)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
-                {order.paid && !order.delivered_at && deliver && <button type="button" className="btn btn-primary btn-sm order-deliver-button" onClick={() => deliver(order)}><CheckCheck size={16}/>Entregar</button>}
-                {singlePhoto && openPhoto && <button type="button" className="order-photo-btn" onClick={() => openPhoto(singlePhoto)} aria-label={`Ver foto del pedido #${number(order.number)}`}>
-                  <ImageIcon size={14} aria-hidden="true"/><span>Foto</span>
-                </button>}
-                {singlePhoto && downloadPhoto && <button type="button" className="order-photo-btn is-icon" onClick={() => downloadPhoto(singlePhoto.path, singlePhoto.name)} aria-label={`Descargar foto del pedido #${number(order.number)}`} title="Descargar foto">
-                  <Download size={14} aria-hidden="true"/>
-                </button>}
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => open(order)}>
-                  Ver<ChevronRight size={16} aria-hidden="true"/>
-                </button>
-              </div>}
+          <div className="order-foot-actions">
+            {!order.delivered_at && canPay && deliver && <button type="button" className={`btn btn-sm ${order.paid ? 'btn-primary' : 'btn-ghost'}`} disabled={!kitchenReady} title={kitchenReady ? 'Entregar pedido' : 'Disponible cuando cocina marque el pedido como listo'} onClick={() => deliver(order)}><CheckCheck size={16}/>Entregar</button>}
+            {payable && <button type="button" className="btn btn-money btn-sm" onClick={() => pay(order)}>
+              <Banknote size={17} aria-hidden="true"/>{split.length ? 'Cobrar resto' : 'Cobrar'}
+            </button>}
+            {order.security_code_enabled && order.security_code && <a className="pickup-share" href={`https://wa.me/?text=${encodeURIComponent(`Gracias por tu compra, retira tu pedido con el siguiente código: ${order.security_code}`)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+            {singlePhoto && openPhoto && <button type="button" className="order-photo-btn" onClick={() => openPhoto(singlePhoto)} aria-label={`Ver foto del pedido #${number(order.number)}`}>
+              <ImageIcon size={14} aria-hidden="true"/><span>Foto</span>
+            </button>}
+            {singlePhoto && downloadPhoto && <button type="button" className="order-photo-btn is-icon" onClick={() => downloadPhoto(singlePhoto.path, singlePhoto.name)} aria-label={`Descargar foto del pedido #${number(order.number)}`} title="Descargar foto">
+              <Download size={14} aria-hidden="true"/>
+            </button>}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => open(order)}>
+              Ver<ChevronRight size={16} aria-hidden="true"/>
+            </button>
+          </div>
         </div>
         </li>
       </Fragment>
