@@ -5,7 +5,7 @@ export type MovementKind = 'ingreso' | 'gasto' | 'retiro' | 'cobro' | 'correccio
 export interface Profile { id: string; name: string; role: Role; active: boolean; email?: string; avatar_path?: string | null; must_change_password?: boolean }
 export interface Product { takeaway_fee?: number; prep_minutes?: number; image_path?: string | null; id: string; name: string; price: number; business: Business; category: string; active: boolean; is_drink?: boolean }
 export interface Item { base_price?: number; takeaway_fee?: number; takeaway_quantity?: number; is_drink?: boolean; product_id: string; name: string; price: number; quantity: number; business: Business }
-export interface Order { takeaway?: boolean; split_payment?: boolean; mixed_payment?: boolean; delivered_at?: string | null; security_code_enabled?: boolean; security_code?: string | null; order_day?: string; paid_at?: string | null; accepted_at?: string | null; ready_at?: string | null; prep_minutes?: number | null; prep_requested?: boolean; prep_rejected?: boolean; created_by?: string; adjustment?: number; adjustment_reason?: string | null; id: string; number: number; customer: string; notes: string; items: Item[]; status: 'en_proceso' | 'completado'; paid: boolean; method: Method | null; receipt: string | null; created_at: string; version: number }
+export interface Order { takeaway?: boolean; split_payment?: boolean; mixed_payment?: boolean; delivered_at?: string | null; security_code_enabled?: boolean; security_code?: string | null; order_day?: string; paid_at?: string | null; accepted_at?: string | null; ready_at?: string | null; prep_minutes?: number | null; created_by?: string; adjustment?: number; adjustment_reason?: string | null; id: string; number: number; customer: string; notes: string; items: Item[]; status: 'en_proceso' | 'completado'; paid: boolean; method: Method | null; receipt: string | null; created_at: string; version: number }
 export interface Shift { id: string; business: Business; opened_at: string; closed_at: string | null }
 export interface Movement { id: string; business: Business; amount: number; method: Method; reason: string; kind: MovementKind; order_id: string | null; receipt?: string | null; created_at: string; actor?: string }
 export interface OrderPayment { id: string; order_id: string; label: string; items: Item[]; amount: number; method: Method; receipt: string | null; created_by: string; created_at: string }
@@ -53,12 +53,19 @@ export function orderService(order: Order): string {
   return `${takeaway} de ${quantity} para llevar`
 }
 
-export function recommendedPrepMinutes(order: Order, orders: Order[], products: Product[]): number {
-  const durations = new Map(products.map(product => [product.id, product.prep_minutes || defaultPrepMinutes(product)]))
-  const duration = (candidate: Order) => {
-    const food = candidate.items.filter(item => !itemIsDrink(item))
-    return food.length ? Math.max(1, ...food.map(item => durations.get(item.product_id) || defaultPrepMinutes({ name: item.name, category: '', is_drink: false }))) : 0
+export function orderPrepWorkload(items: Item[]): number {
+  const food = new Map<string, number>()
+  for (const item of items) {
+    if (itemIsDrink(item) || item.quantity <= 0) continue
+    food.set(item.product_id, (food.get(item.product_id) || 0) + item.quantity)
   }
+  if (!food.size) return 0
+  const units = [...food.values()].reduce((sum, quantity) => sum + quantity, 0)
+  return Math.min(240, 10 + Math.max(0, food.size - 1) * 5 + Math.max(0, units - food.size) * 2)
+}
+
+export function recommendedPrepMinutes(order: Order, orders: Order[]): number {
+  const duration = orderPrepWorkload
   const now = Date.now()
   let queueEnd = now
   const active = orders.filter(candidate => !candidate.delivered_at && candidate.status === 'en_proceso' && candidate.id !== order.id && candidate.items.some(item => !itemIsDrink(item)))
@@ -66,19 +73,9 @@ export function recommendedPrepMinutes(order: Order, orders: Order[], products: 
   for (const candidate of active) {
     const readyAt = candidate.ready_at ? new Date(candidate.ready_at).getTime() : 0
     if (readyAt > now) queueEnd = Math.max(queueEnd, readyAt)
-    else if (candidate.prep_requested || !candidate.accepted_at) queueEnd += duration(candidate) * 60_000
+    else if (!candidate.accepted_at) queueEnd += duration(candidate.items) * 60_000
   }
   const queuedMinutes = Math.ceil(Math.max(0, queueEnd - now) / 60_000)
-  return Math.min(240, Math.max(duration(order), queuedMinutes + duration(order)))
-}
-
-export function defaultPrepMinutes(product: Pick<Product, 'name' | 'category' | 'is_drink'>): number {
-  if (product.is_drink) return 1
-  const text = `${product.name} ${product.category}`.toLowerCase()
-  if (/(hamburg|burger)/.test(text)) return 10
-  if (/(papa|loca|salchipapa|chuzo|alita)/.test(text)) return 10
-  if (/(hot\s?dog|perro)/.test(text)) return 8
-  if (/(pizza|pollo|parrilla)/.test(text)) return 15
-  return 10
+  return queuedMinutes + duration(order.items)
 }
 

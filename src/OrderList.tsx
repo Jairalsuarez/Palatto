@@ -68,7 +68,7 @@ export function OrderList({
       const separator = completed && (index === 0 || dateKey(orders[index - 1]) !== dateKey(order))
       const items = order.items.reduce((count, item) => count + item.quantity, 0)
       const summary = order.items.map(item => `${displayNumber(item.quantity)} × ${item.name}`).join(' · ')
-      const payable = !order.paid && canPay && !order.prep_requested && !order.prep_rejected
+      const payable = !order.paid && canPay
       const split = payments.filter(payment => payment.order_id === order.id)
       const splitPaid = split.reduce((sum, payment) => sum + payment.amount, 0)
       const orderValue = orderTotal(order)
@@ -124,8 +124,6 @@ export function OrderList({
             {receiptEntries.length > 0 && <span className="order-photo-flag"><ImageIcon size={13} aria-hidden="true"/>{receiptEntries.length > 1 ? `${displayNumber(receiptEntries.length)} fotos` : 'Con foto'}</span>}
           </span>}
           {!order.delivered_at && order.ready_at && <span className="order-prep-line"><span>Preparación estimada · {time(order.ready_at)}{order.prep_minutes ? ` · ${displayNumber(order.prep_minutes)} min` : ''}</span><PrepClock order={order}/></span>}
-          {order.prep_requested && <span className="order-request-status">Esperando respuesta de cocina · acciones bloqueadas</span>}
-          {order.prep_rejected && <span className="order-request-rejected">Cocina rechazó el pedido. No se cobrará ni preparará.</span>}
           <span className="order-items">{summary}</span>
           {(() => { const creator = profiles.find(profile => profile.id === order.created_by); return creator ? <span className="order-actor"><span className="actor-avatar">{creator.avatar_path && photoUrl ? <img src={photoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por {creator.name}</span> : null })()}
           {order.security_code_enabled && order.security_code && <span className="pickup-code"><b>Código de retiro</b><strong>{order.security_code}</strong></span>}
@@ -134,11 +132,7 @@ export function OrderList({
         </button>
         <div className="order-foot">
           <span className="order-total">{money(orderValue)}</span>
-          {order.prep_requested
-            ? <span className="order-waiting-action">Esperando cocina</span>
-            : order.prep_rejected
-            ? <span className="order-waiting-action">Rechazado por cocina</span>
-            : payable
+          {payable
             ? <button type="button" className="btn btn-money btn-sm" onClick={() => pay(order)}>
                 <Banknote size={17} aria-hidden="true"/>{split.length ? 'Cobrar resto' : 'Cobrar'}
               </button>

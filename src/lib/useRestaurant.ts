@@ -337,27 +337,11 @@ export function useRestaurant() {
             if (result?.error) throw new Error(result.error);
             return result;
         },
-        acceptKitchenOrder: (order: Order, minutes: number) => run(async () => {
-            if (role !== 'cocinero') throw new Error('Solo cocina puede aceptar pedidos.');
-            await rpc('kitchen_accept_order', { p_id: order.id, p_version: order.version, p_prep_minutes: minutes });
-        }, 'Pedido aceptado. El temporizador está en marcha.', undefined, true),
-        rejectKitchenOrder: (order: Order) => run(async () => {
-            if (role !== 'cocinero') throw new Error('Solo cocina puede rechazar solicitudes.');
-            await rpc('kitchen_reject_order', { p_id: order.id, p_version: order.version });
-        }, 'Pedido rechazado y cancelado por cocina.', () => ({
-            event: 'order_deleted',
-            details: { actorName: profile?.name, orderId: order.id, orderNumber: order.number, customer: order.customer, reason: 'Rechazado y cancelado por cocina' },
-        }), true),
         advanceKitchenOrder: (order: Order) => run(async () => {
             if (role !== 'cocinero') throw new Error('Solo cocina puede finalizar pedidos.');
             await rpc('kitchen_advance_order', { p_id: order.id, p_version: order.version });
         }, 'Pedido marcado como listo.'),
-        kitchenEstimate: async (order: Order): Promise<number> => {
-            if (role !== 'cocinero') throw new Error('Solo cocina puede consultar la estimación.');
-            const result = await rpc('kitchen_estimate_minutes', { p_id: order.id });
-            return Number(result);
-        },
-        saveOrder: async (customer: string, notes: string, items: Item[], order?: Order, takeaway = false, prepMinutes?: number, askKitchen = false, requirePickupCode = false) => {
+        saveOrder: async (customer: string, notes: string, items: Item[], order?: Order, takeaway = false, prepMinutes?: number, requirePickupCode = false) => {
             let savedId = order?.id || '';
             let updatedOrder: Order | null = null;
             const ok = await run(async () => {
@@ -384,7 +368,7 @@ export function useRestaurant() {
                     if (error) throw error;
                     updatedOrder = refreshed as Order;
                 } else {
-                    savedId = String(await rpc('create_order_with_pickup_code', { ...args, p_prep_minutes: prepMinutes ?? null, p_ask_kitchen: askKitchen, p_require_pickup_code: requirePickupCode }));
+                    savedId = String(await rpc('create_order_with_pickup_code', { ...args, p_prep_minutes: prepMinutes ?? null, p_require_pickup_code: requirePickupCode }));
                 }
             }, order ? 'Pedido actualizado' : 'Pedido puesto en cola', () => ({
                 event: order ? 'order_updated' : 'order_created',
@@ -394,12 +378,11 @@ export function useRestaurant() {
                     orderNumber: order?.number,
                     customer,
                     takeaway: takeaway || items.some(item => (item.takeaway_quantity || 0) > 0),
-                    prepRequested: askKitchen,
                     items: items.reduce((sum, item) => sum + item.quantity, 0),
                     itemsSummary: items.map(item => `${item.quantity} × ${item.name}`).join(', '),
                     amount: total(items),
                 },
-            }), askKitchen);
+            }));
             if (ok && order && !updatedOrder) {
                 const latest = data.orders.find(item => item.id === order.id);
                 if (latest) updatedOrder = latest;
@@ -497,7 +480,7 @@ export function useRestaurant() {
                 p_is_drink: Boolean(product.is_drink),
                 p_image_path: product.image_path || null,
                 p_takeaway_fee: product.takeaway_fee || 0,
-                p_prep_minutes: product.prep_minutes || 10,
+                p_prep_minutes: 10,
             });
         }, 'Menú actualizado', () => ({ event: 'product_saved', details: { actorName: profile?.name, name: product.name } })),
         deleteProduct: (product: Product) => run(async () => {

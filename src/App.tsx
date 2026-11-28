@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react'
 import {
   ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, Check, CheckCheck,
   ChevronLeft, ClipboardList, Coffee, CreditCard, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
-  Eye, EyeOff, Pencil, Plus, Power, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Trash2, Users, X, Volume2, VolumeX, WalletCards, Image as ImageIcon,
+  Eye, EyeOff, Pencil, Plus, Power, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Trash2, Users, X, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
@@ -30,43 +30,6 @@ const dateTime = (d: string) => displayNumericText(new Date(d).toLocaleString('e
 const today = () => displayNumericText(new Date().toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))
 const drinksTrackingStart = '2026-11-13' // Inicio del seguimiento acumulado de aguas y colas.
 const notificationsSeenKey = 'palatto:notifications-seen'
-const kitchenSoundKey = 'palatto:kitchen-request-sound'
-const defaultKitchenSound = '/sounds/kitchen-request.mp3'
-
-function saveKitchenSound(sound: string | null): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('palatto-settings', 1)
-    request.onupgradeneeded = () => request.result.createObjectStore('preferences')
-    request.onerror = () => reject(request.error)
-    request.onsuccess = () => {
-      const database = request.result
-      const transaction = database.transaction('preferences', 'readwrite')
-      if (sound) transaction.objectStore('preferences').put(sound, kitchenSoundKey)
-      else transaction.objectStore('preferences').delete(kitchenSoundKey)
-      transaction.oncomplete = () => { database.close(); resolve() }
-      transaction.onerror = () => { database.close(); reject(transaction.error) }
-      transaction.onabort = () => { database.close(); reject(transaction.error) }
-    }
-  })
-}
-
-function loadKitchenSound(): Promise<string | null> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('palatto-settings', 1)
-    request.onupgradeneeded = () => request.result.createObjectStore('preferences')
-    request.onerror = () => reject(request.error)
-    request.onsuccess = () => {
-      const database = request.result
-      const transaction = database.transaction('preferences', 'readonly')
-      const value = transaction.objectStore('preferences').get(kitchenSoundKey)
-      value.onsuccess = () => resolve(typeof value.result === 'string' ? value.result : null)
-      value.onerror = () => reject(value.error)
-      transaction.oncomplete = () => database.close()
-      transaction.onerror = () => { database.close(); reject(transaction.error) }
-    }
-  })
-}
-
 function Empty({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return <div className="empty">
     <span className="empty-icon"><ShoppingBag size={26} aria-hidden="true"/></span>
@@ -115,17 +78,10 @@ export default function App() {
   const [activePhoto, setActivePhoto] = useState<ReceiptPhoto | null>(null)
   const [detail, setDetail] = useState<string | null>(null)
   const [payRequest, setPayRequest] = useState<string | Order | null>(null)
-  const [deferredKitchenPay, setDeferredKitchenPay] = useState<string | null>(null)
   const [history, setHistory] = useState<Route[]>([])
-  const [alertOrder, setAlertOrder] = useState<Order | null>(null)
-  const [alertPaused, setAlertPaused] = useState(false)
-  const [soundEnabled, setSoundEnabled] = useState(true)
   const audioRef = useRef<AudioContext | null>(null)
-  const kitchenBellRef = useRef<HTMLAudioElement | null>(null)
-  const kitchenSoundUrlRef = useRef<string>(defaultKitchenSound)
   const pushSyncUserRef = useRef('')
   const audioUnlocked = useRef(false)
-  const alertedOrders = useRef(new Set<string>())
   const [hideValues, setHideValues] = useState(() => {
     const hidden = sessionStorage.getItem('palatto-hide-values') === '1'
     setSensitiveValuesHidden(hidden)
@@ -134,11 +90,6 @@ export default function App() {
   const [notificationsSeen, setNotificationsSeen] = useState(() => localStorage.getItem(notificationsSeenKey) || '')
   const unreadNotifications = app.data.notifications.filter(item => !notificationsSeen || item.created_at > notificationsSeen).length
   const historyInitialized = useRef(false)
-  const previousCookRequests = useRef(new Map<string, { createdBy?: string; number: number }>())
-  const waitForCookRef = useRef<HTMLDivElement>(null)
-  const waitingCookOrder = !canKitchen(app.role) && app.profile
-    ? app.data.orders.find(order => order.prep_requested && order.created_by === app.profile!.id)
-    : undefined
 
   useEffect(() => { setSensitiveValuesHidden(hideValues) }, [hideValues])
 
@@ -148,12 +99,6 @@ export default function App() {
     localStorage.setItem('palatto:theme', appearance.theme)
     localStorage.setItem('palatto:accent', appearance.accent)
   }, [appearance])
-
-  useEffect(() => {
-    void loadKitchenSound().then(sound => {
-      if (sound) kitchenSoundUrlRef.current = sound
-    }).catch(() => undefined)
-  }, [])
 
   useEffect(() => {
     const userId = app.profile?.id
@@ -264,46 +209,6 @@ export default function App() {
     window.location.reload()
   }
 
-  useEffect(() => {
-    const pendingRequests = app.data.orders.filter(order => order.prep_requested)
-    const current = new Map<string, { createdBy?: string; number: number }>(pendingRequests.map(order => [order.id, { createdBy: order.created_by, number: order.number }] as const))
-    if (deferredKitchenPay) {
-      const deferredOrder = app.data.orders.find(order => order.id === deferredKitchenPay)
-      if (!deferredOrder || !deferredOrder.prep_requested) {
-        if (deferredOrder?.accepted_at) setPayRequest(deferredOrder.id)
-        setDeferredKitchenPay(null)
-      }
-    }
-    for (const [id, request] of previousCookRequests.current) {
-      if (current.has(id)) continue
-      const order = app.data.orders.find(candidate => candidate.id === id)
-      if ((order?.created_by || request.createdBy) !== app.profile?.id) continue
-      if (order?.accepted_at) {
-        app.setNotice(`Cocina aceptó el pedido #${order.number}. Listo en aproximadamente ${order.prep_minutes || 0} min.`)
-      } else if (order?.prep_rejected) {
-        app.setNotice(`Cocina rechazó el pedido #${order.number}.`)
-      } else if (!order) {
-        app.setNotice(`Cocina rechazó y canceló el pedido #${request.number}.`)
-      }
-    }
-    previousCookRequests.current = current
-  }, [app.data.orders, app.profile?.id, app.setNotice, deferredKitchenPay])
-
-  useEffect(() => { if (waitingCookOrder) waitForCookRef.current?.focus() }, [waitingCookOrder?.id])
-
-  useEffect(() => {
-    if (!canKitchen(app.role)) { setAlertOrder(null); return }
-    const incoming = app.data.orders.filter(order => !order.paid && order.status === 'en_proceso' && !order.accepted_at && order.prep_requested && order.items.some(item => !itemIsDrink(item)))
-      .sort((a, b) => a.created_at.localeCompare(b.created_at))
-    const order = incoming.find(item => !alertedOrders.current.has(item.id))
-    if (order) {
-      alertedOrders.current.add(order.id)
-      setAlertOrder(order)
-      setAlertPaused(false)
-    }
-    if (alertOrder && !incoming.some(order => order.id === alertOrder.id)) setAlertOrder(null)
-  }, [app.data.orders, app.role, alertOrder])
-
   const fiveMinuteAlerts = useRef(new Set<string>())
   useEffect(() => {
     if (!canKitchen(app.role)) return
@@ -334,41 +239,10 @@ export default function App() {
   }, [app.data.orders, app.role, app.setNotice])
 
   useEffect(() => {
-    if (!alertOrder || alertPaused || !soundEnabled || document.visibilityState !== 'visible') return
-    let context = audioRef.current
-    if (!context) { context = new AudioContext(); audioRef.current = context }
-    if (context.state === 'suspended') void context.resume()
-    const playKitchenAlarm = () => {
-      const bell = kitchenBellRef.current || new Audio(kitchenSoundUrlRef.current)
-      kitchenBellRef.current = bell
-      bell.volume = 1
-      bell.currentTime = 0
-      void bell.play().catch(() => undefined)
-    }
-    playKitchenAlarm()
-    if (typeof navigator.vibrate === 'function') navigator.vibrate([180, 80, 180, 80, 340])
-    const timer = window.setInterval(() => {
-      if (context?.state !== 'running' || document.visibilityState !== 'visible') return
-      playKitchenAlarm()
-      if (typeof navigator.vibrate === 'function') navigator.vibrate([180, 80, 180, 80, 340])
-    }, 1500)
-    const stopVibration = () => { if (typeof navigator.vibrate === 'function') navigator.vibrate(0) }
-    document.addEventListener('visibilitychange', stopVibration)
-    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', stopVibration); stopVibration(); if (kitchenBellRef.current) { kitchenBellRef.current.pause(); kitchenBellRef.current.currentTime = 0 } }
-  }, [alertOrder, alertPaused, soundEnabled])
-
-  useEffect(() => {
     if (audioUnlocked.current) return
     const unlock = () => {
       if (!audioRef.current) audioRef.current = new AudioContext()
       if (audioRef.current.state === 'suspended') void audioRef.current.resume()
-      if (!kitchenBellRef.current) {
-        const bell = new Audio(kitchenSoundUrlRef.current)
-        bell.preload = 'auto'
-        bell.muted = true
-        kitchenBellRef.current = bell
-        void bell.play().then(() => { bell.pause(); bell.currentTime = 0; bell.muted = false }).catch(() => { bell.muted = false })
-      }
       audioUnlocked.current = true
     }
     window.addEventListener('pointerdown', unlock, { once: true })
@@ -498,10 +372,6 @@ export default function App() {
     setPayRequest(order)
     app.setError('')
   }
-  function waitForKitchen(orderId: string, chargeAfterResponse: boolean) {
-    if (chargeAfterResponse) setDeferredKitchenPay(orderId)
-    finishOrder()
-  }
   function openOrder(id: string) {
     setDetail(id)
     go('pedidos')
@@ -560,7 +430,7 @@ export default function App() {
       {page === 'notificaciones' && <Notifications app={app} back={back} onOrder={openOrder}/>}
       {page === 'reportes' && <Reports app={app}/>}
       {page === 'insumos' && <Inventory app={app} openPhoto={openPhoto}/>}
-      {page === 'nuevo' && canTakeOrders(app.role) && <OrderEditor key={editing?.id || 'new'} app={app} order={editing} back={back} done={finishOrder} pay={paySaved} waitForKitchen={waitForKitchen}/>}
+      {page === 'nuevo' && canTakeOrders(app.role) && <OrderEditor key={editing?.id || 'new'} app={app} order={editing} back={back} done={finishOrder} pay={paySaved}/>}
       {page === 'cajas' && cashBusiness
         ? <Cash app={app} back={back} onOrder={openOrder} openPhoto={openPhoto}/>
         : null}
@@ -572,12 +442,6 @@ export default function App() {
         const prompt = installPrompt as Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
         await prompt.prompt()
         if ((await prompt.userChoice).outcome === 'accepted') setInstallPrompt(null)
-      }} kitchenSoundUrl={kitchenSoundUrlRef.current} onKitchenSoundChange={url => {
-        kitchenSoundUrlRef.current = url
-        if (kitchenBellRef.current) {
-          kitchenBellRef.current.pause()
-          kitchenBellRef.current = null
-        }
       }}/>}
     </main>
 
@@ -601,10 +465,6 @@ export default function App() {
       </div>)}
     </div>
 
-    {waitingCookOrder && <div ref={waitForCookRef} tabIndex={-1} className="cook-wait-backdrop" role="alertdialog" aria-modal="true" aria-live="assertive" aria-label={`Esperando respuesta de cocina para el pedido ${number(waitingCookOrder.number)}`} onKeyDown={event => { if (event.key === 'Tab' || event.key === 'Escape') event.preventDefault() }}>
-      <section className="cook-wait-card"><span className="cook-wait-spinner" aria-hidden="true"><Flame size={26}/></span><p className="eyebrow">Solicitud enviada</p><h2>Esperando a cocina</h2><p>El cocinero está revisando el pedido <strong>#{number(waitingCookOrder.number)}</strong>.</p><p className="cook-wait-note">Cuando acepte o rechace la solicitud podrás continuar.</p></section>
-    </div>}
-    {alertOrder && canKitchen(app.role) && <KitchenAlert key={alertOrder.id} app={app} order={alertOrder} soundEnabled={soundEnabled} onSound={() => { setSoundEnabled(current => !current); if (audioRef.current?.state === 'suspended') void audioRef.current.resume() }} onDismiss={() => { setAlertOrder(null); setAlertPaused(false) }} onCustomizing={setAlertPaused}/>}
   </div>
 }
 
@@ -702,76 +562,6 @@ function TimeWheel({ label, value, max, onChange }: { label: string; value: numb
       {Array.from({ length: max + 1 }, (_, index) => <div className={`time-wheel-option ${value === index ? 'selected' : ''}`} key={index} aria-hidden="true">{String(index).padStart(2,'0')}</div>)}
       <div className="time-wheel-spacer"/>
     </div>
-  </div>
-}
-
-function KitchenAlert({ app, order, soundEnabled, onSound, onDismiss, onCustomizing }: { app: Restaurant; order: Order; soundEnabled: boolean; onSound: () => void; onDismiss: () => void; onCustomizing: (paused: boolean) => void }) {
-  const [customizing, setCustomizing] = useState(false)
-  const [recommendation, setRecommendation] = useState(recommendedPrepMinutes(order, app.data.orders, app.data.products))
-  const [chosenMinutes, setChosenMinutes] = useState(recommendedPrepMinutes(order, app.data.orders, app.data.products))
-  const recommendationReceived = useRef(false)
-  useEffect(() => {
-    if (order.prep_minutes) {
-      setRecommendation(order.prep_minutes)
-      if (!recommendationReceived.current) setChosenMinutes(order.prep_minutes)
-      recommendationReceived.current = true
-      return
-    }
-    let live = true
-    void app.kitchenEstimate(order).then(minutes => {
-      if (!live) return
-      setRecommendation(minutes)
-      if (!recommendationReceived.current) setChosenMinutes(minutes)
-      recommendationReceived.current = true
-    }).catch(() => undefined)
-    return () => { live = false }
-  }, [order.id, order.version, order.prep_minutes, app.kitchenEstimate])
-  if (order.accepted_at || order.status !== 'en_proceso') return null
-
-  const hours = Math.floor(chosenMinutes / 60)
-  const minutes = chosenMinutes % 60
-  const totalMinutes = hours * 60 + minutes
-  const quickTimes = [15, 20, 25, 30]
-  function updateHours(value: number) { setChosenMinutes(Math.min(240, value * 60 + Math.min(minutes, value === 4 ? 0 : 59))) }
-  function updateMinutes(value: number) { setChosenMinutes(Math.min(240, hours * 60 + value)) }
-  function returnToRecommendation() {
-    setCustomizing(false)
-    onCustomizing(false)
-  }
-  async function accept(minutesToAccept: number) {
-    if (await app.acceptKitchenOrder(order, minutesToAccept)) onDismiss()
-  }
-  async function reject() {
-    if (await app.rejectKitchenOrder(order)) onDismiss()
-  }
-
-  return <div className="kitchen-alert-backdrop" role="alertdialog" aria-modal="true" aria-label={`Nuevo pedido ${number(order.number)}`}>
-    <section className={`kitchen-alert-ticket ${customizing ? 'is-customizing' : ''}`}>
-      <header className="kitchen-alert-head"><div><span className="kitchen-alert-kicker">Comanda de cocina</span><h2>{customizing ? 'Tiempo de preparación' : 'Pedido nuevo'}</h2><p>#{number(order.number)} <span>·</span> {order.customer}</p></div>
-        <div className="kitchen-alert-head-actions">{!customizing && <button className="btn btn-alert-sound" onClick={onSound} aria-label={soundEnabled ? 'Silenciar alarma' : 'Activar alarma'}>{soundEnabled ? <Volume2 size={18}/> : <VolumeX size={18}/>}<span>{soundEnabled ? 'Silenciar' : 'Activar sonido'}</span></button>}</div>
-      </header>
-      {!customizing ? <div className="kitchen-alert-body">
-        <section className="kitchen-alert-order"><h3>Preparar</h3><ul>{order.items.map(item => <li key={item.product_id}><b>{displayNumber(item.quantity)} ×</b><span>{item.name}</span></li>)}</ul>{order.notes && <p className="kitchen-alert-notes">Nota: {order.notes}</p>}</section>
-        <div className="kitchen-alert-estimate"><div><span>Tiempo recomendado</span><strong>{recommendation}<small>min</small></strong></div><div className="kitchen-alert-response-pending"><b>Respuesta</b><small>pendiente</small></div></div>
-        {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-        <section className="kitchen-quick-time-section" aria-label="Aceptar con tiempo estimado">
-          <p>Toca un tiempo para aceptar el pedido</p>
-          <div className="kitchen-quick-times" role="group" aria-label="Aceptar pedido en intervalos de cinco minutos">
-            {quickTimes.map(minutes => <button type="button" key={minutes} className={`kitchen-quick-time ${minutes === recommendation ? 'is-recommended' : ''}`} disabled={app.busy} aria-label={`Aceptar pedido en ${minutes} minutos${minutes === recommendation ? ', recomendado' : ''}`} onClick={() => void accept(minutes)}>
-              <strong>{minutes}</strong><span>min</span>{minutes === recommendation && <small>recomendado</small>}
-            </button>)}
-          </div>
-          <small className="kitchen-quick-time-hint">Opciones rápidas: 15, 20, 25 y 30 minutos</small>
-        </section>
-        <div className="kitchen-alert-buttons"><button className="btn btn-alert-outline btn-block kitchen-alert-manual" disabled={app.busy} onClick={() => { setChosenMinutes(recommendation); setCustomizing(true); onCustomizing(true) }}>Personalizar tiempo</button><button className="btn btn-alert-reject btn-block" disabled={app.busy} onClick={() => void reject()}>{app.busy ? 'Procesando…' : 'Rechazar pedido'}</button></div>
-      </div> : <div className="kitchen-alert-body kitchen-time-editor">
-        <p>Desliza los números para ajustar el tiempo.</p>
-        <div className="time-wheel-group"><TimeWheel label="Horas" value={hours} max={4} onChange={updateHours}/><span className="time-wheel-unit">h</span><TimeWheel label="Minutos" value={minutes} max={hours === 4 ? 0 : 59} onChange={updateMinutes}/><span className="time-wheel-unit">min</span></div>
-        <div className="kitchen-alert-time-summary">Tiempo elegido <strong>{totalMinutes < 60 ? `${String(minutes).padStart(2,'0')} min` : `${String(hours).padStart(2,'0')} h ${String(minutes).padStart(2,'0')} min`}</strong></div>
-        {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-        <div className="kitchen-alert-buttons"><button className="btn btn-primary btn-block kitchen-alert-accept" disabled={app.busy || totalMinutes < 1 || totalMinutes > 240} onClick={() => void accept(totalMinutes)}>{app.busy ? 'Enviando…' : 'Enviar tiempo'}<ArrowRight size={18}/></button><button className="btn btn-alert-outline btn-block kitchen-alert-manual" disabled={app.busy} onClick={returnToRecommendation}>Volver al pedido</button></div>
-      </div>}
-    </section>
   </div>
 }
 
@@ -932,8 +722,6 @@ function OrderDetail({ app, order, close, pay, split, edit, showReceipt }: { app
           </ul>
 
           {order.notes && <p className="detail-note">{order.notes}</p>}
-          {order.prep_requested && <p className="alert order-waiting-detail">Esperando respuesta de cocina. El pedido no se puede editar, cobrar ni eliminar mientras la solicitud siga pendiente.</p>}
-          {order.prep_rejected && <p className="alert alert-error">Cocina rechazó el pedido. No se preparará ni cobrará; elimínalo y crea otro con un tiempo asignado si aún lo necesitas.</p>}
 
           <div className="detail-total"><span>{payments.length ? 'Total del pedido' : 'Total'}</span><strong>{money(owed)}</strong></div>
 
@@ -987,15 +775,15 @@ function OrderDetail({ app, order, close, pay, split, edit, showReceipt }: { app
           })()}
 
           <div className="detail-actions">
-            {!order.paid && !order.prep_requested && !order.prep_rejected && canTakeOrders(app.role) && (payments.length
+            {!order.paid && canTakeOrders(app.role) && (payments.length
               ? <button className="btn btn-money btn-lg btn-block" disabled={app.busy} onClick={split}><Users size={19}/>Cobrar el resto · {money(remaining)}</button>
               : <>
                   <button className="btn btn-money btn-lg btn-block" disabled={app.busy} onClick={pay}><Banknote size={19}/>Cobrar {money(owed)}</button>
                   <button className="btn btn-ghost btn-block" onClick={split}><Users size={17}/>Dividir cuenta</button>
                 </>)}
             {order.paid && !order.delivered_at && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={async () => { if (await app.deliverOrder(order)) close() }}><CheckCheck size={19}/>Entregar</button>}
-            {!order.prep_requested && !order.prep_rejected && !payments.length && canEdit(app.role, order) && <button className="btn btn-ghost btn-block" onClick={edit}><Pencil size={17}/>Editar pedido</button>}
-            {!order.prep_requested && !order.paid && !payments.length && canTakeOrders(app.role) && <button className="btn btn-danger-ghost btn-block" onClick={() => setConfirming(true)}><Trash2 size={17}/>Eliminar pedido</button>}
+            {!payments.length && canEdit(app.role, order) && <button className="btn btn-ghost btn-block" onClick={edit}><Pencil size={17}/>Editar pedido</button>}
+            {!order.paid && !payments.length && canTakeOrders(app.role) && <button className="btn btn-danger-ghost btn-block" onClick={() => setConfirming(true)}><Trash2 size={17}/>Eliminar pedido</button>}
           </div>
 
           <details className="history">
@@ -1238,7 +1026,7 @@ function ReceiptUpload({ app, value, onChange, title = 'Subir comprobante', hint
 
 /* ------------------------------------------------------------ Nuevo pedido */
 
-function OrderEditor({ app, order, back, done, pay, waitForKitchen }: { app: Restaurant; order?: Order; back: () => void; done: () => void; pay: (order: string | Order) => void; waitForKitchen: (orderId: string, chargeAfterResponse: boolean) => void }) {
+function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?: Order; back: () => void; done: () => void; pay: (order: string | Order) => void }) {
   const [picker, setPicker] = useState(false)
   const [showNotes, setShowNotes] = useState(Boolean(order?.notes))
   const [items, setItems] = useState<Item[]>(order?.items || [])
@@ -1255,7 +1043,7 @@ function OrderEditor({ app, order, back, done, pay, waitForKitchen }: { app: Res
   const quantityTotal = items.reduce((sum, item) => sum + item.quantity, 0)
   const nextNumber = order?.number ?? Math.max(0, ...app.data.orders.filter(item => dayKey(item.created_at) === dayKey(new Date())).map(item => item.number)) + 1
   const hasKitchenItems = items.some(item => !itemIsDrink(item))
-  const queueRecommendation = recommendedPrepMinutes({ id: order?.id || 'new', number: nextNumber, customer: 'Pedido', notes, items, status: 'en_proceso', paid: false, method: null, receipt: null, created_at: new Date().toISOString(), version: 1 }, app.data.orders, app.data.products)
+  const queueRecommendation = recommendedPrepMinutes({ id: order?.id || 'new', number: nextNumber, customer: 'Pedido', notes, items, status: 'en_proceso', paid: false, method: null, receipt: null, created_at: new Date().toISOString(), version: 1 }, app.data.orders)
 
   function add(product: Product) {
     setPicker(false)
@@ -1295,12 +1083,11 @@ function OrderEditor({ app, order, back, done, pay, waitForKitchen }: { app: Res
   function setAllTakeaway(value: boolean) {
     setItems(current => current.map(item => ({ ...item, takeaway_quantity: value ? item.quantity : 0 })))
   }
-  async function save(charge: boolean, prepMinutes?: number, askKitchen = false) {
+  async function save(charge: boolean, prepMinutes?: number) {
     if (!items.length) { app.setError('Añade al menos un producto.'); return }
-    const saved = await app.saveOrder(order?.customer || 'Pedido', notes, items, order, allTakeaway, prepMinutes, askKitchen)
+    const saved = await app.saveOrder(order?.customer || 'Pedido', notes, items, order, allTakeaway, prepMinutes)
     if (!saved) return
     const continueFlow = () => {
-      if (askKitchen) { waitForKitchen(String(saved), charge); return }
       if (charge) pay(saved)
       else done()
     }
@@ -1426,10 +1213,10 @@ function OrderEditor({ app, order, back, done, pay, waitForKitchen }: { app: Res
     {queuePrompt && <Modal title={customizeQueueTime ? 'Personalizar tiempo' : 'Tiempo de preparación'} close={() => setQueuePrompt(false)}>
       {!customizeQueueTime ? <div className="queue-time-prompt">
         <div className="queue-time-recommended"><span>Tiempo recomendado</span><strong>{queueMinutes < 60 ? `${String(queueMinutes).padStart(2,'0')} min` : `${String(Math.floor(queueMinutes / 60)).padStart(2,'0')} h ${String(queueMinutes % 60).padStart(2,'0')} min`}</strong></div>
+        <p className="muted small">Se calcula por cantidad, variedad de comida y pedidos anteriores en cola.</p>
         {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
         <button type="button" className="btn btn-ghost btn-block queue-time-customize" onClick={() => setCustomizeQueueTime(true)}>Personalizar tiempo</button>
         <button type="button" className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => void save(queueCharge, queueMinutes)}>{app.busy ? 'Enviando…' : 'Poner en cola'}<ArrowRight size={18}/></button>
-        {app.role !== 'cocinero' && <button type="button" className="btn btn-alert-outline btn-block" disabled={app.busy} onClick={() => void save(queueCharge, undefined, true)}>Preguntar al cocinero</button>}
       </div> : <div className="queue-time-prompt queue-time-wheel-view">
         <p>Desliza los números para elegir cuánto tardará.</p>
         <div className="time-wheel-group"><TimeWheel label="Horas" value={Math.floor(queueMinutes / 60)} max={4} onChange={value => setQueueMinutes(Math.min(240, value * 60 + Math.min(queueMinutes % 60, value === 4 ? 0 : 59)))}/><span className="time-wheel-unit">h</span><TimeWheel label="Minutos" value={queueMinutes % 60} max={Math.floor(queueMinutes / 60) === 4 ? 0 : 59} onChange={value => setQueueMinutes(Math.min(240, Math.floor(queueMinutes / 60) * 60 + value))}/><span className="time-wheel-unit">min</span></div>
@@ -1855,7 +1642,6 @@ function ProductForm({ app, product, close }: { app: Restaurant; product: Produc
       </label>
       <label>Nombre<input required maxLength={120} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} placeholder="Ej. Hamburguesa Palatto"/></label>
       <label>Precio ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" max="10000" required value={price} onChange={event => setPrice(event.target.value)}/></label>
-      <label>Preparación estimada (minutos)<input type="number" inputMode="numeric" min="1" max="180" step="1" required value={draft.prep_minutes} onChange={event => setDraft({ ...draft, prep_minutes: Number(event.target.value) })}/><small>Tiempo habitual para una unidad. Hamburguesas: 10 min.</small></label>
       <label className="switch-row">
         <span><strong>Es agua o cola</strong><small>Se suma aparte en el resumen del día.</small></span>
         <input type="checkbox" checked={Boolean(draft.is_drink)} onChange={event => setDraft({ ...draft, is_drink: event.target.checked })}/>
@@ -2095,18 +1881,15 @@ function ProfilePhotoCropper({ app, file, close, onSaved }: { app: Restaurant; f
   </Modal>
 }
 
-function AccountPage({ app, installPrompt, installed, navigate, appearance, onAppearanceChange, onInstall, kitchenSoundUrl, onKitchenSoundChange }: { app: Restaurant; installPrompt: Event | null; installed: boolean; navigate: (page: Page) => void; appearance: { theme: string; accent: string }; onAppearanceChange: (key: 'theme' | 'accent', value: string) => void; onInstall: () => void; kitchenSoundUrl: string; onKitchenSoundChange: (url: string) => void }) {
-  const [section, setSection] = useState<'inicio' | 'seguridad' | 'notificaciones' | 'instalar' | 'personalizacion' | 'sonido'>('inicio')
+
+function AccountPage({ app, installPrompt, installed, navigate, appearance, onAppearanceChange, onInstall }: { app: Restaurant; installPrompt: Event | null; installed: boolean; navigate: (page: Page) => void; appearance: { theme: string; accent: string }; onAppearanceChange: (key: 'theme' | 'accent', value: string) => void; onInstall: () => void }) {
+  const [section, setSection] = useState<'inicio' | 'seguridad' | 'notificaciones' | 'instalar' | 'personalizacion'>('inicio')
   const [passwordOpen, setPasswordOpen] = useState(false)
   const [nameEditing, setNameEditing] = useState(false)
   const [profileName, setProfileName] = useState(app.profile!.name)
   const [nameMessage, setNameMessage] = useState('')
   const [photoMessage, setPhotoMessage] = useState('')
   const [photoFile, setPhotoFile] = useState<File | null>(null)
-  const [kitchenSoundName, setKitchenSoundName] = useState(() => kitchenSoundUrl === defaultKitchenSound ? 'Sonido predeterminado' : 'Sonido personalizado')
-  const [kitchenSoundMessage, setKitchenSoundMessage] = useState('')
-  const [soundPreviewing, setSoundPreviewing] = useState(false)
-  const kitchenSoundPreviewRef = useRef<HTMLAudioElement | null>(null)
   const [pushBusy, setPushBusy] = useState(false)
   const [pushMessage, setPushMessage] = useState('')
   const [pushEnabled, setPushEnabled] = useState(false)
@@ -2141,49 +1924,12 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
     } catch (error) { setPushMessage(error instanceof Error ? error.message : 'No se pudieron actualizar las notificaciones.') }
     finally { setPushBusy(false) }
   }
-  async function updateKitchenSound(file?: File) {
-    setKitchenSoundMessage('')
-    if (!file) return
-    if (!file.type.startsWith('audio/')) { setKitchenSoundMessage('Elige un archivo de audio.'); return }
-    if (file.size > 2 * 1024 * 1024) { setKitchenSoundMessage('El audio debe pesar menos de 2 MB.'); return }
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') { setKitchenSoundMessage('No se pudo leer el audio.'); return }
-      const soundData = reader.result
-      void saveKitchenSound(soundData).then(() => {
-        onKitchenSoundChange(soundData)
-        setKitchenSoundName(file.name)
-        setKitchenSoundMessage('Sonido guardado en este dispositivo.')
-      }).catch(() => {
-        setKitchenSoundMessage('No hay espacio para guardar este sonido en el dispositivo.')
-      })
-    }
-    reader.onerror = () => setKitchenSoundMessage('No se pudo leer el audio.')
-    reader.readAsDataURL(file)
-  }
-  function resetKitchenSound() {
-    void saveKitchenSound(null).catch(() => undefined)
-    onKitchenSoundChange(defaultKitchenSound)
-    setKitchenSoundName('Sonido predeterminado')
-    setKitchenSoundMessage('Se restauró el sonido predeterminado.')
-  }
-  async function previewKitchenSound() {
-    kitchenSoundPreviewRef.current?.pause()
-    const preview = new Audio(kitchenSoundUrl)
-    kitchenSoundPreviewRef.current = preview
-    preview.onended = () => setSoundPreviewing(false)
-    preview.onerror = () => { setSoundPreviewing(false); setKitchenSoundMessage('No se pudo reproducir este audio.') }
-    setSoundPreviewing(true)
-    try { await preview.play() } catch { setSoundPreviewing(false); setKitchenSoundMessage('Toca de nuevo para permitir la reproducción de audio.') }
-  }
-  useEffect(() => () => { kitchenSoundPreviewRef.current?.pause() }, [])
-  const sectionTitles = { seguridad: 'Seguridad', notificaciones: 'Notificaciones', instalar: 'Instalar Palatto', personalizacion: 'Personalización', sonido: 'Sonido de cocina' } as const
+  const sectionTitles = { seguridad: 'Seguridad', notificaciones: 'Notificaciones', instalar: 'Instalar Palatto', personalizacion: 'Personalización' } as const
   const settingItems = [
     { id: 'seguridad' as const, title: 'Seguridad', description: 'Contraseña y acceso a tu cuenta', icon: ShieldCheck, tone: 'green' },
     { id: 'notificaciones' as const, title: 'Notificaciones', description: pushEnabled ? 'Avisos activados en este dispositivo' : 'Configura los avisos de Palatto', icon: Bell, tone: 'orange' },
     { id: 'instalar' as const, title: 'Instalar aplicación', description: installed ? 'Palatto está instalada' : 'Acceso directo desde tu pantalla de inicio', icon: Download, tone: 'blue' },
     { id: 'personalizacion' as const, title: 'Personalización', description: 'Tema y color de la aplicación', icon: Pencil, tone: 'purple' },
-    ...(app.role === 'cocinero' ? [{ id: 'sonido' as const, title: 'Sonido de cocina', description: 'Alarma para solicitudes de preparación', icon: Volume2, tone: 'orange' }] : []),
   ]
   return <div className="settings-page profile-page">
     <div className="page-head settings-heading">{section !== 'inicio' && <button className="btn btn-ghost btn-sm settings-back" type="button" onClick={() => setSection('inicio')}><ChevronLeft size={18}/>Ajustes</button>}<div><h1>{section === 'inicio' ? 'Ajustes' : sectionTitles[section]}</h1>{section === 'inicio' && <p>Tu cuenta y preferencias de Palatto</p>}</div></div>
@@ -2213,13 +1959,6 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
     </div>
     <button className="btn btn-ghost btn-block settings-logout" disabled={app.busy} onClick={() => void app.logout()}><LogOut size={18}/>Cerrar sesión</button>
     </>}
-    {section === 'sonido' && app.role === 'cocinero' && <section className="settings-card kitchen-sound-settings">
-      <div className="settings-card-title"><Volume2 size={20}/><div><h2>Sonido de solicitudes</h2><p>Alarma para cuando te pregunten el tiempo de preparación.</p></div></div>
-      <div className="kitchen-sound-current"><span><strong>{kitchenSoundName}</strong><small>Se guarda solo en este dispositivo.</small></span><button type="button" className="btn btn-ghost" onClick={() => void previewKitchenSound()}>{soundPreviewing ? 'Reproduciendo…' : 'Probar'}</button></div>
-      <label className="kitchen-sound-upload">Subir un sonido<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a" onChange={event => { void updateKitchenSound(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}/><span>MP3, WAV, OGG o M4A · hasta 2 MB</span></label>
-      {kitchenSoundUrl !== defaultKitchenSound && <button className="account-link kitchen-sound-reset" type="button" onClick={resetKitchenSound}><span>Usar sonido predeterminado</span><ArrowRight size={18}/></button>}
-      {kitchenSoundMessage && <p className="tiny" role="status">{kitchenSoundMessage}</p>}
-    </section>}
     {section === 'seguridad' && <section className="settings-card">
       <div className="settings-card-title"><ShieldCheck size={20}/><div><h2>Seguridad</h2><p>Actualiza tu clave cuando quieras.</p></div></div>
       <button className="account-link" onClick={() => setPasswordOpen(value => !value)}><span>{passwordOpen ? 'Cerrar cambio de contraseña' : 'Cambiar contraseña'}</span><ArrowRight size={18}/></button>
