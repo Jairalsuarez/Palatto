@@ -394,6 +394,7 @@ export function useRestaurant() {
                     orderNumber: order?.number,
                     customer,
                     takeaway: takeaway || items.some(item => (item.takeaway_quantity || 0) > 0),
+                    prepRequested: askKitchen,
                     items: items.reduce((sum, item) => sum + item.quantity, 0),
                     itemsSummary: items.map(item => `${item.quantity} × ${item.name}`).join(', '),
                     amount: total(items),

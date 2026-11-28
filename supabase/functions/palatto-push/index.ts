@@ -31,6 +31,7 @@ type Details = {
   paid?: boolean
   received?: boolean
   hasKitchenFood?: boolean
+  prepRequested?: boolean
   reconciliationId?: string
   cashBalance?: number
   transferBalance?: number
@@ -49,8 +50,10 @@ function buildNotice(event: string, details: Details) {
   switch (event) {
     case 'order_created':
       return {
-        title: 'Pedido nuevo',
-        body: `${orderLabel(details)} · ${details.takeaway ? 'Para llevar' : 'Para servir'}${details.itemsSummary ? ` · ${details.itemsSummary}` : ''}${amount ? ` · ${amount}` : ''}`,
+        title: details.prepRequested && details.hasKitchenFood ? 'Solicitud de cocina' : 'Pedido nuevo',
+        body: details.prepRequested && details.hasKitchenFood
+          ? `${orderLabel(details)} · ${details.itemsSummary || 'Nuevo pedido'} · Indica el tiempo de preparación.`
+          : `${orderLabel(details)} · ${details.takeaway ? 'Para llevar' : 'Para servir'}${details.itemsSummary ? ` · ${details.itemsSummary}` : ''}${amount ? ` · ${amount}` : ''}`,
         push: true,
       }
     case 'order_updated':
@@ -168,12 +171,13 @@ Deno.serve(async request => {
         details.actorName = String(profile.name || '')
       }
       if (details.orderId && ['order_created', 'order_updated', 'order_paid', 'split_payment'].includes(event)) {
-        const { data: order } = await admin.from('orders').select('number,customer,takeaway,items').eq('id', details.orderId).maybeSingle()
+        const { data: order } = await admin.from('orders').select('number,customer,takeaway,items,prep_requested').eq('id', details.orderId).maybeSingle()
         if (order) {
           details.orderNumber ??= Number(order.number)
           details.customer ??= String(order.customer || '')
           const items = Array.isArray(order.items) ? order.items as { name?: string; quantity?: number; takeaway_quantity?: number; business?: string; is_drink?: boolean }[] : []
           if (event === 'order_created') details.hasKitchenFood = items.some(item => item.is_drink !== true && item.business !== 'carreta')
+          if (event === 'order_created') details.prepRequested = order.prep_requested === true
           if (typeof details.takeaway !== 'boolean') {
             details.takeaway = Boolean(order.takeaway) || items.some(item => Number(item.takeaway_quantity || 0) > 0)
           }
@@ -205,8 +209,10 @@ Deno.serve(async request => {
       if (!publicKey || !privateKey) return reply({ ok: true, notified, sent: 0, reason: 'push_not_configured' })
       // Every active account should receive activity notifications, including
       // the account that performed the action. A user may have several devices.
-      const kitchenOnly = false
-      const { data: recipients, error: recipientsError } = await admin.from('profiles').select('id').eq('active', true)
+      const kitchenOnly = event === 'order_created' && details.prepRequested === true && details.hasKitchenFood === true
+      let recipientsQuery = admin.from('profiles').select('id').eq('active', true)
+      if (kitchenOnly) recipientsQuery = recipientsQuery.eq('role', 'cocinero')
+      const { data: recipients, error: recipientsError } = await recipientsQuery
       if (recipientsError) throw recipientsError
       if (!recipients?.length) {
         console.warn('Palatto push skipped: no active recipients', { event, kitchenOnly })
@@ -225,7 +231,7 @@ Deno.serve(async request => {
         if (!allowedEndpoint(subscription.endpoint)) return false
         try {
           await webpush.sendNotification({ endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
-            JSON.stringify({ title: notice.title, body: notice.body, url: '/', orderId: typeof details.orderId === 'string' ? details.orderId : null }),
+            JSON.stringify({ title: notice.title, body: notice.body, url: '/', orderId: typeof details.orderId === 'string' ? details.orderId : null, kind: kitchenOnly ? 'kitchen_request' : event }),
             { TTL: 300, urgency: 'high', timeout: 10000 })
           return true
         } catch (error) {

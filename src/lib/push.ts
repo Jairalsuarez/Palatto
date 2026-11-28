@@ -29,6 +29,7 @@ export interface PushDetails {
   orderNumber?: number
   customer?: string
   takeaway?: boolean
+  prepRequested?: boolean
   items?: number
   itemsSummary?: string
   amount?: number
