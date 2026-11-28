@@ -145,9 +145,6 @@ export function OrderList({
             {singlePhoto && downloadPhoto && <button type="button" className="order-photo-btn is-icon" onClick={() => downloadPhoto(singlePhoto.path, singlePhoto.name)} aria-label={`Descargar foto del pedido #${number(order.number)}`} title="Descargar foto">
               <Download size={14} aria-hidden="true"/>
             </button>}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => open(order)}>
-              Ver<ChevronRight size={16} aria-hidden="true"/>
-            </button>
           </div>
         </div>
         </li>

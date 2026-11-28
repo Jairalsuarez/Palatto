@@ -1308,15 +1308,29 @@ function ProductPicker({ app, selected, add }: { app: Restaurant; selected: Item
 function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Restaurant; back: () => void; business?: Business; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
   const [form, setForm] = useState<'ingreso' | 'gasto' | 'retiro' | null>(null)
   const [selected, setSelected] = useState<Movement | null>(null)
-  const [movementFilter, setMovementFilter] = useState<'todos' | 'cobro' | 'ingreso' | 'gasto' | 'retiro' | 'transferencias' | 'correccion'>('todos')
+  const [movementFilter, setMovementFilter] = useState<'todos' | 'cobro' | 'ingreso' | 'gasto' | 'gasto_efectivo' | 'gasto_transferencia' | 'retiro' | 'transferencias'>('todos')
+  const [movementFrom, setMovementFrom] = useState('')
+  const [movementTo, setMovementTo] = useState('')
+  const [movementSort, setMovementSort] = useState<'recientes' | 'mayor_menor'>('recientes')
   const [confirmReconcile, setConfirmReconcile] = useState(false)
   const [countedCash, setCountedCash] = useState('')
   const [countedTransfer, setCountedTransfer] = useState('')
 
   const cashOnly = business === 'carreta'
   const movements = useMemo(() => app.data.movements.filter(movement => movement.business === business && (!cashOnly || movement.method === 'efectivo')).sort((a, b) => b.created_at.localeCompare(a.created_at)), [app.data.movements, business, cashOnly])
-  const visibleMovements = useMemo(() => movements.filter(movement => movementFilter === 'todos'
-    || (movementFilter === 'transferencias' ? movement.method === 'transferencia' || movement.kind === 'transferencia' : movement.kind === movementFilter)), [movements, movementFilter])
+  const visibleMovements = useMemo(() => movements
+    .filter(movement => {
+      const date = dayKey(movement.created_at)
+      const categoryMatches = movementFilter === 'todos'
+        || (movementFilter === 'transferencias' ? movement.method === 'transferencia' || movement.kind === 'transferencia'
+          : movementFilter === 'gasto_efectivo' ? movement.kind === 'gasto' && movement.method === 'efectivo'
+            : movementFilter === 'gasto_transferencia' ? movement.kind === 'gasto' && movement.method === 'transferencia'
+              : movement.kind === movementFilter)
+      return categoryMatches && (!movementFrom || date >= movementFrom) && (!movementTo || date <= movementTo)
+    })
+    .sort((a, b) => movementSort === 'mayor_menor'
+      ? Math.abs(b.amount) - Math.abs(a.amount) || b.created_at.localeCompare(a.created_at)
+      : b.created_at.localeCompare(a.created_at)), [movements, movementFilter, movementFrom, movementTo, movementSort])
   const balances = useMemo(() => movements.reduce((result, movement) => ({ ...result, [movement.method]: result[movement.method] + movement.amount }), { efectivo: 0, transferencia: 0 }), [movements])
   const balance = (method: Method) => balances[method]
 
@@ -1379,7 +1393,15 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
 
     <section className="stack">
         <div className="section-top"><h2>Movimientos</h2><span className="pill">{displayNumber(visibleMovements.length)}</span></div>
-      <div className="movement-filters" role="group" aria-label="Filtrar movimientos">{([['todos','Todos'],['cobro','Cobros'],['ingreso','Ingresos'],['gasto','Gastos'],['retiro','Retiros'],['transferencias','Transferencias'],['correccion','Correcciones']] as const).map(([id,label]) => <button type="button" key={id} className={movementFilter === id ? 'active' : ''} aria-pressed={movementFilter === id} onClick={() => setMovementFilter(id)}>{label}</button>)}</div>
+      <div className="movement-controls">
+        <div className="movement-filters" role="group" aria-label="Filtrar movimientos por tipo">{([['todos','Todos'],['cobro','Cobros'],['ingreso','Ingresos'],['gasto','Gastos'],['gasto_efectivo','Gastos en efectivo'],['gasto_transferencia','Gastos por transferencia'],['retiro','Retiros'],['transferencias','Transferencias']] as const).map(([id,label]) => <button type="button" key={id} className={movementFilter === id ? 'active' : ''} aria-pressed={movementFilter === id} onClick={() => setMovementFilter(id)}>{label}</button>)}</div>
+        <div className="movement-refine">
+          <label className="movement-date-field"><span>Desde</span><input type="date" value={movementFrom} max={movementTo || undefined} onChange={event => setMovementFrom(event.target.value)}/></label>
+          <label className="movement-date-field"><span>Hasta</span><input type="date" value={movementTo} min={movementFrom || undefined} onChange={event => setMovementTo(event.target.value)}/></label>
+          <label className="movement-sort-field"><span>Orden</span><select value={movementSort} onChange={event => setMovementSort(event.target.value as 'recientes' | 'mayor_menor')}><option value="recientes">Más recientes</option><option value="mayor_menor">Mayor a menor</option></select></label>
+          {(movementFrom || movementTo) && <button className="movement-clear-dates" type="button" onClick={() => { setMovementFrom(''); setMovementTo('') }}>Limpiar fechas</button>}
+        </div>
+      </div>
       {!visibleMovements.length
         ? <p className="empty-line">Aquí verás cada ingreso, gasto, retiro y cobro.</p>
         : <ul className="movement-list">
@@ -1388,7 +1410,7 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
               const date = dayKey(movement.created_at)
               const previousDate = index > 0 ? dayKey(visibleMovements[index - 1].created_at) : null
               return <Fragment key={movement.id}>
-                {date !== previousDate && <li className="movement-date-separator"><span>{movementDayLabel(date)}</span></li>}
+                {movementSort === 'recientes' && date !== previousDate && <li className="movement-date-separator"><span>{movementDayLabel(date)}</span></li>}
                 <li className="movement">
                   <button type="button" className="movement-open" onClick={() => openMovement(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
                     <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowUpRight size={18}/> : <ArrowRight size={18}/>}</span>

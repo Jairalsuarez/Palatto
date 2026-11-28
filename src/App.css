@@ -1764,6 +1764,13 @@ dialog.native-dialog.dialog-large {
 .movement-filters { display: flex; gap: 7px; width: 100%; padding: 2px 1px 5px; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
 .movement-filters button { flex: 0 0 auto; min-height: 36px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: .75rem; font-weight: 750; transition: background-color .15s ease, color .15s ease, border-color .15s ease; }
 .movement-filters button.active { border-color: var(--copper); background: var(--copper-soft); color: var(--copper-dark); }
+.movement-controls { display: grid; gap: 8px; }
+.movement-refine { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.movement-date-field, .movement-sort-field { display: grid; gap: 4px; min-width: 0; }
+.movement-date-field span, .movement-sort-field span { color: var(--muted); font-size: .68rem; font-weight: 750; }
+.movement-date-field input, .movement-sort-field select { min-height: 40px; min-width: 0; padding: 6px 9px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface); color: var(--ink); font-size: .78rem; }
+.movement-clear-dates { min-height: 40px; padding: 6px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--copper-dark); font-size: .76rem; font-weight: 750; }
+.movement-clear-dates:hover { background: var(--copper-soft); }
 .load-more-orders { margin: 12px auto 20px; max-width: 420px; }
 .movement-open > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .movement-open > b { font-size: .9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -2450,6 +2457,50 @@ dialog.native-dialog.dialog-large {
   --shadow-1: 0 1px 2px rgb(0 0 0 / 25%), 0 6px 18px -12px rgb(0 0 0 / 55%);
   --shadow-2: 0 2px 4px rgb(0 0 0 / 22%), 0 18px 40px -24px rgb(0 0 0 / 70%);
   --shadow-dock: 0 -1px 0 rgb(0 0 0 / 25%), 0 18px 44px -20px rgb(0 0 0 / 75%);
+}
+:root[data-theme="dark"] body { background: var(--bg); }
+:root[data-theme="dark"] .sales-hero,
+:root[data-theme="dark"] .balance-card { background: var(--surface-2); color: var(--ink); box-shadow: var(--shadow-1); }
+:root[data-theme="dark"] .sales-hero .eyebrow,
+:root[data-theme="dark"] .sales-hero .hero-caption,
+:root[data-theme="dark"] .sales-hero .hero-facts,
+:root[data-theme="dark"] .sales-hero .hero-sales small,
+:root[data-theme="dark"] .sales-hero .hero-expenses small,
+:root[data-theme="dark"] .balance-top,
+:root[data-theme="dark"] .balance-split { color: var(--muted); }
+:root[data-theme="dark"] .sales-hero .hero-facts b,
+:root[data-theme="dark"] .sales-hero .hero-expenses strong { color: var(--ink); }
+:root[data-theme="dark"] .sales-hero .hero-day { border-color: var(--line); }
+:root[data-theme="dark"] .sales-hero .hero-expenses { border-color: var(--line); }
+:root[data-theme="dark"] .hero-link { border-color: var(--line-strong); background: var(--surface); color: var(--ink-soft); }
+:root[data-theme="dark"] .hero-link:hover { background: var(--surface-3); }
+:root[data-theme="dark"] .balance-top .chip { background: var(--surface-3); color: var(--ink-soft); }
+:root[data-theme="dark"] .balance-top .chip-on { background: var(--green-soft); color: var(--green); }
+:root[data-theme="dark"] .balance-state { color: var(--green); }
+:root[data-theme="dark"] .balance-split b { color: var(--ink); }
+:root[data-theme="dark"] .drinks-sales-page-card { border-color: var(--line); background: var(--surface); }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] body { background: var(--bg); }
+  :root[data-theme="system"] .sales-hero,
+  :root[data-theme="system"] .balance-card { background: var(--surface-2); color: var(--ink); box-shadow: var(--shadow-1); }
+  :root[data-theme="system"] .sales-hero .eyebrow,
+  :root[data-theme="system"] .sales-hero .hero-caption,
+  :root[data-theme="system"] .sales-hero .hero-facts,
+  :root[data-theme="system"] .sales-hero .hero-sales small,
+  :root[data-theme="system"] .sales-hero .hero-expenses small,
+  :root[data-theme="system"] .balance-top,
+  :root[data-theme="system"] .balance-split { color: var(--muted); }
+  :root[data-theme="system"] .sales-hero .hero-facts b,
+  :root[data-theme="system"] .sales-hero .hero-expenses strong { color: var(--ink); }
+  :root[data-theme="system"] .sales-hero .hero-day { border-color: var(--line); }
+  :root[data-theme="system"] .sales-hero .hero-expenses { border-color: var(--line); }
+  :root[data-theme="system"] .hero-link { border-color: var(--line-strong); background: var(--surface); color: var(--ink-soft); }
+  :root[data-theme="system"] .hero-link:hover { background: var(--surface-3); }
+  :root[data-theme="system"] .balance-top .chip { background: var(--surface-3); color: var(--ink-soft); }
+  :root[data-theme="system"] .balance-top .chip-on { background: var(--green-soft); color: var(--green); }
+  :root[data-theme="system"] .balance-state { color: var(--green); }
+  :root[data-theme="system"] .balance-split b { color: var(--ink); }
+  :root[data-theme="system"] .drinks-sales-page-card { border-color: var(--line); background: var(--surface); }
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
