@@ -224,8 +224,9 @@
 .order-pickup-code { display: inline-flex; align-self: start; width: fit-content; gap: 7px; padding: 4px 9px; border-radius: 999px; }
 .order-pickup-code > b { display: inline; font-size: .68rem; }
 .order-pickup-code > strong { font-size: .92rem; letter-spacing: .08em; }
-.pickup-share { align-self: center; color: var(--copper-dark); font-size: .75rem; font-weight: 800; text-decoration: none; white-space: nowrap; }
-.pickup-share:hover { text-decoration: underline; }
+.pickup-share-status { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-size: .7rem; font-weight: 800; white-space: nowrap; }
+.pickup-share-action { display: inline-grid; width: 36px; height: 36px; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--copper-dark); }
+.pickup-share-action:hover { border-color: var(--copper); background: var(--copper-soft); }
 .collect-choice { display: flex; gap: 10px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
 .collect-choice input { width: 20px; height: 20px; accent-color: var(--copper); }
 .collect-choice span { display: grid; gap: 2px; }
@@ -1764,13 +1765,34 @@ dialog.native-dialog.dialog-large {
 .movement-filters { display: flex; gap: 7px; width: 100%; padding: 2px 1px 5px; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
 .movement-filters button { flex: 0 0 auto; min-height: 36px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: .75rem; font-weight: 750; transition: background-color .15s ease, color .15s ease, border-color .15s ease; }
 .movement-filters button.active { border-color: var(--copper); background: var(--copper-soft); color: var(--copper-dark); }
-.movement-controls { display: grid; gap: 8px; }
+.movement-controls { display: grid; gap: 10px; }
+.movement-category-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.movement-category { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 54px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); color: var(--ink-soft); text-align: left; font-size: .76rem; font-weight: 750; transition: border-color .16s ease, background-color .16s ease, color .16s ease, transform .16s ease; }
+.movement-category svg { flex: 0 0 auto; color: var(--muted); }
+.movement-category span { min-width: 0; line-height: 1.2; }
+.movement-category:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.movement-category.active { border-color: var(--copper); background: var(--copper-soft); color: var(--copper-dark); }
+.movement-category.active svg { color: var(--copper-dark); }
 .movement-refine { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.movement-filter-heading { display: inline-flex; align-items: center; gap: 7px; align-self: center; margin-right: 4px; color: var(--ink-soft); font-size: .78rem; }
+.movement-filter-heading svg { color: var(--copper-dark); }
 .movement-date-field, .movement-sort-field { display: grid; gap: 4px; min-width: 0; }
 .movement-date-field span, .movement-sort-field span { color: var(--muted); font-size: .68rem; font-weight: 750; }
+.movement-sort-field span { display: inline-flex; align-items: center; gap: 4px; }
 .movement-date-field input, .movement-sort-field select { min-height: 40px; min-width: 0; padding: 6px 9px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface); color: var(--ink); font-size: .78rem; }
 .movement-clear-dates { min-height: 40px; padding: 6px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--copper-dark); font-size: .76rem; font-weight: 750; }
 .movement-clear-dates:hover { background: var(--copper-soft); }
+.payment-choice, .delivery-confirm { display: grid; gap: 12px; }
+.payment-choice > p, .delivery-confirm > p { color: var(--muted); font-size: .88rem; }
+.payment-choice-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 78px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); color: var(--ink); text-align: left; transition: border-color .16s ease, background-color .16s ease; }
+.payment-choice-option:not(:disabled):hover { border-color: var(--copper); background: var(--copper-soft); }
+.payment-choice-option:disabled { cursor: not-allowed; opacity: .62; }
+.payment-choice-option > span { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 2px 9px; }
+.payment-choice-option > span > svg { grid-row: span 2; color: var(--copper-dark); }
+.payment-choice-option strong { font-size: .9rem; }
+.payment-choice-option small { grid-column: 2; color: var(--muted); font-size: .73rem; line-height: 1.35; }
+.payment-choice-option > svg { color: var(--muted); }
+.delivery-confirm-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 4px; }
 .load-more-orders { margin: 12px auto 20px; max-width: 420px; }
 .movement-open > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .movement-open > b { font-size: .9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1994,6 +2016,12 @@ dialog.native-dialog.dialog-large {
 .install-help { margin: 0; }
 .install-help strong { color: var(--ink); }
 .settings-card .account-link { border-top: 1px solid var(--line); border-bottom: 0; padding-inline: 0; min-height: 46px; }
+.notification-preferences { display: grid; gap: 8px; margin-top: 2px; }
+.notification-preference { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 11px; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-2); }
+.notification-preference > svg { color: var(--copper-dark); }
+.notification-preference > span { display: grid; gap: 2px; min-width: 0; }
+.notification-preference strong { font-size: .82rem; }
+.notification-preference small { color: var(--muted); font-size: .69rem; line-height: 1.35; }
 .settings-page > .account-links { padding: 4px 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
 .settings-page > .btn { margin-top: 2px; }
 
@@ -2529,6 +2557,14 @@ dialog.native-dialog.dialog-large {
 .photo-page-bar { margin-bottom: 2px; min-width: 0; }
 .photo-page-bar h1 { font-size: 1.18rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photo-zoom-toggle { flex: 0 0 auto; background: var(--surface); border: 1px solid var(--line); }
+@media (max-width: 600px) {
+  .movement-category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .movement-refine { align-items: end; }
+  .movement-filter-heading { width: 100%; }
+  .movement-date-field, .movement-sort-field { flex: 1 1 130px; }
+  .movement-date-field input, .movement-sort-field select { width: 100%; }
+  .delivery-confirm-actions { grid-template-columns: 1fr; }
+}
 .photo-stage {
   position: relative;
   display: grid;

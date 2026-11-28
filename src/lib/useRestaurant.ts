@@ -417,6 +417,10 @@ export function useRestaurant() {
             if (order.delivered_at) throw new Error('El pedido ya fue entregado.');
             await rpc('deliver_order', { p_id: order.id, p_version: order.version });
         }, 'Pedido marcado como entregado.', () => ({ event: 'order_delivered', details: { actorName: profile?.name, orderId: order.id, orderNumber: order.number, customer: order.customer } })),
+        markPickupCodeShared: (orderId: string) => run(async () => {
+            orderWriter();
+            await rpc('mark_order_pickup_code_shared', { p_id: orderId });
+        }, 'Código de retiro compartido.'),
         saveProfilePhoto: async (file: File) => {
             if (!supabase || !profile) throw new Error('Inicia sesión para cambiar tu foto.');
             if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) throw new Error('Elige una foto JPG, PNG o WebP de hasta 2 MB.');

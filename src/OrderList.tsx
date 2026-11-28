@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import { Banknote, CheckCheck, ChevronRight, Download, Image as ImageIcon, Timer, Users } from 'lucide-react'
+import { Banknote, Check, CheckCheck, ChevronRight, Download, Image as ImageIcon, Share2, Timer, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { displayNumber, displayNumericText, itemIsDrink, money, orderService, orderTotal } from './lib/domain'
 import type { Method, Movement, Order, OrderPayment, Profile } from './lib/domain'
@@ -42,6 +42,7 @@ export function OrderList({
   profiles = [],
   photoUrl,
   deliver,
+  sharePickup,
 }: {
   orders: Order[]
   canPay: boolean
@@ -54,6 +55,7 @@ export function OrderList({
   profiles?: Profile[]
   photoUrl?: (path: string | null | undefined) => string
   deliver?: (order: Order) => void
+  sharePickup?: (order: Order) => void
 }) {
   const completed = orders.length > 0 && orders.every(order => order.paid)
   const dateKey = (order: Order) => new Intl.DateTimeFormat('en-CA', {
@@ -138,7 +140,10 @@ export function OrderList({
             {payable && <button type="button" className="btn btn-money btn-sm" onClick={() => pay(order)}>
               <Banknote size={17} aria-hidden="true"/>{split.length ? 'Cobrar resto' : 'Cobrar'}
             </button>}
-            {order.security_code_enabled && order.security_code && <a className="pickup-share" href={`https://wa.me/?text=${encodeURIComponent(`Gracias por tu compra, retira tu pedido con el siguiente código: ${order.security_code}`)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+            {order.security_code_enabled && order.security_code && <>
+              {order.security_code_shared_at && <span className="pickup-share-status"><Check size={14}/>Compartido</span>}
+              {sharePickup && <button type="button" className="pickup-share-action" onClick={() => sharePickup(order)} aria-label={`Compartir código del pedido #${number(order.number)}`} title="Compartir código"><Share2 size={16}/></button>}
+            </>}
             {singlePhoto && openPhoto && <button type="button" className="order-photo-btn" onClick={() => openPhoto(singlePhoto)} aria-label={`Ver foto del pedido #${number(order.number)}`}>
               <ImageIcon size={14} aria-hidden="true"/><span>Foto</span>
             </button>}

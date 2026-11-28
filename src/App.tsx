@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Fragment } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
-  ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, Check, CheckCheck,
-  ChevronLeft, ClipboardList, Coffee, CreditCard, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
+  ArrowDownLeft, ArrowDownWideNarrow, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, CalendarDays, Check, CheckCheck,
+  ChevronLeft, ClipboardList, Coffee, CreditCard, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen, Share2,
   Eye, EyeOff, Pencil, Plus, Power, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Trash2, Users, X, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
@@ -38,7 +38,43 @@ const movementDayLabel = (key: string) => {
 }
 const today = () => displayNumericText(new Date().toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))
 const drinksTrackingStart = '2026-11-13' // Inicio del seguimiento acumulado de aguas y colas.
+async function sharePickupCode(app: Restaurant, order: { id: string; number: number; security_code?: string | null }) {
+  const text = `Gracias por tu compra, retira tu pedido con el siguiente código: ${order.security_code}`
+  if (!navigator.share) {
+    try {
+      await navigator.clipboard.writeText(text)
+      app.setNotice('Mensaje copiado. Compártelo con el cliente.')
+    } catch { app.setError('No se pudo copiar el mensaje de retiro.') }
+    return
+  }
+  try {
+    await navigator.share({ title: `Código de retiro · Pedido #${number(order.number)}`, text })
+    await app.markPickupCodeShared(order.id)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return
+    app.setError(error instanceof Error ? error.message : 'No se pudo compartir el código de retiro.')
+  }
+}
 const notificationsSeenKey = 'palatto:notifications-seen'
+type NotificationPreferenceKey = 'orders' | 'cash' | 'menu' | 'supplies' | 'account'
+type NotificationPreferences = Record<NotificationPreferenceKey, boolean>
+const defaultNotificationPreferences: NotificationPreferences = { orders: true, cash: true, menu: false, supplies: false, account: false }
+const notificationPreferenceKey = (profileId: string) => `palatto:notification-preferences:${profileId}`
+const pushDisabledKey = (profileId: string) => `palatto:push-disabled:${profileId}`
+function notificationPreferenceForEvent(event: string): NotificationPreferenceKey | null {
+  if (event.startsWith('order_') || event === 'split_payment') return 'orders'
+  if (event.startsWith('cash_')) return 'cash'
+  if (event.startsWith('product_')) return 'menu'
+  if (event.startsWith('supply_')) return 'supplies'
+  if (event.startsWith('user_') || event.startsWith('password_')) return 'account'
+  return null
+}
+function readNotificationPreferences(profileId: string): NotificationPreferences {
+  try {
+    const stored = JSON.parse(localStorage.getItem(notificationPreferenceKey(profileId)) || '{}') as Partial<NotificationPreferences>
+    return Object.fromEntries(Object.entries(defaultNotificationPreferences).map(([key, fallback]) => [key, typeof stored[key as NotificationPreferenceKey] === 'boolean' ? stored[key as NotificationPreferenceKey] : fallback])) as NotificationPreferences
+  } catch { return { ...defaultNotificationPreferences } }
+}
 function Empty({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return <div className="empty">
     <span className="empty-icon"><ShoppingBag size={26} aria-hidden="true"/></span>
@@ -112,7 +148,7 @@ export default function App() {
   useEffect(() => {
     const userId = app.profile?.id
     const publicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
-    if (!userId || pushSyncUserRef.current === userId || !publicKey || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') return
+    if (!userId || localStorage.getItem(pushDisabledKey(userId)) === '1' || pushSyncUserRef.current === userId || !publicKey || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') return
     pushSyncUserRef.current = userId
     let cancelled = false
     let retryTimer: number | undefined
@@ -128,7 +164,8 @@ export default function App() {
           await subscription.unsubscribe()
           subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeVapidKey(publicKey) })
         }
-        if (!status.registered) await app.push({ action: 'subscribe', subscription: subscription.toJSON() })
+        const preferences = readNotificationPreferences(userId)
+        if (!status.registered) await app.push({ action: 'subscribe', subscription: subscription.toJSON(), preferences })
         if (!cancelled) window.dispatchEvent(new Event('palatto:push-subscription-synced'))
       } catch (error) {
         console.warn('No se pudo sincronizar la suscripción push; se volverá a intentar.', error)
@@ -484,11 +521,13 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
   const [search, setSearch] = useState('')
   const [visibleLimit, setVisibleLimit] = useState(50)
   const [payment, setPayment] = useState<{ order: Order; split: boolean; deliver?: boolean } | null>(null)
+  const [paymentChoiceOrder, setPaymentChoiceOrder] = useState<Order | null>(null)
+  const [confirmingDelivery, setConfirmingDelivery] = useState<Order | null>(null)
 
   const orderGroups = useMemo(() => {
-    const active = app.data.orders.filter(order => !order.delivered_at).sort((a, b) => a.created_at.localeCompare(b.created_at))
+    const active = app.data.orders.filter(order => !order.delivered_at).sort((a, b) => b.created_at.localeCompare(a.created_at))
     const delivered = app.data.orders.filter(order => Boolean(order.delivered_at)).sort((a, b) => (b.delivered_at || b.paid_at || b.created_at).localeCompare(a.delivered_at || a.paid_at || a.created_at))
-    const all = [...app.data.orders].sort((a, b) => a.created_at.localeCompare(b.created_at))
+    const all = [...active, ...delivered]
     return { activos: active, completados: delivered, todos: all }
   }, [app.data.orders])
   const orders = orderGroups[filter].filter(order => {
@@ -499,12 +538,14 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
   const latestPaymentOrder = app.data.orders.find(order => order.id === payment?.order.id)
   const paymentOrder = payment && (!latestPaymentOrder || latestPaymentOrder.version < payment.order.version) ? payment.order : latestPaymentOrder
   const detailOrder = app.data.orders.find(order => order.id === detail)
+  const paymentChoiceHasSplitPayments = paymentChoiceOrder ? app.data.order_payments.some(item => item.order_id === paymentChoiceOrder.id) : false
+  const paymentChoiceKitchenReady = paymentChoiceOrder ? paymentChoiceOrder.status === 'completado' || !paymentChoiceOrder.items.some(item => !itemIsDrink(item)) : false
 
   useEffect(() => {
     if (!payRequest) return
     const order = typeof payRequest === 'string' ? app.data.orders.find(item => item.id === payRequest) : payRequest
     if (order) {
-      setPayment({ order, split: false })
+      setPaymentChoiceOrder(order)
       payHandled()
     }
   }, [payRequest, app.data.orders, payHandled])
@@ -532,17 +573,16 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
           action={!search && filter !== 'completados' && canTakeOrders(app.role) ? <button className="btn btn-primary" onClick={onNew}><Plus size={18}/>Tomar un pedido</button> : undefined}>
           {search ? 'Prueba con otro nombre o número.' : 'Cuando alguien pida algo, aparecerá aquí.'}
         </Empty>
-      : <><OrderList orders={visibleOrders} canPay={canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} photoUrl={app.profilePhotoUrl} deliver={order => {
+      : <><OrderList orders={visibleOrders} canPay={canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} photoUrl={app.profilePhotoUrl} sharePickup={order => { void sharePickupCode(app, order) }} deliver={order => {
         app.setError('')
-        if (order.paid) { void app.deliverOrder(order); return }
-        if (app.data.order_payments.some(item => item.order_id === order.id)) { setDetail(order.id); return }
-        setPayment({ order, split: false, deliver: true })
-      }} open={order => { app.setError(''); setDetail(order.id) }} pay={order => { app.setError(''); setPayment({ order, split: false }) }} openPhoto={openPhoto} downloadPhoto={(path, filename) => void app.downloadReceipt(path, filename)}/>{visibleOrders.length < orders.length && <button className="btn btn-ghost btn-block load-more-orders" type="button" onClick={() => setVisibleLimit(limit => limit + 50)}>Cargar más pedidos ({displayNumber(orders.length - visibleOrders.length)} restantes)</button>}</>}
+        setConfirmingDelivery(order)
+      }} open={order => { app.setError(''); setDetail(order.id) }} pay={order => { app.setError(''); setPaymentChoiceOrder(order) }} openPhoto={openPhoto} downloadPhoto={(path, filename) => void app.downloadReceipt(path, filename)}/>{visibleOrders.length < orders.length && <button className="btn btn-ghost btn-block load-more-orders" type="button" onClick={() => setVisibleLimit(limit => limit + 50)}>Cargar más pedidos ({displayNumber(orders.length - visibleOrders.length)} restantes)</button>}</>}
 
     {detailOrder && <OrderDetail app={app} order={detailOrder} close={() => setDetail(null)}
-      pay={() => { setDetail(null); setPayment({ order: detailOrder, split: false }) }}
+      pay={() => { setDetail(null); setPaymentChoiceOrder(detailOrder) }}
       split={() => { setDetail(null); setPayment({ order: detailOrder, split: true }) }}
       edit={() => onEdit(detailOrder)}
+      sharePickup={() => { void sharePickupCode(app, detailOrder) }}
       showReceipt={(path, title, fileName) => openPhoto({
         path,
         title: title || `Pedido #${number(detailOrder.number)}`,
@@ -552,6 +592,34 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
 
     {paymentOrder && <Payment key={`${paymentOrder.id}-${paymentOrder.version}`} app={app} order={paymentOrder} initialSplit={payment?.split || false} initialDeliver={payment?.deliver || false} close={() => setPayment(null)}
       view={() => { setPayment(null); setDetail(paymentOrder.id) }}/>}
+
+    {paymentChoiceOrder && <Modal title={`Cobrar pedido #${number(paymentChoiceOrder.number)}`} close={() => setPaymentChoiceOrder(null)}>
+      <div className="payment-choice">
+        <p>¿Qué quieres hacer con este pedido?</p>
+        <button className="payment-choice-option" type="button" onClick={() => { setPaymentChoiceOrder(null); setPayment({ order: paymentChoiceOrder, split: false }) }}><span><Banknote size={20}/><strong>Solo cobrar</strong><small>El pedido seguirá en proceso hasta entregarlo.</small></span><ArrowRight size={18}/></button>
+        <button className="payment-choice-option" type="button" disabled={paymentChoiceHasSplitPayments || !paymentChoiceKitchenReady} onClick={() => { setPaymentChoiceOrder(null); setPayment({ order: paymentChoiceOrder, split: false, deliver: true }) }}><span><CheckCheck size={20}/><strong>Cobrar y entregar</strong><small>{paymentChoiceHasSplitPayments ? 'Termina de dividir la cuenta para habilitar la entrega.' : paymentChoiceKitchenReady ? 'Registra el pago y confirma la entrega.' : 'Disponible cuando cocina marque el pedido como listo.'}</small></span><ArrowRight size={18}/></button>
+      </div>
+    </Modal>}
+
+    {confirmingDelivery && <Modal title={`Entregar pedido #${number(confirmingDelivery.number)}`} close={() => setConfirmingDelivery(null)}>
+      <div className="delivery-confirm">
+        <p>Confirma la entrega a <strong>{confirmingDelivery.customer}</strong>.</p>
+        <p>{confirmingDelivery.paid ? 'El pedido dejará de aparecer en En proceso.' : 'Primero se abrirá el cobro y luego se marcará como entregado.'}</p>
+        <div className="delivery-confirm-actions">
+          <button className="btn btn-ghost btn-block" type="button" onClick={() => setConfirmingDelivery(null)}>Cancelar</button>
+          <button className="btn btn-primary btn-block" type="button" disabled={app.busy} onClick={async () => {
+            const order = confirmingDelivery
+            if (order.paid) {
+              if (await app.deliverOrder(order)) setConfirmingDelivery(null)
+              return
+            }
+            setConfirmingDelivery(null)
+            if (app.data.order_payments.some(item => item.order_id === order.id)) setDetail(order.id)
+            else setPayment({ order, split: false, deliver: true })
+          }}>{confirmingDelivery.paid ? 'Sí, entregar' : 'Continuar al cobro'}<CheckCheck size={18}/></button>
+        </div>
+      </div>
+    </Modal>}
   </>
 }
 
@@ -678,8 +746,9 @@ function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDr
   </section>
 }
 
-function OrderDetail({ app, order, close, pay, split, edit, showReceipt }: { app: Restaurant; order: Order; close: () => void; pay: () => void; split: () => void; edit: () => void; showReceipt: (path: string, title?: string, fileName?: string) => void }) {
+function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showReceipt }: { app: Restaurant; order: Order; close: () => void; pay: () => void; split: () => void; edit: () => void; sharePickup: () => void; showReceipt: (path: string, title?: string, fileName?: string) => void }) {
   const [confirming, setConfirming] = useState(false)
+  const [deliveryConfirming, setDeliveryConfirming] = useState(false)
   const [reason, setReason] = useState('Pedido cancelado')
   const owed = orderTotal(order)
   const payments = app.data.order_payments.filter(payment => payment.order_id === order.id).sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -697,7 +766,16 @@ function OrderDetail({ app, order, close, pay, split, edit, showReceipt }: { app
   }, [order.receipt, payments, prefetchReceipts])
   return <Modal title={`Pedido #${number(order.number)}`} close={close} page>
     <div className="dialog-body">
-    {confirming
+    {deliveryConfirming
+      ? <div className="form-stack delivery-confirm">
+          <p>¿Confirmas que entregaste el pedido de <strong>{order.customer}</strong>?</p>
+          <p>Después de confirmar, el pedido pasará a Entregados.</p>
+          <div className="delivery-confirm-actions">
+            <button className="btn btn-ghost btn-block" type="button" onClick={() => setDeliveryConfirming(false)}>Cancelar</button>
+            <button className="btn btn-primary btn-block" type="button" disabled={app.busy} onClick={async () => { if (await app.deliverOrder(order)) close() }}>Sí, entregar<CheckCheck size={18}/></button>
+          </div>
+        </div>
+      : confirming
       ? <div className="form-stack">
           <div className="alert alert-danger">
             <Trash2 size={20}/>
@@ -720,7 +798,7 @@ function OrderDetail({ app, order, close, pay, split, edit, showReceipt }: { app
             <span className={`chip ${order.delivered_at ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{order.delivered_at ? 'Entregado' : order.paid ? 'Pagado · En proceso' : 'En proceso'}</span>
           </div>
           {creator && <div className="actor-line"><span className="actor-avatar">{creator.avatar_path ? <img src={app.profilePhotoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por <strong>{creator.name}</strong></div>}
-          {order.security_code_enabled && order.security_code && <section className="pickup-code pickup-code-detail"><span><b>Código de retiro</b><small>Confírmalo al entregar el pedido.</small></span><strong>{order.security_code}</strong><a className="btn btn-ghost btn-sm" href={`https://wa.me/?text=${encodeURIComponent(`Gracias por tu compra, retira tu pedido con el siguiente código: ${order.security_code}`)}`} target="_blank" rel="noreferrer">Compartir por WhatsApp</a></section>}
+          {order.security_code_enabled && order.security_code && <section className="pickup-code pickup-code-detail"><span><b>Código de retiro</b><small>Confírmalo al entregar el pedido.</small></span><strong>{order.security_code}</strong><button className="btn btn-ghost btn-sm" type="button" onClick={sharePickup}><Share2 size={15}/>Compartir código</button>{order.security_code_shared_at && <small className="pickup-share-status"><Check size={14}/>Código compartido</small>}</section>}
 
           <ul className="detail-items">
             {order.items.map(item => <li key={item.product_id}>
@@ -795,7 +873,7 @@ function OrderDetail({ app, order, close, pay, split, edit, showReceipt }: { app
                   <button className="btn btn-money btn-lg btn-block" disabled={app.busy} onClick={pay}><Banknote size={19}/>Cobrar {money(owed)}</button>
                   <button className="btn btn-ghost btn-block" onClick={split}><Users size={17}/>Dividir cuenta</button>
                 </>)}
-            {order.paid && !order.delivered_at && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={async () => { if (await app.deliverOrder(order)) close() }}><CheckCheck size={19}/>Entregar</button>}
+            {order.paid && !order.delivered_at && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
             {!payments.length && canEdit(app.role, order) && <button className="btn btn-ghost btn-block" onClick={edit}><Pencil size={17}/>Editar pedido</button>}
             {!order.paid && !payments.length && canTakeOrders(app.role) && <button className="btn btn-danger-ghost btn-block" onClick={() => setConfirming(true)}><Trash2 size={17}/>Eliminar pedido</button>}
           </div>
@@ -812,12 +890,12 @@ function OrderDetail({ app, order, close, pay, split, edit, showReceipt }: { app
 
 function Payment({ app, order, initialSplit, initialDeliver, close, view }: { app: Restaurant; order: Order; initialSplit: boolean; initialDeliver: boolean; close: () => void; view: () => void }) {
   const payments = app.data.order_payments.filter(payment => payment.order_id === order.id).sort((a, b) => a.created_at.localeCompare(b.created_at))
-  const [mode, setMode] = useState<'completo' | 'dividir'>(initialSplit || payments.length > 0 ? 'dividir' : 'completo')
+  const [mode, setMode] = useState<'completo' | 'dividir'>(initialDeliver ? 'completo' : initialSplit || payments.length > 0 ? 'dividir' : 'completo')
 
   return <Modal title={`${initialDeliver ? 'Cobrar y entregar' : 'Cobrar'} #${number(order.number)}`} close={close} page>
     {payments.length === 0 && <div className="pay-modes segmented segmented-lg" role="group" aria-label="Forma de cobro">
       <button type="button" className={mode === 'completo' ? 'active' : ''} aria-pressed={mode === 'completo'} onClick={() => setMode('completo')}><Banknote size={18}/>Cobro completo</button>
-      <button type="button" className={mode === 'dividir' ? 'active' : ''} aria-pressed={mode === 'dividir'} onClick={() => setMode('dividir')}><Users size={18}/>Dividir cuenta</button>
+      {!initialDeliver && <button type="button" className={mode === 'dividir' ? 'active' : ''} aria-pressed={mode === 'dividir'} onClick={() => setMode('dividir')}><Users size={18}/>Dividir cuenta</button>}
     </div>}
     {mode === 'dividir'
       ? <SplitPayment app={app} order={order} payments={payments} close={close} view={view}/>
@@ -1218,7 +1296,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
         </> : <>
           <p>Comparte este código con el cliente para que pueda retirar su pedido.</p>
           <strong className="queue-time-picked pickup-followup-code">{pickupFollowup.code}</strong>
-          <a className="btn btn-primary btn-lg btn-block" href={`https://wa.me/?text=${encodeURIComponent(`Gracias por tu compra, retira tu pedido con el siguiente código: ${pickupFollowup.code}`)}`} target="_blank" rel="noreferrer">Compartir por WhatsApp</a>
+          <button className="btn btn-primary btn-lg btn-block" type="button" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupFollowup.orderNumber, security_code: pickupFollowup.code })}><Share2 size={18}/>Compartir código</button>
           <button type="button" className="btn btn-ghost btn-block" onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar</button>
         </>}
       </div>
@@ -1331,6 +1409,16 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
     .sort((a, b) => movementSort === 'mayor_menor'
       ? Math.abs(b.amount) - Math.abs(a.amount) || b.created_at.localeCompare(a.created_at)
       : b.created_at.localeCompare(a.created_at)), [movements, movementFilter, movementFrom, movementTo, movementSort])
+  const movementFilterOptions = [
+    { id: 'todos', label: 'Todos', icon: ClipboardList },
+    { id: 'cobro', label: 'Cobros', icon: Banknote },
+    { id: 'ingreso', label: 'Ingresos', icon: ArrowRight },
+    { id: 'gasto', label: 'Gastos', icon: ShoppingBag },
+    { id: 'gasto_efectivo', label: 'Gastos en efectivo', icon: WalletCards },
+    { id: 'gasto_transferencia', label: 'Gastos por transferencia', icon: CreditCard },
+    { id: 'retiro', label: 'Retiros', icon: ArrowDownLeft },
+    { id: 'transferencias', label: 'Transferencias', icon: CreditCard },
+  ] as const
   const balances = useMemo(() => movements.reduce((result, movement) => ({ ...result, [movement.method]: result[movement.method] + movement.amount }), { efectivo: 0, transferencia: 0 }), [movements])
   const balance = (method: Method) => balances[method]
 
@@ -1394,11 +1482,12 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
     <section className="stack">
         <div className="section-top"><h2>Movimientos</h2><span className="pill">{displayNumber(visibleMovements.length)}</span></div>
       <div className="movement-controls">
-        <div className="movement-filters" role="group" aria-label="Filtrar movimientos por tipo">{([['todos','Todos'],['cobro','Cobros'],['ingreso','Ingresos'],['gasto','Gastos'],['gasto_efectivo','Gastos en efectivo'],['gasto_transferencia','Gastos por transferencia'],['retiro','Retiros'],['transferencias','Transferencias']] as const).map(([id,label]) => <button type="button" key={id} className={movementFilter === id ? 'active' : ''} aria-pressed={movementFilter === id} onClick={() => setMovementFilter(id)}>{label}</button>)}</div>
+        <div className="movement-category-grid" role="group" aria-label="Categorías de movimientos">{movementFilterOptions.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={`movement-category ${movementFilter === id ? 'active' : ''}`} aria-pressed={movementFilter === id} onClick={() => setMovementFilter(id)}><Icon size={18} aria-hidden="true"/><span>{label}</span></button>)}</div>
         <div className="movement-refine">
+          <div className="movement-filter-heading"><CalendarDays size={17}/><strong>Filtrar por fecha</strong></div>
           <label className="movement-date-field"><span>Desde</span><input type="date" value={movementFrom} max={movementTo || undefined} onChange={event => setMovementFrom(event.target.value)}/></label>
           <label className="movement-date-field"><span>Hasta</span><input type="date" value={movementTo} min={movementFrom || undefined} onChange={event => setMovementTo(event.target.value)}/></label>
-          <label className="movement-sort-field"><span>Orden</span><select value={movementSort} onChange={event => setMovementSort(event.target.value as 'recientes' | 'mayor_menor')}><option value="recientes">Más recientes</option><option value="mayor_menor">Mayor a menor</option></select></label>
+          <label className="movement-sort-field"><span><ArrowDownWideNarrow size={14}/>Ordenar</span><select value={movementSort} onChange={event => setMovementSort(event.target.value as 'recientes' | 'mayor_menor')}><option value="recientes">Más recientes</option><option value="mayor_menor">Mayor a menor</option></select></label>
           {(movementFrom || movementTo) && <button className="movement-clear-dates" type="button" onClick={() => { setMovementFrom(''); setMovementTo('') }}>Limpiar fechas</button>}
         </div>
       </div>
@@ -1843,7 +1932,11 @@ function notificationIcon(event: string) {
 }
 
 function Notifications({ app, back, onOrder }: { app: Restaurant; back: () => void; onOrder: (id: string) => void }) {
-  const items = app.data.notifications
+  const preferences = readNotificationPreferences(app.profile!.id)
+  const items = app.data.notifications.filter(item => {
+    const key = notificationPreferenceForEvent(item.event)
+    return !key || preferences[key]
+  })
   return <div className="notifications-page">
     <div className="subpage-bar">
       <button className="back-button" onClick={back} aria-label="Volver"><ChevronLeft size={22}/><span>Volver</span></button>
@@ -1934,16 +2027,42 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
   const [pushBusy, setPushBusy] = useState(false)
   const [pushMessage, setPushMessage] = useState('')
   const [pushEnabled, setPushEnabled] = useState(false)
+  const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences>(() => readNotificationPreferences(app.profile!.id))
+  const [preferencesBusy, setPreferencesBusy] = useState(false)
   const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
   useEffect(() => {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) return
     const refreshSubscriptionState = () => {
-      void navigator.serviceWorker.ready.then(async registration => setPushEnabled(Boolean(await registration.pushManager.getSubscription()))).catch(() => undefined)
+      void navigator.serviceWorker.ready.then(async registration => {
+        const subscription = await registration.pushManager.getSubscription()
+        setPushEnabled(Boolean(subscription))
+        if (!subscription) return
+        const status = await app.push({ action: 'subscription_status', endpoint: subscription.endpoint }) as { registered?: boolean; preferences?: NotificationPreferences }
+        if (status.registered && status.preferences) {
+          setNotificationPreferences(status.preferences)
+          localStorage.setItem(notificationPreferenceKey(app.profile!.id), JSON.stringify(status.preferences))
+        }
+      }).catch(() => undefined)
     }
     refreshSubscriptionState()
     window.addEventListener('palatto:push-subscription-synced', refreshSubscriptionState)
     return () => window.removeEventListener('palatto:push-subscription-synced', refreshSubscriptionState)
-  }, [])
+  }, [app.profile!.id])
+  async function updateNotificationPreference(key: NotificationPreferenceKey, enabled: boolean) {
+    const next = { ...notificationPreferences, [key]: enabled }
+    setNotificationPreferences(next)
+    localStorage.setItem(notificationPreferenceKey(app.profile!.id), JSON.stringify(next))
+    if (!pushEnabled) return
+    setPreferencesBusy(true); setPushMessage('')
+    try {
+      const registration = await navigator.serviceWorker.ready
+      const subscription = await registration.pushManager.getSubscription()
+      if (!subscription) { setPushEnabled(false); return }
+      await app.push({ action: 'update_preferences', endpoint: subscription.endpoint, preferences: next })
+      setPushMessage('Preferencias guardadas en este dispositivo.')
+    } catch (error) { setPushMessage(error instanceof Error ? error.message : 'No se pudieron guardar las preferencias.') }
+    finally { setPreferencesBusy(false) }
+  }
   async function togglePush() {
     setPushBusy(true); setPushMessage('')
     try {
@@ -1953,13 +2072,15 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
       if (current) {
         await app.push({ action: 'unsubscribe', endpoint: current.endpoint })
         await current.unsubscribe()
+        localStorage.setItem(pushDisabledKey(app.profile!.id), '1')
         setPushEnabled(false); setPushMessage('Notificaciones desactivadas en este dispositivo.')
       } else {
         if (!vapidPublicKey) throw new Error('Falta añadir VITE_VAPID_PUBLIC_KEY en Vercel para habilitar las notificaciones.')
         const permission = await Notification.requestPermission()
         if (permission !== 'granted') throw new Error('Permite las notificaciones para poder activarlas.')
         const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeVapidKey(vapidPublicKey) })
-        await app.push({ action: 'subscribe', subscription: subscription.toJSON() })
+        await app.push({ action: 'subscribe', subscription: subscription.toJSON(), preferences: notificationPreferences })
+        localStorage.removeItem(pushDisabledKey(app.profile!.id))
         setPushEnabled(true); setPushMessage('Este dispositivo recibirá avisos de cambios importantes en Palatto.')
       }
     } catch (error) { setPushMessage(error instanceof Error ? error.message : 'No se pudieron actualizar las notificaciones.') }
@@ -2006,8 +2127,21 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
       {passwordOpen && <PasswordChange app={app}/>}
     </section>}
     {section === 'notificaciones' && <section className="settings-card">
-      <div className="settings-card-title"><Bell size={20}/><div><h2>Notificaciones</h2><p>Recibe avisos de pedidos, caja, menú e insumos.</p></div></div>
+      <div className="settings-card-title"><Bell size={20}/><div><h2>Notificaciones</h2><p>Elige qué avisos quieres recibir en este dispositivo.</p></div></div>
       <button className={`btn ${pushEnabled ? 'btn-ghost' : 'btn-primary'} btn-block`} disabled={pushBusy} onClick={() => void togglePush()}>{pushBusy ? 'Actualizando…' : pushEnabled ? 'Desactivar en este dispositivo' : 'Activar notificaciones'}<Bell size={17}/></button>
+      <div className="notification-preferences">
+        {([
+          ['orders', 'Pedidos', 'Pedidos nuevos, cobros y entregas', ClipboardList],
+          ['cash', 'Caja', 'Ingresos, gastos, retiros y cuadres', WalletCards],
+          ['menu', 'Menú', 'Cambios en productos y fotos', ShoppingBag],
+          ['supplies', 'Insumos', 'Compras, pagos y movimientos', PackageOpen],
+          ['account', 'Cuenta y equipo', 'Cambios de cuentas y seguridad', Users],
+        ] as const).map(([key, title, description, Icon]) => <div className="notification-preference" key={key}>
+          <Icon size={19} aria-hidden="true"/>
+          <span><strong>{title}</strong><small>{description}</small></span>
+          <button type="button" className={`app-switch ${notificationPreferences[key] ? 'is-on' : ''}`} role="switch" aria-checked={notificationPreferences[key]} aria-label={`Recibir notificaciones de ${title.toLowerCase()}`} disabled={preferencesBusy} onClick={() => void updateNotificationPreference(key, !notificationPreferences[key])}><span/></button>
+        </div>)}
+      </div>
       {pushMessage && <p className="tiny" role="status">{pushMessage}</p>}
       {typeof Notification !== 'undefined' && Notification.permission === 'denied' && <p className="tiny">El navegador bloqueó los avisos. Cámbialo en los permisos del sitio.</p>}
     </section>}

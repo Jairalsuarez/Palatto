@@ -38,6 +38,22 @@ type Details = {
   countedTransfer?: number
 }
 
+type PreferenceKey = 'orders' | 'cash' | 'menu' | 'supplies' | 'account'
+type NotificationPreferences = Record<PreferenceKey, boolean>
+const defaultPreferences: NotificationPreferences = { orders: true, cash: true, menu: false, supplies: false, account: false }
+const preferenceForEvent = (event: string): PreferenceKey | null => {
+  if (event.startsWith('order_') || event === 'split_payment') return 'orders'
+  if (event.startsWith('cash_')) return 'cash'
+  if (event.startsWith('product_')) return 'menu'
+  if (event.startsWith('supply_')) return 'supplies'
+  if (event.startsWith('user_') || event.startsWith('password_')) return 'account'
+  return null
+}
+function normalizePreferences(value: unknown): NotificationPreferences {
+  const source = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+  return Object.fromEntries(Object.entries(defaultPreferences).map(([key, fallback]) => [key, typeof source[key] === 'boolean' ? source[key] : fallback])) as NotificationPreferences
+}
+
 const moneyLabel = (value?: number) => typeof value === 'number' && Number.isFinite(value)
   ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Math.abs(value) / 100)
   : ''
@@ -132,17 +148,26 @@ Deno.serve(async request => {
       const auth = subscription?.keys?.auth
       if (typeof endpoint !== 'string' || !allowedEndpoint(endpoint) || typeof p256dh !== 'string' || p256dh.length < 80 || typeof auth !== 'string' || auth.length < 20)
         return reply({ error: 'Suscripción de notificaciones inválida' }, 400)
-      const { error } = await admin.from('push_subscriptions').upsert({ user_id: user.id, endpoint, p256dh, auth, updated_at: new Date().toISOString() }, { onConflict: 'endpoint' })
+      const { error } = await admin.from('push_subscriptions').upsert({ user_id: user.id, endpoint, p256dh, auth, notification_preferences: normalizePreferences(body.preferences), updated_at: new Date().toISOString() }, { onConflict: 'endpoint' })
       if (error) throw error
+      return reply({ ok: true })
+    }
+
+    if (body.action === 'update_preferences') {
+      const endpoint = body.endpoint
+      if (typeof endpoint !== 'string' || !allowedEndpoint(endpoint)) return reply({ error: 'Dirección de notificaciones inválida' }, 400)
+      const { data: subscription, error } = await admin.from('push_subscriptions').update({ notification_preferences: normalizePreferences(body.preferences), updated_at: new Date().toISOString() }).eq('user_id', user.id).eq('endpoint', endpoint).select('id').maybeSingle()
+      if (error) throw error
+      if (!subscription) return reply({ error: 'No se encontró la suscripción de este dispositivo.' }, 404)
       return reply({ ok: true })
     }
 
     if (body.action === 'subscription_status') {
       const endpoint = body.endpoint
       if (typeof endpoint !== 'string' || !allowedEndpoint(endpoint)) return reply({ error: 'Dirección de notificaciones inválida' }, 400)
-      const { data: subscription, error } = await admin.from('push_subscriptions').select('id').eq('user_id', user.id).eq('endpoint', endpoint).maybeSingle()
+      const { data: subscription, error } = await admin.from('push_subscriptions').select('id,notification_preferences').eq('user_id', user.id).eq('endpoint', endpoint).maybeSingle()
       if (error) throw error
-      return reply({ ok: true, registered: Boolean(subscription) })
+      return reply({ ok: true, registered: Boolean(subscription), preferences: normalizePreferences(subscription?.notification_preferences) })
     }
 
     if (body.action === 'unsubscribe') {
@@ -195,8 +220,8 @@ Deno.serve(async request => {
       if (insertError) console.error('No se pudo guardar la notificación interna', insertError)
       const notified = !insertError
 
-      // Los avisos de actividad permitidos se envían a cada cuenta activa.
-      if (!notice.push) return reply({ ok: true, notified, sent: 0, reason: 'internal_only' })
+      const preferenceKey = preferenceForEvent(event)
+      if (!preferenceKey) return reply({ ok: true, notified, sent: 0, reason: 'internal_only' })
 
       const publicKey = Deno.env.get('PALATTO_VAPID_PUBLIC_KEY')
       const privateKey = Deno.env.get('PALATTO_VAPID_PRIVATE_KEY')
@@ -211,16 +236,18 @@ Deno.serve(async request => {
         console.warn('Palatto push skipped: no active recipients', { event })
         return reply({ ok: true, notified, sent: 0, attempted: 0, reason: 'no_recipients' })
       }
-      const { data: subscriptions, error: subscriptionsError } = await admin.from('push_subscriptions').select('id,endpoint,p256dh,auth').in('user_id', recipients.map(person => person.id))
+      const { data: subscriptions, error: subscriptionsError } = await admin.from('push_subscriptions').select('id,endpoint,p256dh,auth,notification_preferences').in('user_id', recipients.map(person => person.id))
       if (subscriptionsError) throw subscriptionsError
+      const eligibleSubscriptions = (subscriptions || []).filter(subscription => normalizePreferences(subscription.notification_preferences)[preferenceKey])
       if (!subscriptions?.length) {
         console.warn('Palatto push skipped: recipients have no registered subscriptions', { event, recipientCount: recipients.length })
         return reply({ ok: true, notified, sent: 0, attempted: 0, reason: 'no_subscriptions' })
       }
+      if (!eligibleSubscriptions.length) return reply({ ok: true, notified, sent: 0, attempted: 0, reason: 'preferences_disabled' })
       try { webpush.setVapidDetails(subject, publicKey, privateKey) }
       catch { return reply({ ok: true, notified, sent: 0, reason: 'invalid_vapid' }) }
       const failureStatuses: number[] = []
-      const results = await Promise.all((subscriptions || []).map(async subscription => {
+      const results = await Promise.all(eligibleSubscriptions.map(async subscription => {
         if (!allowedEndpoint(subscription.endpoint)) return false
         try {
           await webpush.sendNotification({ endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
@@ -235,8 +262,8 @@ Deno.serve(async request => {
         }
       }))
       const sent = results.filter(Boolean).length
-      if (!sent) console.warn('Palatto push delivery failed', { attempted: subscriptions.length, statuses: failureStatuses })
-      return reply({ ok: true, notified, sent, attempted: subscriptions.length, ...(sent ? {} : { reason: 'delivery_failed', statuses: failureStatuses }) })
+      if (!sent) console.warn('Palatto push delivery failed', { attempted: eligibleSubscriptions.length, statuses: failureStatuses })
+      return reply({ ok: true, notified, sent, attempted: eligibleSubscriptions.length, ...(sent ? {} : { reason: 'delivery_failed', statuses: failureStatuses }) })
     }
 
     return reply({ error: 'Acción desconocida' }, 400)
