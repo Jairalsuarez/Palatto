@@ -2816,16 +2816,35 @@ dialog.native-dialog.dialog-large {
   .order-card .order-foot-actions > .btn svg { display: none; }
 }
 
-.order-card-body { display: flex; align-items: stretch; }
-.order-card-body .order-card-main { flex: 1 1 0; }
+.order-card-body { display: grid; grid-template-columns: minmax(0, 1fr); }
+.order-card-body .order-card-main { grid-area: 1 / 1; }
+.order-card-body:has(.order-card-pickup) .order-card-main {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+}
+.order-card-body .order-card-main > :not(.order-top) { grid-column: 1; }
+.order-card-body .order-top { grid-column: 1 / -1; }
+.order-card-body:has(.order-card-pickup) .order-card-main::after {
+  content: "";
+  grid-column: 2;
+  grid-row: 2;
+  width: 90px;
+  height: 66px;
+  margin-bottom: -66px;
+}
+.order-card-body:has(.order-card-pickup) { min-height: 120px; }
 .order-card-pickup {
   display: grid;
+  grid-area: 1 / 1;
   align-self: end;
+  justify-self: end;
   justify-items: center;
   gap: 4px;
-  margin: 10px 14px 5px 0;
+  width: 90px;
+  margin: 0 14px 5px 0;
 }
 .order-card-pickup .order-pickup-code { white-space: nowrap; }
+.order-card-pickup .pickup-share-action { width: 32px; height: 32px; }
 .order-card .order-foot-actions > .order-pay-action {
   flex-grow: 1.65;
   min-height: 48px;
