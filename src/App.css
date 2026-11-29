@@ -2734,3 +2734,4 @@ dialog.native-dialog.dialog-large {
 
 .movement-filter-summary { cursor: pointer; padding: 12px; color: var(--ink); font-weight: 700; }
 .movement-controls[open] > :not(summary) { margin-top: 10px; }
+.movement-date-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

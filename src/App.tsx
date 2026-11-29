@@ -1424,8 +1424,8 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
   const [historyGrouping, setHistoryGrouping] = useState<HistoryGrouping>('day')
   const [archived, setArchived] = useState(false)
   const [movementLimit, setMovementLimit] = useState(50)
-  const [movementFrom, setMovementFrom] = useState('')
-  const [movementTo, setMovementTo] = useState('')
+  const [movementDate, setMovementDate] = useState('')
+  const [dateSearchOpen, setDateSearchOpen] = useState(false)
   const [movementSort, setMovementSort] = useState<'recientes' | 'mayor_menor'>('recientes')
   const [confirmReconcile, setConfirmReconcile] = useState(false)
   const [countedCash, setCountedCash] = useState('')
@@ -1438,7 +1438,7 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
       const date = dayKey(movement.created_at)
       return (date < archiveBefore) === archived
         && (!kinds.length || kinds.includes(movement.kind))
-        && (!methods.length || methods.includes(movement.method)) && (!movementFrom || date >= movementFrom) && (!movementTo || date <= movementTo)
+        && (!methods.length || methods.includes(movement.method)) && (!movementDate || date === movementDate)
     })
     .sort((a, b) => {
       if (archived && movementSort === 'mayor_menor') {
@@ -1447,7 +1447,7 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
       }
       if (movementSort === 'mayor_menor') return Math.abs(b.amount) - Math.abs(a.amount) || b.created_at.localeCompare(a.created_at)
       return b.created_at.localeCompare(a.created_at)
-    }), [movements, kinds, methods, movementFrom, movementTo, movementSort, archived, archiveBefore, historyGrouping])
+    }), [movements, kinds, methods, movementDate, movementSort, archived, archiveBefore, historyGrouping])
   const movementFilterOptions = [
     { id: 'cobro', label: 'Cobros', icon: Banknote },
     { id: 'ingreso', label: 'Ingresos', icon: ArrowRight },
@@ -1515,10 +1515,28 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
       : <p className="alert alert-info"><ShieldCheck size={17}/>Solo administración puede ajustar la caja. Los cobros entran automáticamente.</p>}
 
     <section className="stack">
-        <div className="section-top"><h2>Movimientos</h2><span className="pill">{displayNumber(visibleMovements.length)}</span></div>
+        <div className="section-top">
+          <h2>Movimientos</h2>
+          <div className="movement-date-tools">
+            <span className="pill">{displayNumber(visibleMovements.length)}</span>
+            <button type="button" className="icon-button" aria-label="Buscar movimientos por fecha" aria-expanded={dateSearchOpen} aria-controls="movement-day-search" title="Buscar por fecha" onClick={() => setDateSearchOpen(open => !open)}><CalendarDays size={19} aria-hidden="true"/></button>
+          </div>
+        </div>
+      <div id="movement-day-search" hidden={!dateSearchOpen && !movementDate}>
+        <div className="movement-date-tools">
+          {dateSearchOpen && <label className="movement-date-field"><span>Buscar día</span><input type="date" value={movementDate} max={dayKey(new Date())} onChange={event => {
+            const date = event.target.value
+            setMovementDate(date)
+            if (date) setArchived(date < archiveBefore)
+            setMovementLimit(50)
+          }}/></label>}
+          {!dateSearchOpen && movementDate && <span className="pill">{movementDayLabel(movementDate)}</span>}
+          {movementDate && <button type="button" className="link-button" onClick={() => { setMovementDate(''); setMovementLimit(50) }}>Quitar fecha</button>}
+        </div>
+      </div>
       <div className="segmented" role="group" aria-label="Periodo de movimientos">
-        <button type="button" className={!archived ? 'active' : ''} aria-pressed={!archived} onClick={() => { setArchived(false); setMovementLimit(50) }}>Últimos 7 días</button>
-        <button type="button" className={archived ? 'active' : ''} aria-pressed={archived} onClick={() => { setArchived(true); setMovementLimit(50) }}>Historial</button>
+        <button type="button" className={!archived ? 'active' : ''} aria-pressed={!archived} onClick={() => { setArchived(false); if (movementDate && movementDate < archiveBefore) setMovementDate(''); setMovementLimit(50) }}>Últimos 7 días</button>
+        <button type="button" className={archived ? 'active' : ''} aria-pressed={archived} onClick={() => { setArchived(true); if (movementDate && movementDate >= archiveBefore) setMovementDate(''); setMovementLimit(50) }}>Historial</button>
       </div>
       {archived && <HistoryGroupPicker value={historyGrouping} change={value => { setHistoryGrouping(value); setMovementLimit(50) }}/>}
       <details className="movement-controls">
@@ -1530,13 +1548,9 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
           {(['efectivo', 'transferencia'] as const).map(method => <button type="button" key={method} className={methods.includes(method) ? 'active' : ''} aria-pressed={methods.includes(method)} onClick={() => { setMovementLimit(50); setMethods(values => values.includes(method) ? values.filter(value => value !== method) : [...values, method]) }}>{method === 'efectivo' ? 'Efectivo' : 'Transferencia'}</button>)}
         </div>}
         <div className="movement-refine">
-          <div className="movement-filter-heading"><CalendarDays size={17}/><strong>Filtrar por fecha</strong></div>
-          <label className="movement-date-field"><span>Desde</span><input type="date" value={movementFrom} max={movementTo || undefined} onChange={event => setMovementFrom(event.target.value)}/></label>
-          <label className="movement-date-field"><span>Hasta</span><input type="date" value={movementTo} min={movementFrom || undefined} onChange={event => setMovementTo(event.target.value)}/></label>
           <label className="movement-sort-field"><span><ArrowDownWideNarrow size={14}/>Ordenar</span><select value={movementSort} onChange={event => setMovementSort(event.target.value as 'recientes' | 'mayor_menor')}><option value="recientes">Más recientes</option><option value="mayor_menor">Mayor a menor</option></select></label>
-          {(movementFrom || movementTo) && <button className="movement-clear-dates" type="button" onClick={() => { setMovementFrom(''); setMovementTo('') }}>Limpiar fechas</button>}
         </div>
-        <button type="button" className="link-button" onClick={() => { setKinds([]); setMethods([]); setMovementFrom(''); setMovementTo(''); setMovementSort('recientes'); setMovementLimit(50) }}>Restablecer filtros</button>
+        <button type="button" className="link-button" onClick={() => { setKinds([]); setMethods([]); setMovementSort('recientes'); setMovementLimit(50) }}>Restablecer filtros</button>
       </details>
       {!visibleMovements.length
         ? <p className="empty-line">No hay movimientos para este periodo y estos filtros.</p>
