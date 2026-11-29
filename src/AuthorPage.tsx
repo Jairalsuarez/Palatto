@@ -27,7 +27,7 @@ function MaterialIcon({ name }: { name: keyof typeof materialPaths }) {
 
 
 function Brand() {
-  return <a className="jair-brand" href="#inicio"><img className="jair-wordmark" src="/jair-logo.svg" alt="" width="44" height="44"/><div><strong>Jair Suárez</strong><small>Desarrollador web</small></div></a>
+  return <a className="jair-brand" href="#inicio"><img className="jair-wordmark" src="/jair-horizonte.png" alt="" width="44" height="44"/><div><strong>Jair Suárez</strong><small>Desarrollador web</small></div></a>
 }
 
 function ContactLinks() {
@@ -150,6 +150,8 @@ export function AuthorPage() {
 
   useEffect(() => {
     document.title = 'Jair Suárez | Desarrollador web en Buena Fe, Ecuador'
+    const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    if (favicon) { favicon.href = '/jair-horizonte.png'; favicon.type = 'image/png' }
     const description = document.querySelector<HTMLMetaElement>('meta[name="description"]') ?? document.createElement('meta')
     description.name = 'description'
     description.content = 'Jair Suárez. Desarrollo de páginas web, aplicaciones, tiendas en línea y sistemas para negocios en Buena Fe, Ecuador.'
