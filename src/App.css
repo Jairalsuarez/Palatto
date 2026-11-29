@@ -2989,3 +2989,7 @@ dialog.native-dialog.dialog-large {
 .inventory-purchases .simple-supply-row { border-radius: 13px; }
 .inventory-purchases .simple-spend-breakdown > summary { min-height: 44px; padding: 10px 0; font-weight: 750; cursor: pointer; }
 .inventory-purchases .pending-actions select { min-height: 39px; }
+
+.inventory-supply-name { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.inventory-supply-name strong { min-width: 0; }
+.inventory-supply-name .icon-button { flex: 0 0 auto; width: 36px; height: 36px; color: var(--copper-dark); }

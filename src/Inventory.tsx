@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Download, Image as ImageIcon, Plus, Receipt } from 'lucide-react'
+import { Check, Download, Image as ImageIcon, Pencil, Plus, Receipt } from 'lucide-react'
 import { Modal } from './Modal'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
@@ -56,9 +56,11 @@ export function Inventory({ app, inventory, openPhoto }: {
   const [limit, setLimit] = useState(30)
   const [adding, setAdding] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState<Record<string, 'efectivo' | 'transferencia'>>({})
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [confirmPending, setConfirmPending] = useState<string | null>(null)
   const canEdit = canWrite(app.role)
   const supplyById = useMemo(() => new Map(inventory.supplies.map(supply => [supply.id, supply])), [inventory.supplies])
+  const renamedSupply = renaming ? supplyById.get(renaming.id) : undefined
   const paid = inventory.purchases.filter(item => item.paid)
   const pending = inventory.purchases.filter(item => !item.paid)
   const paidTotal = paid.reduce((sum, item) => sum + item.total_amount, 0)
@@ -90,10 +92,18 @@ export function Inventory({ app, inventory, openPhoto }: {
     </div>
     <section className="simple-supply-list" aria-label="Lista de insumos">
       {!visible.length ? inventory.error ? null : <div className="empty"><h3>{filter === 'todos' ? 'Aún no hay compras' : filter === 'pendientes' ? 'Sin compras pendientes' : 'Sin compras pagadas'}</h3></div> : visible.slice(0, limit).map(item => {
-        const name = supplyById.get(item.supply_id)?.name || 'Insumo'
+        const supply = supplyById.get(item.supply_id)
+        const name = supply?.name || 'Insumo'
         const fileName = item.receipt ? receiptName(item.receipt, `factura-${name}`) : ''
         return <article className="simple-supply-row" key={item.id}>
-          <div className="simple-supply-info"><strong>{name}</strong><small>{displayNumericText(new Date(item.created_at).toLocaleDateString('es-EC', { day: 'numeric', month: 'short', year: 'numeric' }))}</small></div>
+          <div className="simple-supply-info">
+            <div className="inventory-supply-name"><strong>{name}</strong>
+              {canEdit && supply && <button className="icon-button" type="button" aria-label={`Editar nombre de ${name}`} disabled={inventory.busy}
+                onClick={() => { inventory.setError(''); setRenaming({ id: supply.id, name: supply.name }) }}>
+                <Pencil size={15} aria-hidden="true"/>
+              </button>}
+            </div>
+            <small>{displayNumericText(new Date(item.created_at).toLocaleDateString('es-EC', { day: 'numeric', month: 'short', year: 'numeric' }))}</small></div>
           <strong className="simple-supply-amount">{money(item.total_amount)}</strong>
           {item.receipt && <div className="movement-receipt-group">
             <button type="button" className="movement-receipt" onClick={() => openPhoto({
@@ -117,6 +127,21 @@ export function Inventory({ app, inventory, openPhoto }: {
     {paidBySupply.size > 0 && <details className="simple-spend-breakdown"><summary>Total pagado por insumo</summary>{[...paidBySupply.entries()].sort((a,b)=>b[1]-a[1]).map(([id,total])=><div key={id}><span>{supplyById.get(id)?.name || 'Insumo'}</span><strong>{money(total)}</strong></div>)}</details>}
     </>}
     {adding && <AddSupplyExpense app={app} supplies={inventory.supplies} saving={inventory.busy} onSave={inventory.registerPurchase} close={() => setAdding(false)}/>}
+    {renaming && renamedSupply && <Modal title="Editar nombre del insumo" close={() => { if (!inventory.busy) setRenaming(null) }}>
+      <form className="form-stack" onSubmit={async event => {
+        event.preventDefault()
+        const name = renaming.name.trim()
+        if (inventory.busy || name.length < 2 || name === renamedSupply.name) return
+        const { category, unit, min_stock, cost_per_unit, active } = renamedSupply
+        if (await inventory.saveSupply({ name, category, unit, min_stock, cost_per_unit, active }, renamedSupply.id)) setRenaming(null)
+      }}>
+        <label>Nombre<input autoFocus required minLength={2} maxLength={120} value={renaming.name} onChange={event => setRenaming({ ...renaming, name: event.target.value })}/></label>
+        {inventory.error && <p className="alert alert-error" role="alert">{inventory.error}</p>}
+        <button className="btn btn-primary btn-block" disabled={inventory.busy || renaming.name.trim().length < 2 || renaming.name.trim() === renamedSupply.name}>
+          {inventory.busy ? 'Guardando…' : 'Guardar nombre'}<Check size={17}/>
+        </button>
+      </form>
+    </Modal>}
     {confirmPending && <Modal title="¿Cambiar a pendiente?" close={() => setConfirmPending(null)}><div className="form-stack"><p>La compra volverá a quedar pendiente.</p><div className="form-actions"><button className="btn btn-ghost" onClick={() => setConfirmPending(null)}>Cancelar</button><button className="btn btn-primary" disabled={inventory.busy} onClick={async () => { const ok = await inventory.updatePurchase(confirmPending, 'unpaid'); if (ok) setConfirmPending(null) }}><Check size={17}/>Sí, dejar pendiente</button></div></div></Modal>}
   </div>
 }
