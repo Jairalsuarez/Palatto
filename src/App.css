@@ -2844,6 +2844,7 @@ dialog.native-dialog.dialog-large {
   width: 90px;
   margin: 0 14px 0 0;
 }
+.order-card-pickup { position: relative; top: 4px; }
 .order-card-pickup .order-pickup-code { white-space: nowrap; }
 .order-card-pickup .pickup-share-action { width: 32px; height: 32px; }
 .order-card .order-foot-actions > .order-pay-action {
