@@ -11,7 +11,7 @@ import { useRestaurant } from './lib/useRestaurant'
 import type { Restaurant } from './lib/useRestaurant'
 import { itemIsDrink, itemTotal, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, recommendedPrepMinutes, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { Business, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
-import { analyze, dayKey, paymentTimes, TZ } from './lib/analytics'
+import { analyze, dayKey, paymentTimes, shiftDay, TZ } from './lib/analytics'
 import { OrderList } from './OrderList'
 import { Reports } from './Reports'
 import { Inventory } from './Inventory'
@@ -518,7 +518,8 @@ export default function App() {
 /* ---------------------------------------------------------------- Inicio */
 
 function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks, onSummary, onCash, onEdit, openPhoto }: { app: Restaurant; detail: string | null; setDetail: (id: string | null) => void; payRequest: string | Order | null; payHandled: () => void; onNew: () => void; onDrinks: () => void; onSummary: () => void; onCash: (business: Business) => void; onEdit: (order: Order) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
-  const [filter, setFilter] = useState<'activos' | 'completados' | 'todos'>('activos')
+  const archiveBefore = shiftDay(dayKey(new Date()), -6)
+  const [filter, setFilter] = useState<'activos' | 'completados' | 'todos' | 'historial'>('activos')
   const [search, setSearch] = useState('')
   const [visibleLimit, setVisibleLimit] = useState(50)
   const [payment, setPayment] = useState<{ order: Order; split: boolean } | null>(null)
@@ -527,12 +528,12 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
   const orderGroups = useMemo(() => {
     const active = app.data.orders.filter(order => !order.delivered_at).sort((a, b) => b.created_at.localeCompare(a.created_at))
     const delivered = app.data.orders.filter(order => Boolean(order.delivered_at)).sort((a, b) => (b.delivered_at || b.paid_at || b.created_at).localeCompare(a.delivered_at || a.paid_at || a.created_at))
-    const all = [...active, ...delivered]
-    return { activos: active, completados: delivered, todos: all }
-  }, [app.data.orders])
+    const recent = delivered.filter(order => dayKey(order.delivered_at!) >= archiveBefore)
+    const archived = delivered.filter(order => dayKey(order.delivered_at!) < archiveBefore)
+    return { activos: active, completados: recent, todos: [...active, ...recent], historial: archived }
+  }, [app.data.orders, archiveBefore])
   const orders = orderGroups[filter].filter(order => {
-    const matchesFilter = filter === 'todos' || (filter === 'activos' ? !order.delivered_at : Boolean(order.delivered_at))
-    return matchesFilter && `${order.number} ${order.customer}`.toLowerCase().includes(search.toLowerCase())
+    return `${order.number} ${order.customer}`.toLowerCase().includes(search.toLowerCase())
   })
   const visibleOrders = orders.slice(0, visibleLimit)
   const latestPaymentOrder = app.data.orders.find(order => order.id === payment?.order.id)
@@ -557,7 +558,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
     <SalesHero app={app} onDrinks={onDrinks} onSummary={onSummary} onCash={onCash}/>
     <div className="toolbar">
       <div className="segmented" role="group" aria-label="Filtrar pedidos">
-        {([['activos', 'En proceso'], ['completados', 'Entregados'], ['todos', 'Todos']] as const).map(([id, label]) =>
+        {([['activos', 'En proceso'], ['completados', 'Entregados'], ['todos', 'Todos'], ['historial', 'Historial']] as const).map(([id, label]) =>
           <button key={id} className={filter === id ? 'active' : ''} aria-pressed={filter === id} onClick={() => { setVisibleLimit(50); setFilter(id) }}>{label}</button>)}
       </div>
       <label className="search">
@@ -567,8 +568,8 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
     </div>
 
     {!orders.length
-      ? <Empty title={search ? 'No encontramos ese pedido' : filter === 'completados' ? 'Aún no hay pedidos entregados' : 'No hay pedidos en proceso'}
-          action={!search && filter !== 'completados' && canTakeOrders(app.role) ? <button className="btn btn-primary" onClick={onNew}><Plus size={18}/>Tomar un pedido</button> : undefined}>
+      ? <Empty title={search ? 'No encontramos ese pedido' : filter === 'historial' ? 'No hay pedidos en el historial' : filter === 'completados' ? 'Aún no hay pedidos entregados' : 'No hay pedidos en proceso'}
+          action={!search && (filter === 'activos' || filter === 'todos') && canTakeOrders(app.role) ? <button className="btn btn-primary" onClick={onNew}><Plus size={18}/>Tomar un pedido</button> : undefined}>
           {search ? 'Prueba con otro nombre o número.' : 'Cuando alguien pida algo, aparecerá aquí.'}
         </Empty>
       : <><OrderList orders={visibleOrders} canPay={canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={order => { void sharePickupCode(app, order) }} markReady={canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
@@ -1391,7 +1392,11 @@ function ProductPicker({ app, selected, add }: { app: Restaurant; selected: Item
 function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Restaurant; back: () => void; business?: Business; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
   const [form, setForm] = useState<'ingreso' | 'gasto' | 'retiro' | null>(null)
   const [selected, setSelected] = useState<Movement | null>(null)
-  const [movementFilter, setMovementFilter] = useState<'todos' | 'cobro' | 'ingreso' | 'gasto' | 'gasto_efectivo' | 'gasto_transferencia' | 'retiro' | 'transferencias'>('todos')
+  const archiveBefore = shiftDay(dayKey(new Date()), -6)
+  const [kinds, setKinds] = useState<Movement['kind'][]>([])
+  const [methods, setMethods] = useState<Method[]>([])
+  const [archived, setArchived] = useState(false)
+  const [movementLimit, setMovementLimit] = useState(50)
   const [movementFrom, setMovementFrom] = useState('')
   const [movementTo, setMovementTo] = useState('')
   const [movementSort, setMovementSort] = useState<'recientes' | 'mayor_menor'>('recientes')
@@ -1404,25 +1409,18 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
   const visibleMovements = useMemo(() => movements
     .filter(movement => {
       const date = dayKey(movement.created_at)
-      const categoryMatches = movementFilter === 'todos'
-        || (movementFilter === 'transferencias' ? movement.method === 'transferencia' || movement.kind === 'transferencia'
-          : movementFilter === 'gasto_efectivo' ? movement.kind === 'gasto' && movement.method === 'efectivo'
-            : movementFilter === 'gasto_transferencia' ? movement.kind === 'gasto' && movement.method === 'transferencia'
-              : movement.kind === movementFilter)
-      return categoryMatches && (!movementFrom || date >= movementFrom) && (!movementTo || date <= movementTo)
+      return (date < archiveBefore) === archived
+        && (!kinds.length || kinds.includes(movement.kind))
+        && (!methods.length || methods.includes(movement.method)) && (!movementFrom || date >= movementFrom) && (!movementTo || date <= movementTo)
     })
     .sort((a, b) => movementSort === 'mayor_menor'
       ? Math.abs(b.amount) - Math.abs(a.amount) || b.created_at.localeCompare(a.created_at)
-      : b.created_at.localeCompare(a.created_at)), [movements, movementFilter, movementFrom, movementTo, movementSort])
+      : b.created_at.localeCompare(a.created_at)), [movements, kinds, methods, movementFrom, movementTo, movementSort, archived, archiveBefore])
   const movementFilterOptions = [
-    { id: 'todos', label: 'Todos', icon: ClipboardList },
     { id: 'cobro', label: 'Cobros', icon: Banknote },
     { id: 'ingreso', label: 'Ingresos', icon: ArrowRight },
     { id: 'gasto', label: 'Gastos', icon: ShoppingBag },
-    { id: 'gasto_efectivo', label: 'Gastos en efectivo', icon: WalletCards },
-    { id: 'gasto_transferencia', label: 'Gastos por transferencia', icon: CreditCard },
     { id: 'retiro', label: 'Retiros', icon: ArrowDownLeft },
-    { id: 'transferencias', label: 'Transferencias', icon: CreditCard },
   ] as const
   const balances = useMemo(() => movements.reduce((result, movement) => ({ ...result, [movement.method]: result[movement.method] + movement.amount }), { efectivo: 0, transferencia: 0 }), [movements])
   const balance = (method: Method) => balances[method]
@@ -1486,8 +1484,18 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
 
     <section className="stack">
         <div className="section-top"><h2>Movimientos</h2><span className="pill">{displayNumber(visibleMovements.length)}</span></div>
-      <div className="movement-controls">
-        <div className="movement-category-grid" role="group" aria-label="Categorías de movimientos">{movementFilterOptions.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={`movement-category ${movementFilter === id ? 'active' : ''}`} aria-pressed={movementFilter === id} onClick={() => setMovementFilter(id)}><Icon size={18} aria-hidden="true"/><span>{label}</span></button>)}</div>
+      <div className="segmented" role="group" aria-label="Periodo de movimientos">
+        <button type="button" className={!archived ? 'active' : ''} aria-pressed={!archived} onClick={() => { setArchived(false); setMovementLimit(50) }}>Últimos 7 días</button>
+        <button type="button" className={archived ? 'active' : ''} aria-pressed={archived} onClick={() => { setArchived(true); setMovementLimit(50) }}>Historial</button>
+      </div>
+      <details className="movement-controls">
+        <summary className="movement-filter-summary">Filtros y orden {kinds.length + methods.length > 0 && <span className="pill">{kinds.length + methods.length}</span>}</summary>
+        <div className="movement-category-grid" role="group" aria-label="Tipos de movimiento">
+          {movementFilterOptions.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={kinds.includes(id) ? 'movement-category active' : 'movement-category'} aria-pressed={kinds.includes(id)} onClick={() => { setMovementLimit(50); setKinds(values => values.includes(id) ? values.filter(value => value !== id) : [...values, id]) }}><Icon size={18}/>{label}</button>)}
+        </div>
+        {!cashOnly && <div className="segmented" role="group" aria-label="Métodos de pago">
+          {(['efectivo', 'transferencia'] as const).map(method => <button type="button" key={method} className={methods.includes(method) ? 'active' : ''} aria-pressed={methods.includes(method)} onClick={() => { setMovementLimit(50); setMethods(values => values.includes(method) ? values.filter(value => value !== method) : [...values, method]) }}>{method === 'efectivo' ? 'Efectivo' : 'Transferencia'}</button>)}
+        </div>}
         <div className="movement-refine">
           <div className="movement-filter-heading"><CalendarDays size={17}/><strong>Filtrar por fecha</strong></div>
           <label className="movement-date-field"><span>Desde</span><input type="date" value={movementFrom} max={movementTo || undefined} onChange={event => setMovementFrom(event.target.value)}/></label>
@@ -1495,11 +1503,12 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
           <label className="movement-sort-field"><span><ArrowDownWideNarrow size={14}/>Ordenar</span><select value={movementSort} onChange={event => setMovementSort(event.target.value as 'recientes' | 'mayor_menor')}><option value="recientes">Más recientes</option><option value="mayor_menor">Mayor a menor</option></select></label>
           {(movementFrom || movementTo) && <button className="movement-clear-dates" type="button" onClick={() => { setMovementFrom(''); setMovementTo('') }}>Limpiar fechas</button>}
         </div>
-      </div>
+        <button type="button" className="link-button" onClick={() => { setKinds([]); setMethods([]); setMovementFrom(''); setMovementTo(''); setMovementSort('recientes'); setMovementLimit(50) }}>Restablecer filtros</button>
+      </details>
       {!visibleMovements.length
-        ? <p className="empty-line">Aquí verás cada ingreso, gasto, retiro y cobro.</p>
+        ? <p className="empty-line">No hay movimientos para este periodo y estos filtros.</p>
         : <ul className="movement-list">
-            {visibleMovements.map((movement, index) => {
+            {visibleMovements.slice(0, movementLimit).map((movement, index) => {
               const photo = movement.receipt ? movementPhoto(movement) : null
               const date = dayKey(movement.created_at)
               const previousDate = index > 0 ? dayKey(visibleMovements[index - 1].created_at) : null
@@ -1516,6 +1525,7 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
               </Fragment>
             })}
           </ul>}
+      {visibleMovements.length > movementLimit && <button type="button" className="btn btn-ghost" onClick={() => setMovementLimit(limit => limit + 50)}>Cargar más movimientos</button>}
     </section>
 
     {form && <CashMovementForm key={form} app={app} business={business} cashOnly={cashOnly} form={form} close={closeForm}/>}
@@ -1620,7 +1630,7 @@ const reportDate = (value: string) => new Intl.DateTimeFormat('en-CA', { timeZon
 function DailySummary({ app, onCash, onOrder, openPhoto }: { app: Restaurant; onCash: (business: Business) => void; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
   const [selected, setSelected] = useState<Movement | null>(null)
   const now = new Date()
-  const summary = analyze(app.data.orders, app.data.products, 'hoy', now, paymentTimes(app.data.movements), app.data.order_payments)
+  const summary = analyze(app.data.orders, app.data.products, 'hoy', now, paymentTimes(app.data.movements), app.data.order_payments, app.data.movements)
   const todayKey = reportDate(now.toISOString())
   const movements = app.data.movements.filter(movement => reportDate(movement.created_at) === todayKey).sort((a, b) => b.created_at.localeCompare(a.created_at))
   const { prefetchReceipts } = app

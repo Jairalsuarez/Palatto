@@ -12,8 +12,8 @@ export function Reports({ app }: { app: Restaurant }) {
   const paidAt = useMemo(() => paymentTimes(app.data.movements), [app.data.movements])
   const now = new Date()
   const days = rangeDays(range, now)
-  const data = useMemo(() => analyze(app.data.orders, app.data.products, range, now, paidAt, app.data.order_payments), [app.data.orders, app.data.products, app.data.order_payments, range, paidAt])
-  const history = useMemo(() => analyze(app.data.orders, app.data.products, 'todo', now, paidAt, app.data.order_payments), [app.data.orders, app.data.products, app.data.order_payments, paidAt])
+  const data = useMemo(() => analyze(app.data.orders, app.data.products, range, now, paidAt, app.data.order_payments, app.data.movements), [app.data.orders, app.data.products, app.data.order_payments, app.data.movements, range, paidAt])
+  const history = useMemo(() => analyze(app.data.orders, app.data.products, 'todo', now, paidAt, app.data.order_payments, app.data.movements), [app.data.orders, app.data.products, app.data.order_payments, app.data.movements, paidAt])
   const series = useMemo(() => range === 'hoy'
     ? data.byHour.map(hour => ({ label: `${displayNumber(String(hour.hour).padStart(2, '0'))}h`, value: hour.revenue, hint: `${displayNumber(String(hour.hour).padStart(2, '0'))}:00 · ${displayNumber(hour.orders)} pedidos` }))
     : dailyTrend(app.data.orders, Math.max(days.length, 1), now, paidAt).map(day => ({

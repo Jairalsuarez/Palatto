@@ -12,14 +12,21 @@ const number = (n: number) => displayNumber(n)
 const time = (value: string) => displayNumericText(new Date(value).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }))
 
 function PrepClock({ order }: { order: Order }) {
+  const end = Date.parse(order.ready_at ?? '')
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    const current = Date.now()
+    setNow(current)
+    if (!Number.isFinite(end) || current >= end) return
+    const timer = window.setInterval(() => {
+      const tick = Date.now()
+      setNow(tick)
+      if (tick >= end) window.clearInterval(timer)
+    }, 1000)
     return () => window.clearInterval(timer)
-  }, [])
-  if (!order.ready_at) return null
+  }, [end])
+  if (!Number.isFinite(end)) return null
   const start = new Date(order.created_at).getTime()
-  const end = new Date(order.ready_at).getTime()
   const duration = Math.max(1, end - start)
   const remaining = end - now
   const progress = Math.max(0, Math.min(1, remaining / duration))

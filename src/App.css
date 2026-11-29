@@ -2731,3 +2731,6 @@ dialog.native-dialog.dialog-large {
 .editor-foot-actions .btn { width: 100%; min-width: 0; padding-inline: 10px; font-size: .82rem; }
 
 .daily-summary-stat.orders { border-color: color-mix(in oklab, var(--blue) 30%, var(--line)); }
+
+.movement-filter-summary { cursor: pointer; padding: 12px; color: var(--ink); font-weight: 700; }
+.movement-controls[open] > :not(summary) { margin-top: 10px; }

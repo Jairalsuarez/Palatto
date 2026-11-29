@@ -15,13 +15,15 @@ export const rangeLabels: Record<RangeKey, string> = {
 export const TZ = 'America/Guayaquil'
 
 /** Calendar day (YYYY-MM-DD) in the restaurant timezone. */
-export function dayKey(value: string | Date): string {
-  return new Intl.DateTimeFormat('en-CA', {
+const dayFormatter = new Intl.DateTimeFormat('en-CA', {
     timeZone: TZ,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(new Date(value))
+})
+
+export function dayKey(value: string | Date): string {
+  return dayFormatter.format(new Date(value))
 }
 
 /** Hour of day (0-23) in the restaurant timezone. */
@@ -130,7 +132,7 @@ export interface Analytics {
   peakHour: HourSales | null
 }
 
-export function analyze(orders: Order[], products: Product[], range: RangeKey, now = new Date(), paidAt?: Map<string, string>, payments: OrderPayment[] = []): Analytics {
+export function analyze(orders: Order[], products: Product[], range: RangeKey, now = new Date(), paidAt?: Map<string, string>, payments: OrderPayment[] = [], movements: Movement[] = []): Analytics {
   const selected = ordersInRange(orders, range, now, paidAt)
   const categoryByProduct = new Map(products.map(product => [product.id, product.category || 'General']))
   const splitByOrder = new Map<string, OrderPayment[]>()
@@ -138,6 +140,15 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
     const list = splitByOrder.get(payment.order_id) || []
     list.push(payment)
     splitByOrder.set(payment.order_id, list)
+  }
+
+  const mixedOrderIds = new Set(selected.filter(order => order.mixed_payment).map(order => order.id))
+  const mixedAmounts = new Map<string, Record<Method, number>>()
+  for (const movement of movements) {
+    if (!movement.order_id || !mixedOrderIds.has(movement.order_id) || movement.kind !== 'cobro') continue
+    const amounts = mixedAmounts.get(movement.order_id) ?? { efectivo: 0, transferencia: 0 }
+    amounts[movement.method] += movement.amount
+    mixedAmounts.set(movement.order_id, amounts)
   }
 
   const byBusiness: Record<Business, BusinessSales> = {
@@ -161,7 +172,14 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
     const allocation = orderSplit(order)
     revenue += orderRevenue
     const split = splitByOrder.get(order.id)
-    if (split?.length) {
+    const mixed = mixedAmounts.get(order.id)
+    if (mixed) {
+      for (const method of ['efectivo', 'transferencia'] as const) {
+        if (!mixed[method]) continue
+        byMethod[method].revenue += mixed[method]
+        methodOrders[method].add(order.id)
+      }
+    } else if (split?.length) {
       for (const payment of split) {
         byMethod[payment.method].revenue += payment.amount
         methodOrders[payment.method].add(order.id)
@@ -268,7 +286,7 @@ export function salesCsv(orders: Order[], products: Product[], range: RangeKey, 
         String(item.quantity),
         (item.price / 100).toFixed(2),
         (itemTotal(item) / 100).toFixed(2),
-        splitOrders.has(order.id) ? 'Dividido' : order.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
+        order.mixed_payment ? 'Combinado' : splitOrders.has(order.id) ? 'Dividido' : order.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
       ])
     }
     if (order.adjustment) {
@@ -283,7 +301,7 @@ export function salesCsv(orders: Order[], products: Product[], range: RangeKey, 
         '1',
         (order.adjustment / 100).toFixed(2),
         (order.adjustment / 100).toFixed(2),
-        splitOrders.has(order.id) ? 'Dividido' : order.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
+        order.mixed_payment ? 'Combinado' : splitOrders.has(order.id) ? 'Dividido' : order.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
       ])
     }
   }
