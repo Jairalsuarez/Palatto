@@ -91,7 +91,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   html:has(.jair-site) { scroll-behavior: smooth; }
-  .jair-appear { animation: jair-enter 520ms cubic-bezier(.2,.75,.25,1) both; }
+  .jair-appear { animation: jair-enter 520ms cubic-bezier(.2,.75,.25,1) backwards; }
   .jair-portrait.jair-appear { animation-delay: 85ms; }
   .jair-action:active { transform: scale(.98); }
 }
@@ -101,4 +101,34 @@
 }
 @media (hover: none), (prefers-reduced-motion: reduce) {
   .jair-site .jair-service:hover, .jair-site .jair-action:hover { transform: none; }
+}
+
+.jair-header nav a[aria-current="location"] { background: #edf3ff; color: #28539c; }
+.jair-header nav a[aria-current="location"] svg { color: #28539c; }
+.jair-service:nth-child(2n).jair-appear { animation-delay: 45ms; }
+
+@media (max-width: 680px) {
+  .jair-header .jair-wrap { gap: 7px; padding-block: 8px 6px; }
+  .jair-header .jair-brand > span { width: 36px; height: 36px; }
+  .jair-header nav { gap: 4px; }
+  .jair-header nav a {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 3px;
+    min-height: 46px;
+    font-size: .74rem;
+    line-height: 1.15;
+  }
+  .jair-header nav svg { width: 19px; height: 19px; }
+  .jair-hero { padding-block: 32px 24px; }
+  .jair-hero h1 { font-size: clamp(2.22rem, 8.8vw, 3.65rem); }
+  .jair-indicators { margin-block: 18px; gap: 7px 13px; }
+  .jair-contact-links { display: grid; }
+  .jair-portrait { width: min(100%, 295px); }
+  .jair-services { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .jair-service { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 12px; padding: 14px; }
+  .jair-service > span { grid-row: span 2; }
+  .jair-service h3 { margin: 0; }
+  .jair-section { padding-block: 28px; }
 }

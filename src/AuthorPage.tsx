@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
-import { ArrowUpRight, Check, CodeXml, Globe, LayoutDashboard, Mail, MapPin, PanelsTopLeft, ShoppingBag, Terminal } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowUpRight, Check, CodeXml, Globe, LayoutDashboard, Mail, PanelsTopLeft, ShoppingBag, Terminal } from 'lucide-react'
 import { WhatsAppIcon } from './WhatsAppIcon'
 import { contact, emailUrl, whatsappUrl } from './authorContact'
 import './AuthorPage.css'
@@ -10,7 +10,20 @@ const services = [
   { icon: LayoutDashboard, title: 'Sistemas para negocios', description: 'Gestiona ventas, pedidos, clientes y gastos con herramientas hechas para tu negocio.' },
   { icon: ShoppingBag, title: 'Tiendas en línea', description: 'Presenta tus productos y recibe pedidos por internet.' },
 ]
-const links = [['inicio', 'Inicio', Globe], ['servicios', 'Servicios', LayoutDashboard], ['sobre-mi', 'Sobre mí', CodeXml], ['contacto', 'Contacto', Mail]] as const
+const links = [['inicio', 'Inicio', 'home'], ['servicios', 'Servicios', 'apps'], ['sobre-mi', 'Sobre mí', 'person'], ['contacto', 'Contacto', 'mail']] as const
+
+// Material Icons, Google, Apache 2.0 (github.com/google/material-design-icons).
+const materialPaths = {
+  home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+  apps: 'M4 8h4V4H4v4zm6 0h4V4h-4v4zm6-4v4h4V4h-4zM4 14h4v-4H4v4zm6 0h4v-4h-4v4zm6 0h4v-4h-4v4zM4 20h4v-4H4v4zm6 0h4v-4h-4v4zm6 0h4v-4h-4v4z',
+  person: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
+  mail: 'M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z',
+  place: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z',
+}
+function MaterialIcon({ name }: { name: keyof typeof materialPaths }) {
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={materialPaths[name]}/></svg>
+}
+
 
 function Brand() {
   return <a className="jair-brand" href="#inicio"><span><CodeXml size={23} aria-hidden="true"/></span><div><strong>Jair Suárez</strong><small>Desarrollador web</small></div></a>
@@ -24,7 +37,7 @@ function ContactLinks() {
 }
 
 function Location() {
-  return <p className="jair-kicker jair-location"><span><MapPin size={18} aria-hidden="true"/></span>{contact.location}</p>
+  return <p className="jair-kicker jair-location"><span><MaterialIcon name="place"/></span>{contact.location}</p>
 }
 
 function Hero() {
@@ -46,12 +59,12 @@ function Hero() {
 }
 
 function Services() {
-  return <section className="jair-wrap jair-section" id="servicios" data-jair-reveal>
+  return <section className="jair-wrap jair-section" id="servicios">
     <p className="jair-kicker">Servicios</p>
     <h2>¿Qué puedo hacer por tu negocio?</h2>
     <p className="jair-section-copy">Desarrollo soluciones digitales para facilitar tu trabajo y ayudarte a aprovechar la tecnología.</p>
     <div className="jair-services">
-      {services.map(({ icon: Icon, title, description }) => <article className="jair-service" key={title}>
+      {services.map(({ icon: Icon, title, description }) => <article className="jair-service" key={title} data-jair-reveal>
         <span><Icon size={24} aria-hidden="true"/></span><h3>{title}</h3><p>{description}</p>
       </article>)}
     </div>
@@ -59,14 +72,14 @@ function Services() {
 }
 
 function About() {
-  return <section className="jair-wrap jair-section jair-about" id="sobre-mi" data-jair-reveal>
-    <div>
+  return <section className="jair-wrap jair-section jair-about" id="sobre-mi">
+    <div data-jair-reveal>
       <p className="jair-kicker">Sobre mí</p>
       <h2>Un desarrollador que entiende tus necesidades</h2>
       <p>Soy Jair Suárez, desarrollador web y programador independiente en Buena Fe, Ecuador. Creo páginas web y aplicaciones para personas y negocios.</p>
       <p>Mi objetivo es convertir ideas y necesidades reales en herramientas digitales sencillas, funcionales y fáciles de utilizar.</p>
     </div>
-    <div className="jair-code" aria-hidden="true">
+    <div className="jair-code" data-jair-reveal aria-hidden="true">
       <div><Terminal size={18}/>jair.proyecto</div>
       <pre><code>{'const proyecto = {\n  idea: "Tu negocio",\n  objetivo: "Trabajar mejor",\n  solución: "A tu medida"\n};'}</code></pre>
     </div>
@@ -85,6 +98,7 @@ function Contact() {
 }
 
 export function AuthorPage() {
+  const [current, setCurrent] = useState<string>('inicio')
   const site = useRef<HTMLDivElement>(null)
   const header = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
@@ -111,6 +125,17 @@ export function AuthorPage() {
     return () => observer.disconnect()
   }, [])
   useEffect(() => {
+    const sections = [...(site.current?.querySelectorAll('main > section[id]') ?? [])]
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) setCurrent(entry.target.id)
+      }
+    }, { rootMargin: '-' + Math.round(innerHeight * .28) + 'px 0px -' + Math.round(innerHeight * .55) + 'px 0px' })
+    sections.forEach(section => observer.observe(section))
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
     document.title = 'Jair Suárez | Desarrollador web en Buena Fe, Ecuador'
     const description = document.querySelector<HTMLMetaElement>('meta[name="description"]') ?? document.createElement('meta')
     description.name = 'description'
@@ -120,7 +145,7 @@ export function AuthorPage() {
   return <div className="jair-site" ref={site}>
     <header className="jair-header" ref={header}><div className="jair-wrap">
       <Brand/>
-      <nav aria-label="Navegación principal">{links.map(([id, label, Icon]) => <a key={id} href={'#' + id}><Icon size={16} aria-hidden="true"/>{label}</a>)}</nav>
+      <nav aria-label="Navegación principal">{links.map(([id, label, icon]) => <a key={id} href={'#' + id} aria-current={current === id ? 'location' : undefined} onClick={() => setCurrent(id)}><MaterialIcon name={icon}/><span>{label}</span></a>)}</nav>
     </div></header>
     <main><Hero/><Services/><About/><Contact/></main>
     <footer className="jair-footer"><div className="jair-wrap">
