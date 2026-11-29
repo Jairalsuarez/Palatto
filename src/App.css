@@ -2815,3 +2815,19 @@ dialog.native-dialog.dialog-large {
 @media (max-width: 340px) {
   .order-card .order-foot-actions > .btn svg { display: none; }
 }
+
+.order-card-body { display: flex; align-items: stretch; }
+.order-card-body .order-card-main { flex: 1 1 0; }
+.order-card-pickup {
+  display: grid;
+  align-self: end;
+  justify-items: center;
+  gap: 4px;
+  margin: 10px 14px 5px 0;
+}
+.order-card-pickup .order-pickup-code { white-space: nowrap; }
+.order-card .order-foot-actions > .order-pay-action {
+  flex-grow: 1.65;
+  min-height: 48px;
+  font-size: .86rem;
+}
