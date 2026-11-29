@@ -937,7 +937,8 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
   const change = Math.max(0, given - cashDue)
   const quick = [...new Set([cashDue || amount, 500, 1000, 2000, 5000])].filter(value => value >= (cashDue || amount) && value > 0).slice(0, 4)
 
-  return <form className="form-stack" onSubmit={event => {
+  return <>
+  <form className="form-stack" onSubmit={event => {
     event.preventDefault()
     setFormError('')
     if (!Number.isFinite(amount) || amount <= 0) { setFormError('El total debe ser un importe mayor a cero.'); return }
@@ -947,16 +948,6 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
     if (cash < 0 || transfer < 0 || (method === 'combinado' && (!Number.isInteger(cash) || cash <= 0 || transfer <= 0))) { setFormError('Indica un importe válido en efectivo y otro en transferencia.'); return }
     setPaymentConfirmation(true)
   }}>
-    {paymentConfirmation ? <section className="payment-confirm-question" role="alertdialog" aria-labelledby="payment-confirm-title">
-      <span className="payment-confirm-icon"><Banknote size={24}/></span>
-      <p className="eyebrow">Pago listo para registrar</p>
-      <h3 id="payment-confirm-title">¿Qué hacemos con el pedido?</h3>
-      <p className="payment-confirm-total">Total <strong>{money(amount)}</strong></p>
-      <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, false)) close() }}><span><Banknote size={20}/><strong>Solo cobrar</strong><small>El pedido seguirá en proceso hasta entregarlo.</small></span><ArrowRight size={18}/></button>
-      <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, true)) close() }}><span><CheckCheck size={20}/><strong>Cobrar y entregar</strong><small>Registra el pago y pasa el pedido a Entregados.</small></span><ArrowRight size={18}/></button>
-      {(formError || app.error) && <p className="alert alert-error" role="alert">{formError || app.error}</p>}
-      <button type="button" className="link-button payment-review-link" onClick={() => setPaymentConfirmation(false)}><ChevronLeft size={16}/>Volver al pago</button>
-    </section> : <>
     <div className="pay-total">
       <span>Total a cobrar</span>
       {editingTotal
@@ -1010,8 +1001,16 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
     <button className="btn btn-money btn-lg btn-block" disabled={app.busy || order.paid || belowDrinksSubtotal || amount <= 0 || (method === 'efectivo' ? given < amount : method === 'transferencia' ? !receipt : cents(cashPart) <= 0 || cents(cashPart) >= amount || given < cents(cashPart) || !receipt)}>
       {order.paid ? 'Pedido cobrado' : app.busy ? 'Guardando…' : 'Confirmar pago'}<Check size={19}/>
     </button>
-    </>}
   </form>
+  {paymentConfirmation && <Modal title="¿Cómo quieres cerrar este cobro?" close={() => { if (!app.busy) setPaymentConfirmation(false) }} lockScroll={false}>
+    <div className="payment-confirm-question">
+      <p className="payment-confirm-total">Total a cobrar <strong>{money(amount)}</strong></p>
+      <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, false)) close() }}><span><Banknote size={20}/><strong>Solo cobrar</strong><small>El pedido seguirá en proceso hasta entregarlo.</small></span><ArrowRight size={18}/></button>
+      <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, true)) close() }}><span><CheckCheck size={20}/><strong>Cobrar y entregar</strong><small>Registra el pago y pasa el pedido a Entregados.</small></span><ArrowRight size={18}/></button>
+      {(formError || app.error) && <p className="alert alert-error" role="alert">{formError || app.error}</p>}
+    </div>
+  </Modal>}
+  </>
 }
 
 function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; order: Order; payments: OrderPayment[]; close: () => void; view: () => void }) {
