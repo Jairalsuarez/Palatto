@@ -564,11 +564,11 @@ export function useRestaurant() {
             }, 'Contraseña temporal generada', 'password_reset');
             return success ? credential : null;
         },
-        setSetting: async (key: string, value: string) => {
+        setSetting: async (key: string, value: string, success = 'Conteo reiniciado') => {
             if (role !== 'superadmin' && role !== 'administrador') throw new Error('Solo administración puede cambiar la configuración.');
             const saved = await run(async () => {
                 await rpc('set_app_setting', { p_key: key, p_value: value });
-            }, 'Conteo reiniciado');
+            }, success);
             if (saved) {
                 setData(current => ({
                     ...current,

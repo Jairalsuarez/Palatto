@@ -479,7 +479,7 @@ export default function App() {
       {page === 'insumos' && <Inventory app={app} openPhoto={openPhoto}/>}
       {page === 'nuevo' && canTakeOrders(app.role) && <OrderEditor key={editing?.id || 'new'} app={app} order={editing} back={back} done={finishOrder} pay={paySaved}/>}
       {page === 'cajas' && cashBusiness
-        ? <Cash app={app} back={back} onOrder={openOrder} openPhoto={openPhoto}/>
+        ? cashBusiness === 'carreta' ? <DrinksSalesPage app={app} back={back}/> : <Cash app={app} back={back} onOrder={openOrder} openPhoto={openPhoto}/>
         : null}
       {page === 'foto' && activePhoto && <ReceiptPage key={activePhoto.path} app={app} photo={activePhoto} back={back}/>}
       {page === 'menu' && <Menu app={app}/>}
@@ -653,7 +653,10 @@ function drinksTrackingSince(app: Restaurant): number {
 function accumulatedDrinkSales(app: Restaurant) {
   const since = drinksTrackingSince(app)
   const included = (value: string) => new Date(value).getTime() >= since
+  const drinkCharges = app.data.movements.filter(entry => entry.business === 'carreta' && entry.kind === 'cobro')
+  const recordedOrders = new Set(drinkCharges.map(entry => entry.order_id))
   const sales = app.data.orders.reduce((sum, order) => {
+    if (recordedOrders.has(order.id)) return sum
     const orderPayments = app.data.order_payments.filter(payment => payment.order_id === order.id)
     if (orderPayments.length) {
       for (const payment of orderPayments) {
@@ -671,8 +674,8 @@ function accumulatedDrinkSales(app: Restaurant) {
     return sum
   }, { cash: 0, transfer: 0 })
   for (const movement of app.data.movements) {
-    if (!included(movement.created_at) || movement.business !== 'carreta' || movement.order_id) continue
-    if (movement.kind !== 'cobro' && movement.kind !== 'correccion') continue
+    if (!included(movement.created_at) || movement.business !== 'carreta') continue
+    if (movement.kind !== 'cobro' && (movement.kind !== 'correccion' || movement.order_id)) continue
     if (movement.method === 'efectivo') sales.cash += movement.amount
     else sales.transfer += movement.amount
   }
@@ -681,6 +684,11 @@ function accumulatedDrinkSales(app: Restaurant) {
 
 function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
   const [confirming, setConfirming] = useState(false)
+  const [balanceDraft, setBalanceDraft] = useState<string | null>(null)
+  const drinkBalance = app.data.movements.reduce((sum, entry) => entry.business === 'carreta' ? sum + entry.amount : sum, 0)
+  const savedOffset = Number(app.data.settings.find(setting => setting.key === 'drinks_balance_offset')?.value ?? 0)
+  const balance = drinkBalance + (Number.isSafeInteger(savedOffset) ? savedOffset : 0)
+  const draftAmount = balanceDraft === null || !balanceDraft.trim() ? NaN : cents(balanceDraft)
   const sales = accumulatedDrinkSales(app)
   const salesTotal = sales.cash + sales.transfer
   const reset = app.data.settings.find(setting => setting.key === 'drinks_reset_at')?.value
@@ -698,6 +706,21 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
         <p><span><CreditCard size={16}/>Transferencia</span><b>{money(sales.transfer)}</b></p>
       </div>
     </section>
+    <section className="drinks-sales-page-card" aria-label="Saldo de aguas y colas">
+      <div className="drinks-sales-heading"><h2>Saldo de bebidas</h2><strong>{money(balance)}</strong></div>
+      {canReset && <button className="btn btn-ghost btn-block" onClick={() => { app.setError(''); setBalanceDraft((balance / 100).toFixed(2)) }}><Pencil size={17}/>Editar saldo</button>}
+    </section>
+    {balanceDraft !== null && <Modal title="Editar saldo de bebidas" close={() => setBalanceDraft(null)}>
+      <form className="form-stack" onSubmit={async event => {
+        event.preventDefault()
+        if (!Number.isSafeInteger(draftAmount) || draftAmount < 0 || app.busy) return
+        if (await app.setSetting('drinks_balance_offset', String(draftAmount - drinkBalance), 'Saldo de bebidas actualizado.')) setBalanceDraft(null)
+      }}>
+        <label>Saldo actual de aguas y colas ($)<input type="number" min="0" step="0.01" max="1000000" required value={balanceDraft} onChange={event => setBalanceDraft(event.target.value)}/></label>
+        {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
+        <button className="btn btn-primary btn-block" disabled={app.busy || !Number.isSafeInteger(draftAmount) || draftAmount < 0}>Guardar saldo</button>
+      </form>
+    </Modal>}
     {reset && <p className="tiny center">Conteo reiniciado el {dateTime(reset)}.</p>}
     {canReset && <button className="btn btn-ghost btn-block" onClick={() => setConfirming(true)}><History size={17}/>Reiniciar conteo a cero</button>}
     {confirming && <Modal title="Reiniciar conteo" close={() => setConfirming(false)}>
@@ -1658,7 +1681,7 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
         <h3>Desglose del cobro</h3>
         <dl className="movement-detail-list">
           {orderCharges.map(entry => <div key={entry.id}>
-            <dt>{entry.business === 'carreta' ? 'Caja de colas' : 'Caja Palatto'} · {entry.method === 'efectivo' ? 'Efectivo' : 'Transferencia'}</dt>
+            <dt>{entry.business === 'carreta' ? 'Ventas de bebidas' : 'Caja Palatto'} · {entry.method === 'efectivo' ? 'Efectivo' : 'Transferencia'}</dt>
             <dd>{money(entry.amount)}</dd>
           </div>)}
           <div><dt>Total registrado en caja</dt><dd>{money(recordedTotal)}</dd></div>
@@ -1686,7 +1709,8 @@ function DailySummary({ app, onCash, onOrder, openPhoto }: { app: Restaurant; on
   const now = new Date()
   const summary = analyze(app.data.orders, app.data.products, 'hoy', now, paymentTimes(app.data.movements), app.data.order_payments, app.data.movements)
   const todayKey = reportDate(now.toISOString())
-  const movements = app.data.movements.filter(movement => reportDate(movement.created_at) === todayKey).sort((a, b) => b.created_at.localeCompare(a.created_at))
+  const cashMovements = app.data.movements.filter(movement => movement.business === 'palatto')
+  const movements = cashMovements.filter(movement => reportDate(movement.created_at) === todayKey).sort((a, b) => b.created_at.localeCompare(a.created_at))
   const { prefetchReceipts } = app
   useEffect(() => {
     const paths = movements.map(movement => movement.receipt).filter((value): value is string => Boolean(value)).slice(0, 20)
@@ -1694,8 +1718,8 @@ function DailySummary({ app, onCash, onOrder, openPhoto }: { app: Restaurant; on
   }, [movements, prefetchReceipts])
   const sum = (kind: MovementKind) => movements.filter(movement => movement.kind === kind).reduce((value, movement) => value + movement.amount, 0)
   const expenses = Math.max(0, -sum('gasto'))
-  const cashBalance = app.data.movements.reduce((value, movement) => value + movement.amount, 0)
-  const balanceByMethod = (method: Method) => app.data.movements.filter(movement => movement.method === method).reduce((value, movement) => value + movement.amount, 0)
+  const cashBalance = cashMovements.reduce((value, movement) => value + movement.amount, 0)
+  const balanceByMethod = (method: Method) => cashMovements.filter(movement => movement.method === method).reduce((value, movement) => value + movement.amount, 0)
   const cashOrders = summary.byMethod.efectivo.orders
   const transferOrders = summary.byMethod.transferencia.orders
   const chartMax = Math.max(summary.revenue, expenses, cashBalance, 1)

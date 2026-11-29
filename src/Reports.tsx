@@ -23,7 +23,7 @@ export function Reports({ app }: { app: Restaurant }) {
   const movements = useMemo(() => app.data.movements.filter(movement => days.includes(dayKey(movement.created_at))), [app.data.movements, days])
   const expenses = Math.max(0, -movements.filter(movement => movement.kind === 'gasto').reduce((sum, movement) => sum + movement.amount, 0))
   const profit = data.revenue - expenses
-  const cashBalance = app.data.movements.reduce((sum, movement) => sum + movement.amount, 0)
+  const cashBalance = app.data.movements.reduce((sum, movement) => movement.business === 'palatto' ? sum + movement.amount : sum, 0)
   const drinksUnits = data.byProduct.filter(product => product.business === 'carreta').reduce((sum, product) => sum + product.quantity, 0)
   const drinksShare = data.revenue ? Math.round(data.drinksRevenue / data.revenue * 100) : 0
   const topProducts = data.byProduct.slice(0, 6)
