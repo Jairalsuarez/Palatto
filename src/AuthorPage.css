@@ -190,3 +190,36 @@
 }
 @media (max-width: 680px) { .jair-snowfall > span:nth-child(even) { display: none; } }
 @media (prefers-reduced-motion: reduce) { .jair-snowfall { display: none; } }
+
+.jair-ticket {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(235px, .65fr);
+  overflow: hidden;
+  border: 1px solid #c1d8cc;
+  border-radius: 16px;
+  background: #f9fcf8;
+  box-shadow: 0 8px 22px #184a3020;
+}
+.jair-ticket-main, .jair-ticket-stub { padding: clamp(20px, 4vw, 32px); }
+.jair-ticket .jair-kicker { color: #1d674d; }
+.jair-ticket-terms { color: var(--jair-muted); margin: 14px 0 0; padding-left: 20px; font-size: .88rem; line-height: 1.6; }
+.jair-ticket-stub {
+  display: grid; place-content: center; gap: 10px; position: relative;
+  text-align: center; border-left: 2px dashed #a8c8ba; background: #e8f3eb;
+}
+.jair-ticket-stub::before, .jair-ticket-stub::after {
+  content: ""; position: absolute; left: -9px; width: 16px; height: 16px;
+  background: #fff; border-radius: 50%;
+}
+.jair-ticket-stub::before { top: -8px; }
+.jair-ticket-stub::after { bottom: -8px; }
+.jair-ticket-stub code { font-size: .86rem; padding: 10px 8px; border: 1px solid #b0cfc0; border-radius: 6px; background: #fff; overflow-wrap: anywhere; }
+.jair-ticket-stub p { font-size: .85rem; }
+.jair-site button.jair-action { cursor: pointer; border: 0; }
+.jair-redeem-form { max-width: 440px; margin-top: 14px; }
+@media (max-width: 680px) {
+  .jair-ticket { grid-template-columns: minmax(0, 1fr); }
+  .jair-ticket-stub { border-left: 0; border-top: 2px dashed #a8c8ba; }
+  .jair-ticket-stub::before, .jair-ticket-stub::after { top: -9px; bottom: auto; }
+  .jair-ticket-stub::after { inset-inline: auto -8px; }
+}

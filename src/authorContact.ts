@@ -8,8 +8,5 @@ const message = 'Hola Jair, vi tu página web y me gustaría conocer más sobre 
 export const whatsappUrl = 'https://wa.me/' + contact.whatsapp + '?text=' + encodeURIComponent(message)
 export const emailUrl = 'mailto:' + contact.email + '?subject=' + encodeURIComponent('Consulta sobre desarrollo web') + '&body=' + encodeURIComponent(message)
 
-const christmasCode = 'NAVIDAD-JAIR'
-export const christmasOffer = {
-  code: christmasCode,
-  url: 'https://wa.me/' + contact.whatsapp + '?text=' + encodeURIComponent('Hola Jair, te comparto mi cupón ' + christmasCode + '. Me interesa la oferta navideña para mi proyecto web.'),
-}
+export const couponWhatsAppUrl = (code: string) => 'https://wa.me/' + contact.whatsapp + '?text='
+  + encodeURIComponent('Hola Jair, activé el cupón ' + code + ' y quisiera conversar sobre mi proyecto web.')

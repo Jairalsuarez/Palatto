@@ -1,7 +1,8 @@
+import { ChristmasOffer, CouponRedemption } from './JairCoupons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Check, Gift, Globe, LayoutDashboard, Mail, PanelsTopLeft, ShoppingBag, Snowflake, Terminal } from 'lucide-react'
+import { ArrowUpRight, Check, Globe, LayoutDashboard, Mail, PanelsTopLeft, ShoppingBag, Snowflake, Terminal } from 'lucide-react'
 import { WhatsAppIcon } from './WhatsAppIcon'
-import { christmasOffer, contact, emailUrl, whatsappUrl } from './authorContact'
+import { contact, emailUrl, whatsappUrl } from './authorContact'
 import './AuthorPage.css'
 
 const services = [
@@ -45,7 +46,7 @@ function Hero() {
     <div className="jair-hero-copy jair-appear">
       <Location/>
       <h1>Desarrollo web y <span>soluciones digitales</span></h1>
-      <p className="jair-intro">Convierto tus ideas en proyectos reales. Desarrollo páginas web, aplicaciones y sistemas para ayudarte a trabajar mejor.</p>
+      <p className="jair-intro">Soy Jair, programador en Buena Fe. Construyo sitios web y sistemas para tareas concretas, como tomar pedidos, llevar ventas o atender clientes en línea.</p>
       <ul className="jair-indicators">
         {['Desarrollo profesional', 'Diseño adaptable', 'Soluciones personalizadas'].map(label => <li key={label}><Check size={15} aria-hidden="true"/>{label}</li>)}
       </ul>
@@ -62,7 +63,7 @@ function Services() {
   return <section className="jair-wrap jair-section" id="servicios">
     <p className="jair-kicker">Servicios</p>
     <h2>¿Qué puedo hacer por tu negocio?</h2>
-    <p className="jair-section-copy">Desarrollo soluciones digitales para facilitar tu trabajo y ayudarte a aprovechar la tecnología.</p>
+    <p className="jair-section-copy">Estas son algunas de las cosas que puedo construir para ti.</p>
     <div className="jair-services">
       {services.map(({ icon: Icon, title, description }) => <article className="jair-service" key={title} data-jair-reveal>
         <span><Icon size={24} aria-hidden="true"/></span><h3>{title}</h3><p>{description}</p>
@@ -77,7 +78,7 @@ function About() {
       <p className="jair-kicker">Sobre mí</p>
       <h2>Un desarrollador que entiende tus necesidades</h2>
       <p>Soy Jair Suárez, desarrollador web y programador independiente en Buena Fe, Ecuador. Creo páginas web y aplicaciones para personas y negocios.</p>
-      <p>Mi objetivo es convertir ideas y necesidades reales en herramientas digitales sencillas, funcionales y fáciles de utilizar.</p>
+      <p>Me gusta empezar conversando sobre cómo trabajas y qué te quita tiempo. Con eso claro, puedo proponerte una herramienta que tenga sentido para tu negocio.</p>
     </div>
     <div className="jair-code" data-jair-reveal aria-hidden="true">
       <div><Terminal size={18}/>jair.proyecto</div>
@@ -98,31 +99,12 @@ function Snowfall() {
   </div>
 }
 
-function ChristmasOffer() {
-  return <section className="jair-wrap jair-section" aria-labelledby="jair-christmas-title">
-    <div className="jair-christmas" data-jair-reveal>
-      <div className="jair-christmas-copy">
-        <p className="jair-kicker"><Gift size={19} aria-hidden="true"/>Promoción navideña</p>
-        <h2 id="jair-christmas-title">Recibe una oferta navideña</h2>
-        <p>Compárteme este cupón por WhatsApp y te enviaré una oferta para tu proyecto web.</p>
-      </div>
-      <details className="jair-coupon">
-        <summary className="jair-action jair-primary"><Gift size={18} aria-hidden="true"/>Ver mi cupón</summary>
-        <div className="jair-coupon-value">
-          <code>{christmasOffer.code}</code>
-          <a className="jair-action jair-secondary" href={christmasOffer.url}><WhatsAppIcon size={18} aria-hidden={true}/>Enviar cupón a Jair</a>
-        </div>
-      </details>
-    </div>
-  </section>
-}
-
 function Contact() {
   return <section className="jair-wrap jair-section" id="contacto">
     <div className="jair-contact" data-jair-reveal>
       <Location/>
       <h2>Hablemos de tu proyecto</h2>
-      <p>¿Tienes una idea o necesitas una solución digital para tu negocio? Hablemos y encontremos la mejor manera de hacerla realidad.</p>
+      <p>Cuéntame qué necesitas y en qué punto estás. Podemos empezar por resolver lo más urgente.</p>
       <ContactLinks/>
     </div>
   </section>
@@ -173,13 +155,14 @@ export function AuthorPage() {
     description.content = 'Jair Suárez. Desarrollo de páginas web, aplicaciones, tiendas en línea y sistemas para negocios en Buena Fe, Ecuador.'
     if (!description.isConnected) document.head.append(description)
   }, [])
+  const redemption = new URLSearchParams(window.location.search).has('canjear')
   return <div className="jair-site" ref={site}>
     <Snowfall/>
     <header className="jair-header" ref={header}><div className="jair-wrap">
       <Brand/>
       <nav aria-label="Navegación principal">{links.map(([id, label, icon]) => <a key={id} href={'#' + id} aria-current={current === id ? 'location' : undefined} onClick={() => setCurrent(id)}><MaterialIcon name={icon}/><span>{label}</span></a>)}</nav>
     </div></header>
-    <main><Hero/><Services/><About/><ChristmasOffer/><Contact/></main>
+    <main><Hero/><Services/><About/><ChristmasOffer/><Contact/>{redemption && <CouponRedemption/>}</main>
     <footer className="jair-footer">
       <div className="jair-wrap jair-footer-main">
         <div className="jair-footer-identity"><Brand/><Location/></div>
