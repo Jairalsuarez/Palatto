@@ -109,7 +109,7 @@
 
 @media (max-width: 680px) {
   .jair-header .jair-wrap { gap: 7px; padding-block: 8px 6px; }
-  .jair-header .jair-brand > span { width: 36px; height: 36px; }
+  .jair-header .jair-wordmark { width: 36px; height: 36px; }
   .jair-header nav { gap: 4px; }
   .jair-header nav a {
     display: grid;
@@ -133,16 +133,7 @@
   .jair-section { padding-block: 28px; }
 }
 
-.jair-brand > .jair-wordmark {
-  position: relative;
-  border-radius: 13px;
-  background: var(--jair-grad);
-  color: #fff;
-  font-weight: 850;
-  letter-spacing: -.08em;
-  box-shadow: 0 3px 10px #6838ab32;
-}
-.jair-wordmark svg { position: absolute; right: -4px; bottom: -3px; width: 19px; height: 19px; padding: 2px; border: 1px solid #dbe7fb; border-radius: 5px; color: #18588b; background: white; }
+.jair-wordmark { display: block; width: 44px; height: 44px; flex: 0 0 auto; }
 .jair-footer { background: #f6f9ff; }
 .jair-footer .jair-footer-main { padding-block: 28px; align-items: start; }
 .jair-footer .jair-footer-identity { display: grid; gap: 12px; }
@@ -151,8 +142,34 @@
 .jair-footer nav svg, .jair-footer-contact svg { color: #28539c; width: 16px; height: 16px; }
 .jair-footer .jair-footer-bottom { border-top: 1px solid var(--jair-line); font-size: .86rem; padding-block: 12px; }
 @media (max-width: 680px) {
-  .jair-header .jair-brand { justify-self: center; text-align: center; }
+  .jair-header .jair-brand {
+    display: grid;
+    grid-template-columns: 36px auto 36px;
+    justify-self: center;
+    text-align: center;
+  }
+  .jair-header .jair-brand::after { content: ""; }
   .jair-header .jair-wrap { gap: 9px; }
   .jair-footer .jair-footer-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
   .jair-footer .jair-footer-identity { grid-column: 1 / -1; justify-items: start; }
+}
+
+.jair-christmas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(210px, .65fr);
+  align-items: center;
+  gap: 16px 24px;
+  padding: clamp(20px, 4vw, 36px);
+  border: 1px solid #dad6eb;
+  border-radius: 20px;
+  background: linear-gradient(120deg, #eef8f4, #f6efff);
+}
+.jair-christmas .jair-kicker { color: #236344; }
+.jair-coupon { min-width: 0; }
+.jair-coupon > summary { width: 100%; cursor: pointer; list-style: none; }
+.jair-coupon > summary::-webkit-details-marker { display: none; }
+.jair-coupon-value { display: grid; gap: 10px; margin-top: 10px; }
+.jair-coupon-value code { padding: 10px; border: 1px dashed #8b6cae; border-radius: 9px; color: #542b76; background: #fff; text-align: center; font-weight: 750; letter-spacing: .06em; }
+@media (max-width: 680px) {
+  .jair-christmas { grid-template-columns: minmax(0, 1fr); }
 }

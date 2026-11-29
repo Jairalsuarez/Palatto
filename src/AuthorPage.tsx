@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Check, CodeXml, Globe, LayoutDashboard, Mail, PanelsTopLeft, ShoppingBag, Terminal } from 'lucide-react'
+import { ArrowUpRight, Check, Gift, Globe, LayoutDashboard, Mail, PanelsTopLeft, ShoppingBag, Terminal } from 'lucide-react'
 import { WhatsAppIcon } from './WhatsAppIcon'
-import { contact, emailUrl, whatsappUrl } from './authorContact'
+import { christmasOffer, contact, emailUrl, whatsappUrl } from './authorContact'
 import './AuthorPage.css'
 
 const services = [
@@ -26,7 +26,7 @@ function MaterialIcon({ name }: { name: keyof typeof materialPaths }) {
 
 
 function Brand() {
-  return <a className="jair-brand" href="#inicio"><span className="jair-wordmark" aria-hidden="true"><span>JS</span><CodeXml size={14}/></span><div><strong>Jair Suárez</strong><small>Desarrollador web</small></div></a>
+  return <a className="jair-brand" href="#inicio"><img className="jair-wordmark" src="/jair-logo.svg" alt="" width="44" height="44"/><div><strong>Jair Suárez</strong><small>Desarrollador web</small></div></a>
 }
 
 function ContactLinks() {
@@ -82,6 +82,25 @@ function About() {
     <div className="jair-code" data-jair-reveal aria-hidden="true">
       <div><Terminal size={18}/>jair.proyecto</div>
       <pre><code>{'const proyecto = {\n  idea: "Tu negocio",\n  objetivo: "Trabajar mejor",\n  solución: "A tu medida"\n};'}</code></pre>
+    </div>
+  </section>
+}
+
+function ChristmasOffer() {
+  return <section className="jair-wrap jair-section" aria-labelledby="jair-christmas-title">
+    <div className="jair-christmas" data-jair-reveal>
+      <div className="jair-christmas-copy">
+        <p className="jair-kicker"><Gift size={19} aria-hidden="true"/>Promoción navideña</p>
+        <h2 id="jair-christmas-title">Recibe una oferta navideña</h2>
+        <p>Compárteme este cupón por WhatsApp y te enviaré una oferta para tu proyecto web.</p>
+      </div>
+      <details className="jair-coupon">
+        <summary className="jair-action jair-primary"><Gift size={18} aria-hidden="true"/>Ver mi cupón</summary>
+        <div className="jair-coupon-value">
+          <code>{christmasOffer.code}</code>
+          <a className="jair-action jair-secondary" href={christmasOffer.url}><WhatsAppIcon size={18} aria-hidden={true}/>Enviar cupón a Jair</a>
+        </div>
+      </details>
     </div>
   </section>
 }
@@ -147,7 +166,7 @@ export function AuthorPage() {
       <Brand/>
       <nav aria-label="Navegación principal">{links.map(([id, label, icon]) => <a key={id} href={'#' + id} aria-current={current === id ? 'location' : undefined} onClick={() => setCurrent(id)}><MaterialIcon name={icon}/><span>{label}</span></a>)}</nav>
     </div></header>
-    <main><Hero/><Services/><About/><Contact/></main>
+    <main><Hero/><Services/><About/><ChristmasOffer/><Contact/></main>
     <footer className="jair-footer">
       <div className="jair-wrap jair-footer-main">
         <div className="jair-footer-identity"><Brand/><Location/></div>
