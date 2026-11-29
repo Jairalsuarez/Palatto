@@ -2947,3 +2947,15 @@ dialog.native-dialog.dialog-large {
 .payment-amounts > div { padding: 10px; background: var(--surface-2); border-radius: 10px; }
 .payment-amounts dt { display: flex; align-items: center; gap: 5px; font-size: .78rem; color: var(--muted); }
 .payment-amounts dd { margin: 4px 0 0; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+.pickup-tracking.stack { gap: 16px; }
+.pickup-customer-card { display: grid; gap: 10px; padding: 14px 14px 12px 18px; }
+.pickup-customer-clock { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; color: var(--copper-dark); font-variant-numeric: tabular-nums; }
+.pickup-customer-items { display: grid; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.pickup-customer-items li { display: flex; align-items: baseline; gap: 7px; overflow-wrap: anywhere; }
+.pickup-customer-items svg { flex: 0 0 auto; color: var(--muted); }
+.pickup-customer-total { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding-top: 9px; }
+.pickup-customer-total > div { display: grid; }
+.pickup-customer-total small { color: var(--muted); }
+.pickup-customer-card > .settings-card { padding: 0; border: 0; background: transparent; }
+.pickup-customer-card > .settings-card > h2 { display: none; }

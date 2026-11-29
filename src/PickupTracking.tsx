@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 
 type Snapshot = {
-  number: number
   code: string
   status: 'preparing' | 'ready' | 'delivered'
   readyAt: string | null
@@ -111,25 +110,28 @@ export function PickupTracking({ token }: { token: string }) {
       <img src="/palatto-logo.png" alt="" width="58" height="58"/>
       <div><strong>My Palatto</strong><p>Hamburguesas, alitas y más</p></div>
     </header>
-    <h1>{snapshot ? 'Pedido #' + snapshot.number : 'Seguimiento de pedido'}</h1>
+    <h1>Tu pedido</h1>
     {error && <p role="status">No pudimos actualizar el pedido. Volveremos a intentarlo.</p>}
     {snapshot === undefined && !error && <p>Cargando pedido…</p>}
-    {snapshot && <>
-      <section className="settings-card stack pickup-ticket">
-        <div className="pickup-ticket-heading"><Package size={21} aria-hidden="true"/><h2>{snapshot.status === 'ready' ? 'Listo para retirar' : snapshot.status === 'delivered' ? 'Entregado' : 'En preparación'}</h2></div>
-        <p className="muted">{snapshot.takeaway ? 'Para llevar' : 'Para servir'}</p>
-        {seconds !== null && (seconds > 0
-          ? <p className="pickup-ticket-heading"><Clock size={17} aria-hidden="true"/>Tiempo restante <strong>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</strong></p>
-          : <p>Se cumplió el tiempo estimado. Estamos esperando la confirmación de cocina.</p>)}
-        <div className="detail-total"><span>Código de retiro</span><strong>{snapshot.code}</strong></div>
-        <div className="detail-total"><span>{snapshot.paid ? 'Pagado · Saldo pendiente' : 'Total pendiente'}</span><strong>{amount.format(snapshot.amountDue / 100)}</strong></div>
-      </section>
-      <section className="settings-card stack">
-        <div className="pickup-ticket-heading"><Receipt size={20} aria-hidden="true"/><h2>Tu pedido</h2></div>
-        <ul>{snapshot.items?.map((item, index) => <li key={index}>{item.quantity} × {item.name}</li>)}</ul>
-      </section>
+    {snapshot && <article className={snapshot.paid ? 'order-card paid pickup-customer-card' : 'order-card pickup-customer-card'}>
+      <div className="order-top">
+        <span className={snapshot.status === 'ready' ? 'chip chip-done' : 'chip chip-live'}>
+          <i aria-hidden="true"/>{snapshot.status === 'ready' ? snapshot.takeaway ? 'Listo para retirar' : 'Listo para servir' : 'En preparación'}
+        </span>
+        {seconds !== null && <span className="pickup-customer-clock" aria-label={seconds > 0 ? 'Tiempo estimado restante' : 'Tiempo estimado cumplido'}>
+          <Clock size={18} aria-hidden="true"/><strong>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</strong>
+        </span>}
+      </div>
+      <div className="order-meta pickup-ticket-heading"><Package size={15} aria-hidden="true"/>{snapshot.takeaway ? 'Para llevar' : 'Para servir'}</div>
+      <ul className="pickup-customer-items" aria-label="Productos">
+        {snapshot.items?.map((item, index) => <li key={index}><Receipt size={15} aria-hidden="true"/><span>{item.quantity} × {item.name}</span></li>)}
+      </ul>
+      <div className="pickup-customer-total">
+        <div><small>{snapshot.paid ? 'Pagado' : 'Total pendiente'}</small>{!snapshot.paid && <strong className="order-total">{amount.format(snapshot.amountDue / 100)}</strong>}</div>
+        {snapshot.takeaway && <span className="pickup-code order-pickup-code"><b>Código</b><strong>{snapshot.code}</strong></span>}
+      </div>
       <PickupAdditionForm token={token} takeaway={snapshot.takeaway}/>
-    </>}
+    </article>}
     <section className="settings-card stack">
       <h2>Retira en My Palatto</h2>
       <a className="btn btn-ghost" href="https://www.google.com/maps/place/My+Palatto/@-0.8983292,-79.4919345,17z/data=!4m6!3m5!1s0x902b490053edb47d:0x188f7127ef0b08f3!8m2!3d-0.8983292!4d-79.4893596!16s%2Fg%2F11lzslgb_v" target="_blank" rel="noopener noreferrer"><MapPin size={18}/>Ver ubicación en Google Maps</a>
