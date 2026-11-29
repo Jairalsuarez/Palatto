@@ -1,6 +1,6 @@
 import { dayKey, historyGroup, historyGroupLabel, type HistoryGrouping } from './lib/analytics'
 import { Fragment } from 'react'
-import { Banknote, CheckCheck, ChevronRight, Download, Image as ImageIcon, Timer, Users } from 'lucide-react'
+import { Banknote, CheckCheck, ChevronRight, Download, Image as ImageIcon, PackageCheck, Timer, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { displayNumber, displayNumericText, itemIsDrink, money, orderService, orderTotal } from './lib/domain'
 import type { Audit, Method, Movement, Order, OrderPayment, Profile } from './lib/domain'
@@ -178,7 +178,7 @@ export function OrderList({
           </div>
           {!order.delivered_at && (canPay || markReady) && <div className="order-foot-actions">
             {!order.delivered_at && !kitchenReady && order.accepted_at && markReady && <button type="button" className="btn btn-ghost btn-sm" onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
-            {!order.delivered_at && canPay && deliver && <button type="button" className={`btn btn-sm ${order.paid ? 'btn-primary' : 'btn-ghost'}`} disabled={!kitchenReady} title={kitchenReady ? 'Entregar pedido' : 'Marca primero el pedido como listo'} onClick={() => deliver(order)}><CheckCheck size={16}/>Entregar</button>}
+            {!order.delivered_at && canPay && deliver && <button type="button" className={`btn btn-sm ${order.paid ? 'btn-primary' : 'btn-ghost'}`} disabled={!kitchenReady} title={kitchenReady ? 'Entregar pedido' : 'Marca primero el pedido como listo'} onClick={() => deliver(order)}><PackageCheck size={16} aria-hidden={true}/>Entregar</button>}
             {payable && <button type="button" className="btn btn-money btn-sm order-pay-action" onClick={() => pay(order)}>
               <Banknote size={17} aria-hidden="true"/>Cobrar
             </button>}
