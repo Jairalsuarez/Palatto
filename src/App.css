@@ -2749,3 +2749,33 @@ dialog.native-dialog.dialog-large {
 .notification-preferences details[open] > .notification-preference { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 12px; margin-block: 5px; }
 
 .pickup-tracking { width: min(100% - 32px, 520px); margin: 32px auto; }
+
+.notification-category-summary {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.notification-category-summary::-webkit-details-marker { display: none; }
+.notification-category-summary > span:nth-child(2) { display: grid; gap: 3px; }
+.notification-category-summary small { color: var(--muted); }
+.notification-category-toggle {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--copper-soft);
+  color: var(--copper-dark);
+}
+.notification-category-toggle svg:last-child,
+.notification-preferences details[open] .notification-category-toggle svg:first-child { display: none; }
+.notification-preferences details[open] .notification-category-toggle svg:last-child { display: block; }

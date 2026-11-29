@@ -2230,7 +2230,11 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
           ['supplies', 'Insumos', 'Compras, pagos y movimientos', PackageOpen],
           ['account', 'Cuenta y equipo', 'Cambios de cuentas y seguridad', Users],
         ] as const).map(([key, title, description, Icon]) => <details key={key}>
-          <summary className="movement-filter-summary"><Icon size={17} aria-hidden="true"/> {title}<small> · {description}</small></summary>
+          <summary className="notification-category-summary">
+            <Icon size={20} aria-hidden="true"/>
+            <span><strong>{title}</strong><small>{description}</small></span>
+            <span className="notification-category-toggle" aria-hidden="true"><Plus size={19}/><Minus size={19}/></span>
+          </summary>
           {Object.entries(notificationActions[key]).map(([action, label]) => <div key={action} className="notification-preference">
             <span><strong>{label}</strong></span>
             <button type="button" className={notificationPreferences[action] ? 'app-switch is-on' : 'app-switch'} role="switch" aria-checked={notificationPreferences[action]} aria-label={label} disabled={preferencesBusy} onClick={() => void updateNotificationPreference(action, !notificationPreferences[action])}><span/></button>
