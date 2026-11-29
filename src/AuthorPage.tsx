@@ -1,6 +1,6 @@
 import { ChristmasOffer, CouponRedemption } from './JairCoupons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDownRight, ArrowUpRight, Globe, LayoutDashboard, Mail, PanelsTopLeft, ShoppingBag, Snowflake } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, Globe, LayoutDashboard, Mail, Menu, PanelsTopLeft, ShoppingBag, Snowflake, X } from 'lucide-react'
 import { WhatsAppIcon } from './WhatsAppIcon'
 import { contact, emailUrl, whatsappUrl } from './authorContact'
 import './AuthorPage.css'
@@ -111,6 +111,9 @@ function Contact() {
 
 export function AuthorPage() {
   const [current, setCurrent] = useState<string>('inicio')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menu = useRef<HTMLDivElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
   const site = useRef<HTMLDivElement>(null)
   const header = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
@@ -156,6 +159,24 @@ export function AuthorPage() {
     description.content = 'Jair Suárez. Desarrollo de páginas web, aplicaciones, tiendas en línea y sistemas para negocios en Buena Fe, Ecuador.'
     if (!description.isConnected) document.head.append(description)
   }, [])
+  useEffect(() => {
+    if (!menuOpen) return
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !menu.current?.contains(event.target)) setMenuOpen(false)
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      setMenuOpen(false)
+      menuButton.current?.focus()
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [menuOpen])
+
   const isCouponPage = window.location.pathname.replace(/\/$/, '') === '/jair/cupon'
   const sectionLink = (id: string) => (isCouponPage ? '/jair' : '') + '#' + id
   const redemption = new URLSearchParams(window.location.search).has('canjear')
@@ -163,7 +184,17 @@ export function AuthorPage() {
     {isCouponPage && <Snowfall/>}
     <header className="jair-header" ref={header}><div className="jair-wrap">
       <Brand/>
-      <nav aria-label="Navegación principal">{links.map(([id, label, icon]) => <a key={id} href={sectionLink(id)} aria-current={!isCouponPage && current === id ? 'location' : undefined} onClick={() => setCurrent(id)}><MaterialIcon name={icon}/><span>{label}</span></a>)}</nav>
+      <div className="jair-menu" ref={menu}>
+        <button className="jair-menu-button" type="button" ref={menuButton} aria-expanded={menuOpen} aria-controls="jair-navigation" onClick={() => setMenuOpen(open => !open)}>
+          {menuOpen ? <X size={19} aria-hidden="true"/> : <Menu size={19} aria-hidden="true"/>}
+          <span>{menuOpen ? 'Cerrar' : 'Menú'}</span>
+        </button>
+        <nav id="jair-navigation" aria-label="Navegación principal" hidden={!menuOpen}>
+          {links.map(([id, label, icon]) => <a key={id} href={sectionLink(id)} aria-current={!isCouponPage && current === id ? 'location' : undefined} onClick={() => { setCurrent(id); setMenuOpen(false) }}>
+            <MaterialIcon name={icon}/><span>{label}</span><ArrowUpRight size={15} aria-hidden="true"/>
+          </a>)}
+        </nav>
+      </div>
     </div></header>
     <main>
       {isCouponPage ? <>

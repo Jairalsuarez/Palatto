@@ -100,8 +100,6 @@
   .jair-header .jair-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-block: 7px; }
   .jair-header .jair-brand { justify-self: center; }
   .jair-header .jair-wordmark { width: 35px; height: 35px; }
-  .jair-header nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
-  .jair-header nav a { display: grid; align-content: center; justify-items: center; gap: 2px; padding: 4px 2px; font-size: .73rem; }
   .jair-hero { grid-template-columns: minmax(0, 1fr); gap: 20px; padding-block: 28px; }
   .jair-hero h1 { font-size: clamp(3.7rem, 14vw, 6rem); }
   .jair-portrait { width: min(91%, 360px); margin-inline: auto; }
@@ -128,4 +126,36 @@
 @media (prefers-reduced-motion: reduce) {
   .jair-snowfall { display: none; }
   .jair-site .jair-action { transition: none; transform: none; }
+}
+
+.jair-menu { position: relative; flex: 0 0 auto; }
+.jair-menu-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 44px; padding: 0 13px; border: 1px solid var(--line);
+  border-radius: 999px; color: var(--ink); background: var(--surface);
+  font-weight: 720; cursor: pointer;
+}
+.jair-header .jair-menu nav {
+  position: absolute; top: calc(100% + 9px); right: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px;
+  width: min(230px, calc(100vw - 36px)); padding: 7px;
+  border: 1px solid var(--line); border-radius: 15px;
+  background: var(--surface); box-shadow: 0 10px 26px rgb(16 29 50 / 13%);
+  transform-origin: top right;
+}
+.jair-header .jair-menu nav[hidden] { display: none; }
+.jair-header .jair-menu nav a {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) 16px;
+  justify-items: start; align-items: center; gap: 9px; padding: 8px 9px;
+  border-radius: 9px; font-size: .9rem;
+}
+.jair-header .jair-menu nav a > svg:last-child { color: var(--muted); }
+@media (max-width: 720px) {
+  .jair-header .jair-wrap { display: flex; gap: 8px; padding-block: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jair-header .jair-menu nav:not([hidden]) { animation: jair-menu-enter 190ms var(--jair-ease) backwards; }
+}
+@keyframes jair-menu-enter {
+  from { opacity: 0; transform: translateY(-5px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
