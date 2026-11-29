@@ -64,6 +64,10 @@ export function PickupTracking({ token }: { token: string }) {
   const seconds = snapshot?.readyAt && snapshot.status === 'preparing'
     ? Math.max(0, Math.ceil((Date.parse(snapshot.readyAt) - (snapshot.pausedAt ? Date.parse(snapshot.pausedAt) : now)) / 1000)) : null
   const status = snapshot?.status
+  const clockLabel = status === 'ready' ? '00:00' : seconds === null ? null
+    : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+  const clockDescription = status === 'ready' ? 'Preparación terminada'
+    : snapshot?.pausedAt ? 'Tiempo pausado' : 'Tiempo restante'
   const estimatedTimeReached = seconds === 0 && !snapshot?.pausedAt
   useEffect(() => {
     if (choice !== 'enabled' || !status || status === 'delivered' || !('Notification' in window) || Notification.permission !== 'granted') return
@@ -120,9 +124,10 @@ export function PickupTracking({ token }: { token: string }) {
         <span className={snapshot.status === 'ready' ? 'chip chip-done' : 'chip chip-live'}>
           <i aria-hidden="true"/>{snapshot.status === 'ready' ? snapshot.takeaway ? 'Listo para retirar' : 'Listo para servir' : 'En preparación'}
         </span>
-        {seconds !== null && <span className="pickup-customer-clock" aria-label={seconds > 0 ? 'Tiempo estimado restante' : 'Tiempo estimado cumplido'}>
-          <Clock size={18} aria-hidden="true"/><strong>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</strong>
-        </span>}
+        <span className="pickup-customer-clock">
+          <Clock size={18} aria-hidden="true"/>
+          {clockLabel ? <strong aria-label={clockDescription + ': ' + clockLabel}>{clockLabel}</strong> : <small>Tiempo por confirmar</small>}
+        </span>
       </div>
       {snapshot.pausedAt && <p className="order-meta" role="status">Tiempo pausado · Esperando a cocina</p>}
       <div className="order-meta pickup-ticket-heading"><Package size={15} aria-hidden="true"/>{snapshot.takeaway ? 'Para llevar' : 'Para servir'}</div>
@@ -133,7 +138,7 @@ export function PickupTracking({ token }: { token: string }) {
         <div><small>{snapshot.paid ? 'Pagado' : 'Total pendiente'}</small>{!snapshot.paid && <strong className="order-total">{amount.format(snapshot.amountDue / 100)}</strong>}</div>
         {snapshot.takeaway && <span className="pickup-code order-pickup-code"><b>Código</b><strong>{snapshot.code}</strong></span>}
       </div>
-      <PickupAdditionForm token={token} takeaway={snapshot.takeaway} items={snapshot.items ?? []} onSubmitted={() => setRefreshKey(key => key + 1)}/>
+      <PickupAdditionForm token={token} takeaway={snapshot.takeaway} items={snapshot.items ?? []} clockLabel={clockLabel} clockDescription={clockDescription} onSubmitted={() => setRefreshKey(key => key + 1)}/>
     </article>}
     <section className="settings-card stack">
       <h2>Retira en My Palatto</h2>

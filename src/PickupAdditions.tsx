@@ -1,4 +1,4 @@
-import { Pencil, Plus, Receipt } from 'lucide-react'
+import { Clock, Pencil, Plus, Receipt } from 'lucide-react'
 import { Modal } from './Modal'
 import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
@@ -29,10 +29,12 @@ function usePickupData<T>(rpc: string, token?: string) {
   return { data, refresh: () => setVersion(value => value + 1) }
 }
 
-export function PickupAdditionForm({ token, takeaway, items, onSubmitted }: {
+export function PickupAdditionForm({ token, takeaway, items, clockLabel, clockDescription, onSubmitted }: {
   token: string
   takeaway: boolean
   items: { name: string; quantity: number }[]
+  clockLabel: string | null
+  clockDescription: string
   onSubmitted: () => void
 }) {
   const { data, refresh } = usePickupData<Options>('pickup_addition_options', token)
@@ -70,6 +72,9 @@ export function PickupAdditionForm({ token, takeaway, items, onSubmitted }: {
         } catch (error) { setError((error as { message?: string }).message ?? 'No se pudo enviar la solicitud.') }
         finally { setSending(false) }
       }}>
+        <p className="pickup-ticket-heading"><Clock size={17} aria-hidden="true"/>
+          {clockLabel ? <>{clockDescription} <strong>{clockLabel}</strong></> : 'Tiempo por confirmar'}
+        </p>
         <ul className="pickup-customer-items" aria-label="Productos actuales">
           {items.map((item, index) => <li key={index}><Receipt size={15} aria-hidden="true"/>{item.quantity} × {item.name}</li>)}
         </ul>
