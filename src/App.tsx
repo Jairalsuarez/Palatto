@@ -525,11 +525,7 @@ function HistoryGroupPicker({ value, change }: { value: HistoryGrouping; change:
 }
 
 function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks, onSummary, onCash, onEdit, openPhoto }: { app: Restaurant; detail: string | null; setDetail: (id: string | null) => void; payRequest: string | Order | null; payHandled: () => void; onNew: () => void; onDrinks: () => void; onSummary: () => void; onCash: (business: Business) => void; onEdit: (order: Order) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
-  const archiveBefore = shiftDay(dayKey(new Date()), -6)
-  const [historyGrouping, setHistoryGrouping] = useState<HistoryGrouping>('day')
-  const [historyFrom, setHistoryFrom] = useState('')
-  const [historyTo, setHistoryTo] = useState('')
-  const [filter, setFilter] = useState<'activos' | 'completados' | 'todos' | 'historial'>('activos')
+  const [filter, setFilter] = useState<'activos' | 'completados'>('activos')
   const [search, setSearch] = useState('')
   const [visibleLimit, setVisibleLimit] = useState(50)
   const [payment, setPayment] = useState<{ order: Order; split: boolean } | null>(null)
@@ -538,15 +534,9 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
   const orderGroups = useMemo(() => {
     const active = app.data.orders.filter(order => !order.delivered_at).sort((a, b) => b.created_at.localeCompare(a.created_at))
     const delivered = app.data.orders.filter(order => Boolean(order.delivered_at)).sort((a, b) => (b.delivered_at || b.paid_at || b.created_at).localeCompare(a.delivered_at || a.paid_at || a.created_at))
-    const recent = delivered.filter(order => dayKey(order.delivered_at!) >= archiveBefore)
-    const archived = delivered.filter(order => dayKey(order.delivered_at!) < archiveBefore)
-    return { activos: active, completados: recent, todos: [...active, ...recent], historial: archived }
-  }, [app.data.orders, archiveBefore])
+    return { activos: active, completados: delivered }
+  }, [app.data.orders])
   const orders = orderGroups[filter].filter(order => {
-    if (filter === 'historial' && order.delivered_at) {
-      const date = dayKey(order.delivered_at)
-      if ((historyFrom && date < historyFrom) || (historyTo && date > historyTo)) return false
-    }
     return `${order.number} ${order.customer}`.toLowerCase().includes(search.toLowerCase())
   })
   const visibleOrders = orders.slice(0, visibleLimit)
@@ -572,7 +562,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
     <SalesHero app={app} onDrinks={onDrinks} onSummary={onSummary} onCash={onCash}/>
     <div className="toolbar">
       <div className="segmented" role="group" aria-label="Filtrar pedidos">
-        {([['activos', 'En proceso'], ['completados', 'Entregados'], ['todos', 'Todos'], ['historial', 'Historial']] as const).map(([id, label]) =>
+        {([['activos', 'En proceso'], ['completados', 'Entregados']] as const).map(([id, label]) =>
           <button key={id} className={filter === id ? 'active' : ''} aria-pressed={filter === id} onClick={() => { setVisibleLimit(50); setFilter(id) }}>{label}</button>)}
       </div>
       <label className="search">
@@ -581,24 +571,12 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
       </label>
     </div>
 
-    {filter === 'historial' && <div className="stack">
-      <HistoryGroupPicker value={historyGrouping} change={value => { setHistoryGrouping(value); setVisibleLimit(50) }}/>
-      <details className="movement-controls">
-        <summary className="movement-filter-summary">Filtrar por fecha de entrega{(historyFrom || historyTo) && ' · Activo'}</summary>
-        <div className="movement-refine">
-          <label className="movement-date-field"><span>Desde</span><input type="date" value={historyFrom} max={historyTo || undefined} onChange={event => { setHistoryFrom(event.target.value); setVisibleLimit(50) }}/></label>
-          <label className="movement-date-field"><span>Hasta</span><input type="date" value={historyTo} min={historyFrom || undefined} onChange={event => { setHistoryTo(event.target.value); setVisibleLimit(50) }}/></label>
-          {(historyFrom || historyTo) && <button type="button" className="movement-clear-dates" onClick={() => { setHistoryFrom(''); setHistoryTo(''); setVisibleLimit(50) }}>Limpiar fechas</button>}
-        </div>
-      </details>
-    </div>}
-
     {!orders.length
-      ? <Empty title={search ? 'No encontramos ese pedido' : filter === 'historial' ? 'No hay pedidos en el historial' : filter === 'completados' ? 'Aún no hay pedidos entregados' : 'No hay pedidos en proceso'}
-          action={!search && (filter === 'activos' || filter === 'todos') && canTakeOrders(app.role) ? <button className="btn btn-primary" onClick={onNew}><Plus size={18}/>Tomar un pedido</button> : undefined}>
+      ? <Empty title={search ? 'No encontramos ese pedido' : filter === 'completados' ? 'Aún no hay pedidos entregados' : 'No hay pedidos en proceso'}
+          action={!search && filter === 'activos' && canTakeOrders(app.role) ? <button className="btn btn-primary" onClick={onNew}><Plus size={18}/>Tomar un pedido</button> : undefined}>
           {search ? 'Prueba con otro nombre o número.' : 'Cuando alguien pida algo, aparecerá aquí.'}
         </Empty>
-      : <><OrderList orders={visibleOrders} historyGrouping={filter === 'historial' ? historyGrouping : undefined} canPay={canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={order => { void sharePickupCode(app, order) }} markReady={canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
+      : <><OrderList orders={visibleOrders} historyGrouping={filter === 'completados' ? 'day' : undefined} canPay={canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={order => { void sharePickupCode(app, order) }} markReady={canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
         app.setError('')
         setConfirmingDelivery(order)
       }} open={order => { app.setError(''); setDetail(order.id) }} pay={order => { app.setError(''); setPayment({ order, split: false }) }} openPhoto={openPhoto} downloadPhoto={(path, filename) => void app.downloadReceipt(path, filename)}/>{visibleOrders.length < orders.length && <button className="btn btn-ghost btn-block load-more-orders" type="button" onClick={() => setVisibleLimit(limit => limit + 50)}>Cargar más pedidos ({displayNumber(orders.length - visibleOrders.length)} restantes)</button>}</>}
@@ -1633,6 +1611,10 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
   useEffect(() => {
     if (movement.receipt) void prefetchReceipts([movement.receipt])
   }, [movement.receipt, prefetchReceipts])
+  const orderCharges = order && movement.kind === 'cobro'
+    ? app.data.movements.filter(entry => entry.order_id === order.id && entry.kind === 'cobro')
+    : []
+  const recordedTotal = orderCharges.reduce((sum, entry) => sum + entry.amount, 0)
   const photo: ReceiptPhoto | null = movement.receipt
     ? {
         path: movement.receipt,
@@ -1655,6 +1637,16 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
         {order && <div><dt>Pedido</dt><dd>#{number(order.number)} · {order.customer}</dd></div>}
         {order && <div><dt>Total del pedido</dt><dd>{money(orderTotal(order))}</dd></div>}
       </dl>
+      {orderCharges.length > 1 && <section aria-label="Desglose del cobro" className="stack">
+        <h3>Desglose del cobro</h3>
+        <dl className="movement-detail-list">
+          {orderCharges.map(entry => <div key={entry.id}>
+            <dt>{entry.business === 'carreta' ? 'Caja de colas' : 'Caja Palatto'} · {entry.method === 'efectivo' ? 'Efectivo' : 'Transferencia'}</dt>
+            <dd>{money(entry.amount)}</dd>
+          </div>)}
+          <div><dt>Total registrado en caja</dt><dd>{money(recordedTotal)}</dd></div>
+        </dl>
+      </section>}
       {order && <button className="btn btn-primary btn-block" onClick={() => { close(); onOrder(order.id) }}><Receipt size={17}/>Ver pedido #{number(order.number)}</button>}
       {photo && <div className="receipt-attachment-card">
         <button type="button" className="receipt-attachment" onClick={() => onReceipt(photo)}>
