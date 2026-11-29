@@ -1,12 +1,103 @@
+import { useEffect } from 'react'
+import { ArrowUpRight, Check, CodeXml, Globe, LayoutDashboard, Mail, MapPin, PanelsTopLeft, ShoppingBag, Terminal } from 'lucide-react'
+import { WhatsAppIcon } from './WhatsAppIcon'
+import { contact, emailUrl, whatsappUrl } from './authorContact'
+import './AuthorPage.css'
+
+const services = [
+  { icon: Globe, title: 'Páginas web', description: 'Sitios web rápidos y adaptables para presentar tu negocio en internet.' },
+  { icon: PanelsTopLeft, title: 'Aplicaciones web', description: 'Administra información, procesos y actividades desde cualquier dispositivo.' },
+  { icon: LayoutDashboard, title: 'Sistemas para negocios', description: 'Gestiona ventas, pedidos, clientes y gastos con herramientas hechas para tu negocio.' },
+  { icon: ShoppingBag, title: 'Tiendas en línea', description: 'Presenta tus productos y recibe pedidos por internet.' },
+]
+const links = [['inicio', 'Inicio'], ['servicios', 'Servicios'], ['sobre-mi', 'Sobre mí'], ['contacto', 'Contacto']]
+
+function Brand() {
+  return <a className="jair-brand" href="#inicio"><span><CodeXml size={23} aria-hidden="true"/></span><div><strong>Jair Suárez</strong><small>Desarrollador web</small></div></a>
+}
+
+function ContactLinks() {
+  return <div className="jair-contact-links">
+    <a className="jair-action jair-primary" href={whatsappUrl}><WhatsAppIcon size={19} aria-hidden={true}/>Contáctame por WhatsApp<ArrowUpRight size={16} aria-hidden="true"/></a>
+    <a className="jair-action jair-secondary" href={emailUrl}><Mail size={18} aria-hidden="true"/>Envíame un correo</a>
+  </div>
+}
+
+function Hero() {
+  return <section className="jair-hero jair-wrap" id="inicio">
+    <div className="jair-hero-copy">
+      <p className="jair-kicker"><MapPin size={15} aria-hidden="true"/>{contact.location}</p>
+      <h1>Desarrollo web y <span>soluciones digitales</span></h1>
+      <p className="jair-intro">Convierto tus ideas en proyectos reales. Desarrollo páginas web, aplicaciones y sistemas para ayudarte a trabajar mejor.</p>
+      <ul className="jair-indicators">
+        {['Desarrollo profesional', 'Diseño adaptable', 'Soluciones personalizadas'].map(label => <li key={label}><Check size={15} aria-hidden="true"/>{label}</li>)}
+      </ul>
+      <ContactLinks/>
+    </div>
+    <figure className="jair-portrait">
+      <img src="/jair-suarez.jpg" width="1014" height="1280" alt="Jair Suárez" fetchPriority="high" decoding="async"/>
+      <figcaption><Terminal size={19} aria-hidden="true"/>Desarrollador web y programador</figcaption>
+    </figure>
+  </section>
+}
+
+function Services() {
+  return <section className="jair-wrap jair-section" id="servicios">
+    <p className="jair-kicker">Servicios</p>
+    <h2>¿Qué puedo hacer por tu negocio?</h2>
+    <p className="jair-section-copy">Desarrollo soluciones digitales para facilitar tu trabajo y ayudarte a aprovechar la tecnología.</p>
+    <div className="jair-services">
+      {services.map(({ icon: Icon, title, description }) => <article className="jair-service" key={title}>
+        <span><Icon size={24} aria-hidden="true"/></span><h3>{title}</h3><p>{description}</p>
+      </article>)}
+    </div>
+  </section>
+}
+
+function About() {
+  return <section className="jair-wrap jair-section jair-about" id="sobre-mi">
+    <div>
+      <p className="jair-kicker">Sobre mí</p>
+      <h2>Un desarrollador que entiende tus necesidades</h2>
+      <p>Soy Jair Suárez, desarrollador web y programador independiente en Buena Fe, Ecuador. Creo páginas web y aplicaciones para personas y negocios.</p>
+      <p>Mi objetivo es convertir ideas y necesidades reales en herramientas digitales sencillas, funcionales y fáciles de utilizar.</p>
+    </div>
+    <div className="jair-code" aria-hidden="true">
+      <div><Terminal size={18}/>jair.proyecto</div>
+      <pre><code>{'const proyecto = {\n  idea: "Tu negocio",\n  objetivo: "Trabajar mejor",\n  solución: "A tu medida"\n};'}</code></pre>
+    </div>
+  </section>
+}
+
+function Contact() {
+  return <section className="jair-wrap jair-section" id="contacto">
+    <div className="jair-contact">
+      <p className="jair-kicker"><MapPin size={15} aria-hidden="true"/>{contact.location}</p>
+      <h2>Hablemos de tu proyecto</h2>
+      <p>¿Tienes una idea o necesitas una solución digital para tu negocio? Hablemos y encontremos la mejor manera de hacerla realidad.</p>
+      <ContactLinks/>
+    </div>
+  </section>
+}
+
 export function AuthorPage() {
-  return <main className="pickup-tracking stack">
-    <section className="settings-card stack author-profile">
-      <img src="/jair-suarez.jpg" width="120" height="120" alt="Jair Suárez"/>
-      <div><p className="eyebrow">Desarrollador web</p><h1>Jair Suárez</h1></div>
-      <p>Diseño y construyo páginas web, aplicaciones, sistemas de gestión y programas a medida para negocios.</p>
-      <p>Si tienes una idea o un proceso que quieres simplificar, conversemos.</p>
-      <a className="btn btn-primary" href="tel:+593989200977">Llamar al 0989200977</a>
-      <a className="btn btn-ghost" href="mailto:Jairalsuarez@outlook.com">Jairalsuarez@outlook.com</a>
-    </section>
-  </main>
+  useEffect(() => {
+    document.title = 'Jair Suárez | Desarrollador web en Buena Fe, Ecuador'
+    const description = document.querySelector<HTMLMetaElement>('meta[name="description"]') ?? document.createElement('meta')
+    description.name = 'description'
+    description.content = 'Jair Suárez. Desarrollo de páginas web, aplicaciones, tiendas en línea y sistemas para negocios en Buena Fe, Ecuador.'
+    if (!description.isConnected) document.head.append(description)
+  }, [])
+  return <div className="jair-site">
+    <header className="jair-header"><div className="jair-wrap">
+      <Brand/>
+      <nav aria-label="Navegación principal">{links.map(([id, label]) => <a key={id} href={'#' + id}>{label}</a>)}</nav>
+    </div></header>
+    <main><Hero/><Services/><About/><Contact/></main>
+    <footer className="jair-footer"><div className="jair-wrap">
+      <Brand/>
+      <p>Buena Fe, Ecuador · Tu idea, mi código.</p>
+      <div><a href={whatsappUrl}>WhatsApp</a><a href={emailUrl}>Correo</a></div>
+    </div></footer>
+  </div>
 }
