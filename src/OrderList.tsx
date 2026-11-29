@@ -1,6 +1,6 @@
 import { dayKey, historyGroup, historyGroupLabel, type HistoryGrouping } from './lib/analytics'
 import { Fragment } from 'react'
-import { Banknote, CheckCheck, ChevronRight, Download, Image as ImageIcon, PackageCheck, Timer, Users } from 'lucide-react'
+import { Banknote, Bell, CheckCheck, ChevronRight, Download, Image as ImageIcon, PackageCheck, Timer, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { displayNumber, displayNumericText, itemIsDrink, money, orderService, orderTotal } from './lib/domain'
 import type { Audit, Method, Movement, Order, OrderPayment, Profile } from './lib/domain'
@@ -55,6 +55,7 @@ export function OrderList({
   markReady,
   sharePickup,
   historyGrouping,
+  pendingPickupOrders,
 }: {
   orders: Order[]
   canPay: boolean
@@ -69,6 +70,7 @@ export function OrderList({
   photoUrl?: (path: string | null | undefined) => string
   deliver?: (order: Order) => void
   markReady?: (order: Order) => void
+  pendingPickupOrders?: ReadonlySet<string>
   historyGrouping?: HistoryGrouping
   sharePickup?: (order: Order) => void
 }) {
@@ -138,6 +140,9 @@ export function OrderList({
             <span className={`chip ${order.delivered_at || order.status === 'completado' ? 'chip-done' : 'chip-live'}`}>
               <i aria-hidden="true"/>{order.delivered_at ? 'Entregado' : order.status === 'completado' ? 'Listo' : order.paid ? 'Pagado' : 'En proceso'}
             </span>
+            {!order.delivered_at && (order.prep_paused_at || pendingPickupOrders?.has(order.id)) && <span className="order-pickup-request">
+              <Bell size={13} aria-hidden="true"/>Solicitando cambios
+            </span>}
             {!order.delivered_at && !kitchenReady && order.ready_at
               ? <span className="order-header-clock"><PrepClock order={order}/></span>
               : <ChevronRight size={18} className="order-chevron" aria-hidden="true"/>}
@@ -150,7 +155,6 @@ export function OrderList({
             {receiptEntries.length > 0 && <span className="order-photo-flag"><ImageIcon size={13} aria-hidden="true"/>{receiptEntries.length > 1 ? `${displayNumber(receiptEntries.length)} fotos` : 'Con foto'}</span>}
           </span>}
           <span className="order-items">{summary}</span>
-          {order.prep_paused_at && <span className="order-meta">Tiempo pausado · Cambio pendiente</span>}
           {(() => {
             const edit = latestEditByOrder.get(order.id)
             const actor = edit ? profiles.find(profile => profile.id === edit.actor) : profiles.find(profile => profile.id === order.created_by)

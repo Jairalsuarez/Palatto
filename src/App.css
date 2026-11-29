@@ -2964,3 +2964,17 @@ dialog.native-dialog.dialog-large {
 .pickup-product-picker { display: grid; gap: 5px; max-height: min(220px, 32dvh); overflow: auto; }
 .pickup-product-picker > button { min-height: 44px; }
 .pickup-product-picker > button[aria-pressed="true"] { border-color: var(--copper); background: var(--copper-soft); }
+
+.order-pickup-request {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  background: var(--copper-soft);
+  color: var(--copper-dark);
+  font-size: .68rem;
+  font-weight: 750;
+  line-height: 1.2;
+}
+.order-pickup-request svg { flex: 0 0 auto; }

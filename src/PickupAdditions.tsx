@@ -1,4 +1,4 @@
-import { ArrowRight, Bell, Clock, Pencil, Plus, Receipt, Search } from 'lucide-react'
+import { Bell, Clock, Pencil, Plus, Receipt, Search } from 'lucide-react'
 import { Modal } from './Modal'
 import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
@@ -8,10 +8,11 @@ type RequestSummary = { name: string | null; takeaway: boolean | null; quantity:
 type Options = { canRequest: boolean; products: { id: string; name: string; price: number }[]; latest: RequestSummary | null }
 type KitchenRequest = { id: string; orderId: string; number: number; name: string | null; takeaway: boolean | null; quantity: number }
 
-function usePickupData<T>(rpc: string, token?: string) {
+function usePickupData<T>(rpc: string, token?: string, enabled = true) {
   const [data, setData] = useState<T>()
   const [version, setVersion] = useState(0)
   useEffect(() => {
+    if (!enabled) return
     let active = true
     let loading = false
     async function load() {
@@ -25,7 +26,7 @@ function usePickupData<T>(rpc: string, token?: string) {
     void load()
     const timer = window.setInterval(load, 10000)
     return () => { active = false; window.clearInterval(timer) }
-  }, [rpc, token, version])
+  }, [rpc, token, version, enabled])
   return { data, refresh: () => setVersion(value => value + 1) }
 }
 
@@ -166,16 +167,17 @@ function KitchenAddition({ request, refresh }: { request: KitchenRequest; refres
   </form>
 }
 
-export function KitchenAdditions({ orderId, openOrder }: { orderId?: string; openOrder?: (id: string) => void }) {
+export function usePendingPickupOrders(enabled: boolean) {
+  const { data } = usePickupData<KitchenRequest[]>('list_pickup_additions', undefined, enabled)
+  return new Set(enabled ? data?.map(request => request.orderId) : [])
+}
+
+export function KitchenAdditions({ orderId }: { orderId: string }) {
   const { data, refresh } = usePickupData<KitchenRequest[]>('list_pickup_additions')
-  const requests = orderId ? data?.filter(request => request.orderId === orderId) : data
+  const requests = data?.filter(request => request.orderId === orderId)
   if (!requests?.length) return null
   return <section className="settings-card stack">
-    <h2>{orderId ? 'Cambio solicitado' : 'Solicitudes entrantes'}</h2>
-    {requests.map(request => openOrder
-      ? <button type="button" className="btn btn-ghost btn-block" key={request.id} onClick={() => openOrder(request.orderId)}>
-        <Bell size={17}/>Ver solicitud del pedido #{request.number}<ArrowRight size={17}/>
-      </button>
-      : <KitchenAddition key={request.id} request={request} refresh={refresh}/>)}
+    <h2>Cambio solicitado</h2>
+    {requests.map(request => <KitchenAddition key={request.id} request={request} refresh={refresh}/>)}
   </section>
 }

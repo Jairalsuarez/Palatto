@@ -1,4 +1,4 @@
-import { KitchenAdditions } from './PickupAdditions'
+import { KitchenAdditions, usePendingPickupOrders } from './PickupAdditions'
 import { supabase } from './lib/supabase'
 import { notificationActions, normalizePreferences, type NotificationPreferences } from '../supabase/functions/_shared/notificationPreferences'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -525,6 +525,7 @@ function HistoryGroupPicker({ value, change }: { value: HistoryGrouping; change:
 }
 
 function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks, onSummary, onCash, onEdit, openPhoto }: { app: Restaurant; detail: string | null; setDetail: (id: string | null) => void; payRequest: string | Order | null; payHandled: () => void; onNew: () => void; onDrinks: () => void; onSummary: () => void; onCash: (business: Business) => void; onEdit: (order: Order) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
+  const pendingPickupOrders = usePendingPickupOrders(canKitchen(app.role))
   const [filter, setFilter] = useState<'activos' | 'completados'>('activos')
   const [search, setSearch] = useState('')
   const [visibleLimit, setVisibleLimit] = useState(50)
@@ -559,7 +560,6 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
       {canTakeOrders(app.role) && <button className="home-new" onClick={onNew} aria-label="Nuevo pedido"><Plus size={20}/></button>}
     </div>
 
-    {canKitchen(app.role) && <KitchenAdditions openOrder={setDetail}/>}
     <SalesHero app={app} onDrinks={onDrinks} onSummary={onSummary} onCash={onCash}/>
     <div className="toolbar">
       <div className="segmented" role="group" aria-label="Filtrar pedidos">
@@ -577,7 +577,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
           action={!search && filter === 'activos' && canTakeOrders(app.role) ? <button className="btn btn-primary" onClick={onNew}><Plus size={18}/>Tomar un pedido</button> : undefined}>
           {search ? 'Prueba con otro nombre o número.' : 'Cuando alguien pida algo, aparecerá aquí.'}
         </Empty>
-      : <><OrderList orders={visibleOrders} historyGrouping={filter === 'completados' ? 'day' : undefined} canPay={canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={order => { void sharePickupCode(app, order) }} markReady={canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
+      : <><OrderList orders={visibleOrders} pendingPickupOrders={pendingPickupOrders} historyGrouping={filter === 'completados' ? 'day' : undefined} canPay={canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={order => { void sharePickupCode(app, order) }} markReady={canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
         app.setError('')
         setConfirmingDelivery(order)
       }} open={order => { app.setError(''); setDetail(order.id) }} pay={order => { app.setError(''); setPayment({ order, split: false }) }} openPhoto={openPhoto} downloadPhoto={(path, filename) => void app.downloadReceipt(path, filename)}/>{visibleOrders.length < orders.length && <button className="btn btn-ghost btn-block load-more-orders" type="button" onClick={() => setVisibleLimit(limit => limit + 50)}>Cargar más pedidos ({displayNumber(orders.length - visibleOrders.length)} restantes)</button>}</>}
