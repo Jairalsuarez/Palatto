@@ -57,10 +57,15 @@ export function Inventory({ app, inventory, openPhoto }: {
   const [adding, setAdding] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState<Record<string, 'efectivo' | 'transferencia'>>({})
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
+  const [confirmMerge, setConfirmMerge] = useState(false)
   const [confirmPending, setConfirmPending] = useState<string | null>(null)
   const canEdit = canWrite(app.role)
   const supplyById = useMemo(() => new Map(inventory.supplies.map(supply => [supply.id, supply])), [inventory.supplies])
   const renamedSupply = renaming ? supplyById.get(renaming.id) : undefined
+  const duplicate = renaming && inventory.supplies.find(supply =>
+    supply.id !== renaming.id && supply.name.toLocaleLowerCase() === renaming.name.trim().toLocaleLowerCase(),
+  )
+  const canMerge = Boolean(duplicate && renamedSupply && duplicate.unit === renamedSupply.unit && inventory.source === 'supabase')
   const paid = inventory.purchases.filter(item => item.paid)
   const pending = inventory.purchases.filter(item => !item.paid)
   const paidTotal = paid.reduce((sum, item) => sum + item.total_amount, 0)
@@ -99,7 +104,7 @@ export function Inventory({ app, inventory, openPhoto }: {
           <div className="simple-supply-info">
             <div className="inventory-supply-name"><strong>{name}</strong>
               {canEdit && supply && <button className="icon-button" type="button" aria-label={`Editar nombre de ${name}`} disabled={inventory.busy}
-                onClick={() => { inventory.setError(''); setRenaming({ id: supply.id, name: supply.name }) }}>
+                onClick={() => { inventory.setError(''); setConfirmMerge(false); setRenaming({ id: supply.id, name: supply.name }) }}>
                 <Pencil size={15} aria-hidden="true"/>
               </button>}
             </div>
@@ -128,19 +133,31 @@ export function Inventory({ app, inventory, openPhoto }: {
     </>}
     {adding && <AddSupplyExpense app={app} supplies={inventory.supplies} saving={inventory.busy} onSave={inventory.registerPurchase} close={() => setAdding(false)}/>}
     {renaming && renamedSupply && <Modal title="Editar nombre del insumo" close={() => { if (!inventory.busy) setRenaming(null) }}>
-      <form className="form-stack" onSubmit={async event => {
+      {confirmMerge && duplicate ? <div className="form-stack">
+        <p>¿Unir <strong>{renamedSupply.name}</strong> con <strong>{duplicate.name}</strong>?</p>
+        <p>Las compras y el stock quedarán juntos bajo «{duplicate.name}».</p>
+        {inventory.error && <p className="alert alert-error" role="alert">{inventory.error}</p>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" disabled={inventory.busy} onClick={() => setConfirmMerge(false)}>Cancelar</button>
+          <button type="button" className="btn btn-primary" disabled={inventory.busy} onClick={async () => {
+            if (await inventory.mergeSupplies(renaming.id, duplicate.id)) setRenaming(null)
+          }}>{inventory.busy ? 'Uniendo…' : 'Sí, unir insumos'}</button>
+        </div>
+      </div> : <form className="form-stack" onSubmit={async event => {
         event.preventDefault()
         const name = renaming.name.trim()
         if (inventory.busy || name.length < 2 || name === renamedSupply.name) return
+        if (duplicate) { if (canMerge) setConfirmMerge(true); return }
         const { category, unit, min_stock, cost_per_unit, active } = renamedSupply
         if (await inventory.saveSupply({ name, category, unit, min_stock, cost_per_unit, active }, renamedSupply.id)) setRenaming(null)
       }}>
         <label>Nombre<input autoFocus required minLength={2} maxLength={120} value={renaming.name} onChange={event => setRenaming({ ...renaming, name: event.target.value })}/></label>
         {inventory.error && <p className="alert alert-error" role="alert">{inventory.error}</p>}
-        <button className="btn btn-primary btn-block" disabled={inventory.busy || renaming.name.trim().length < 2 || renaming.name.trim() === renamedSupply.name}>
-          {inventory.busy ? 'Guardando…' : 'Guardar nombre'}<Check size={17}/>
+        {duplicate && <p className="muted">Ya existe «{duplicate.name}». {canMerge ? 'Puedes unir ambos insumos.' : 'Elige otro nombre.'}</p>}
+        <button className="btn btn-primary btn-block" disabled={inventory.busy || renaming.name.trim().length < 2 || renaming.name.trim() === renamedSupply.name || Boolean(duplicate && !canMerge)}>
+          {inventory.busy ? 'Guardando…' : duplicate ? 'Revisar unión' : 'Guardar nombre'}<Check size={17}/>
         </button>
-      </form>
+      </form>}
     </Modal>}
     {confirmPending && <Modal title="¿Cambiar a pendiente?" close={() => setConfirmPending(null)}><div className="form-stack"><p>La compra volverá a quedar pendiente.</p><div className="form-actions"><button className="btn btn-ghost" onClick={() => setConfirmPending(null)}>Cancelar</button><button className="btn btn-primary" disabled={inventory.busy} onClick={async () => { const ok = await inventory.updatePurchase(confirmPending, 'unpaid'); if (ok) setConfirmPending(null) }}><Check size={17}/>Sí, dejar pendiente</button></div></div></Modal>}
   </div>

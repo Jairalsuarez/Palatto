@@ -286,7 +286,7 @@ export function useInventory(profile: Profile | null, role: Role) {
       setNotice(id ? 'Insumo actualizado.' : 'Insumo agregado.')
       return true
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'No se pudo guardar el insumo.')
+      setError(caught && typeof caught === 'object' && 'message' in caught ? String(caught.message) : 'No se pudo guardar el insumo.')
       return false
     } finally {
       setBusy(false)
@@ -340,6 +340,22 @@ export function useInventory(profile: Profile | null, role: Role) {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function mergeSupplies(sourceId: string, targetId: string): Promise<boolean> {
+    if (!canWrite(role) || !supabase || source !== 'supabase' || busy) return false
+    setBusy(true)
+    setError('')
+    try {
+      const { error } = await supabase.rpc('merge_supplies', { p_source: sourceId, p_target: targetId })
+      if (error) throw error
+      await load()
+      setNotice('Insumos unidos.')
+      return true
+    } catch (caught) {
+      setError(caught && typeof caught === 'object' && 'message' in caught ? String(caught.message) : 'No se pudieron unir los insumos.')
+      return false
+    } finally { setBusy(false) }
   }
 
   async function registerPurchase(input: SupplyPurchaseInput): Promise<boolean> {
@@ -432,6 +448,6 @@ export function useInventory(profile: Profile | null, role: Role) {
     movements: loadedFor === profileId ? movements : [],
     purchases: loadedFor === profileId ? purchases : [],
     loading: Boolean(profileId && loadedFor !== profileId), busy, error, notice, source, setupNeeded, purchaseSetupNeeded,
-    setError, setNotice, saveSupply, registerMovement, registerPurchase, updatePurchase, reload: load,
+    setError, setNotice, saveSupply, mergeSupplies, registerMovement, registerPurchase, updatePurchase, reload: load,
   }
 }
