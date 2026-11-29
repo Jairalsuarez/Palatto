@@ -1,3 +1,5 @@
+import { Pencil, Plus, Receipt } from 'lucide-react'
+import { Modal } from './Modal'
 import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 
@@ -27,8 +29,14 @@ function usePickupData<T>(rpc: string, token?: string) {
   return { data, refresh: () => setVersion(value => value + 1) }
 }
 
-export function PickupAdditionForm({ token, takeaway }: { token: string; takeaway: boolean }) {
+export function PickupAdditionForm({ token, takeaway, items, onSubmitted }: {
+  token: string
+  takeaway: boolean
+  items: { name: string; quantity: number }[]
+  onSubmitted: () => void
+}) {
   const { data, refresh } = usePickupData<Options>('pickup_addition_options', token)
+  const [editing, setEditing] = useState(false)
   const [product, setProduct] = useState('')
   const [service, setService] = useState('')
   const [quantity, setQuantity] = useState(1)
@@ -36,14 +44,14 @@ export function PickupAdditionForm({ token, takeaway }: { token: string; takeawa
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState('')
   const latest = data?.latest
-  useEffect(() => { if (latest?.status === 'pending') setSubmitted(false) }, [latest?.status])
+  useEffect(() => { if (latest) setSubmitted(false) }, [latest])
   if (!data || (!data.canRequest && !latest)) return null
   return <section className="settings-card stack">
     <h2>Cambios del pedido</h2>
-    {latest && <p role="status">{requestLabel(latest)} · {latest.status === 'pending' ? 'Pendiente de cocina' : latest.status === 'accepted' ? 'Aceptado' : 'No aceptado'}</p>}
+    {latest && <p role="status">{requestLabel(latest)} · {latest.status === 'pending' ? 'Espera la respuesta de cocina' : latest.status === 'accepted' ? 'Aceptado' : 'No aceptado'}</p>}
     {!data.canRequest && <p>El pedido ya no admite productos adicionales.</p>}
-    {data.canRequest && latest?.status !== 'pending' && !submitted && <details>
-      <summary className="notification-category-summary pickup-addition-summary">Editar pedido <strong aria-hidden="true">+</strong></summary>
+    {data.canRequest && latest?.status !== 'pending' && !submitted && <button type="button" className="btn btn-ghost btn-block" onClick={() => { setError(''); setEditing(true) }}><Pencil size={16}/>Editar pedido</button>}
+    {editing && <Modal title="Editar pedido" close={() => { if (!sending) setEditing(false) }}>
       <form className="form-stack" onSubmit={async event => {
         event.preventDefault()
         if (!supabase || sending) return
@@ -53,11 +61,19 @@ export function PickupAdditionForm({ token, takeaway }: { token: string; takeawa
           const { error } = await supabase.rpc('request_pickup_edit', { p_token: token, p_product: product || null, p_quantity: quantity || 1, p_takeaway: service === '' ? null : service === 'takeaway' })
           if (error) throw error
           setSubmitted(true)
+          setEditing(false)
+          setProduct('')
+          setQuantity(1)
+          setService('')
+          onSubmitted()
           refresh()
         } catch (error) { setError((error as { message?: string }).message ?? 'No se pudo enviar la solicitud.') }
         finally { setSending(false) }
       }}>
-        <p>Cocina revisará tu solicitud y confirmará los cambios.</p>
+        <ul className="pickup-customer-items" aria-label="Productos actuales">
+          {items.map((item, index) => <li key={index}><Receipt size={15} aria-hidden="true"/>{item.quantity} × {item.name}</li>)}
+        </ul>
+        <p>El tiempo se pausará hasta que cocina responda a tu solicitud.</p>
         <label>Servicio<select value={service} onChange={event => setService(event.target.value)}>
           <option value="">Mantener {takeaway ? 'para llevar' : 'para servir'}</option>
           <option value={takeaway ? 'serve' : 'takeaway'}>{takeaway ? 'Cambiar a para servir' : 'Cambiar a para llevar'}</option>
@@ -67,11 +83,11 @@ export function PickupAdditionForm({ token, takeaway }: { token: string; takeawa
           {data.products.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
         {product && <label>Cantidad<input type="number" required min="1" max="10" step="1" value={quantity || ''} onChange={event => setQuantity(Number(event.target.value))}/></label>}
-        <button className="btn btn-primary" disabled={sending || (!product && !service)}>Enviar solicitud</button>
+        {error && <p role="alert">{error}</p>}
+        <button className="btn btn-primary" disabled={sending || (!product && !service)}><Plus size={16}/>{sending ? 'Enviando…' : 'Enviar solicitud'}</button>
       </form>
-    </details>}
-    {submitted && <p role="status">Solicitud enviada a cocina.</p>}
-    {error && <p role="alert">{error}</p>}
+    </Modal>}
+    {submitted && <p role="status">Espera a que cocina acepte el cambio.</p>}
   </section>
 }
 

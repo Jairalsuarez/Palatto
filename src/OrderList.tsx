@@ -29,7 +29,7 @@ function PrepClock({ order }: { order: Order }) {
   if (!Number.isFinite(end)) return null
   const start = new Date(order.created_at).getTime()
   const duration = Math.max(1, end - start)
-  const remaining = end - now
+  const remaining = end - (order.prep_paused_at ? Date.parse(order.prep_paused_at) : now)
   const progress = Math.max(0, Math.min(1, remaining / duration))
   const seconds = Math.max(0, Math.ceil(remaining / 1000))
   const label = remaining > 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '00:00'
@@ -150,6 +150,7 @@ export function OrderList({
             {receiptEntries.length > 0 && <span className="order-photo-flag"><ImageIcon size={13} aria-hidden="true"/>{receiptEntries.length > 1 ? `${displayNumber(receiptEntries.length)} fotos` : 'Con foto'}</span>}
           </span>}
           <span className="order-items">{summary}</span>
+          {order.prep_paused_at && <span className="order-meta">Tiempo pausado · Cambio pendiente</span>}
           {(() => {
             const edit = latestEditByOrder.get(order.id)
             const actor = edit ? profiles.find(profile => profile.id === edit.actor) : profiles.find(profile => profile.id === order.created_by)
@@ -177,7 +178,7 @@ export function OrderList({
             </button>}
           </div>
           {!order.delivered_at && (canPay || markReady) && <div className="order-foot-actions">
-            {!order.delivered_at && !kitchenReady && order.accepted_at && markReady && <button type="button" className="btn btn-ghost btn-sm" onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
+            {!order.delivered_at && !kitchenReady && order.accepted_at && markReady && <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(order.prep_paused_at)} onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
             {!order.delivered_at && canPay && deliver && <button type="button" className={`btn btn-sm ${order.paid ? 'btn-primary' : 'btn-ghost'}`} disabled={!order.paid || !kitchenReady} title={!order.paid ? 'Cobra el pedido antes de entregarlo' : kitchenReady ? 'Entregar pedido' : 'Marca primero el pedido como listo'} onClick={() => deliver(order)}><PackageCheck size={16} aria-hidden={true}/>Entregar</button>}
             {payable && <button type="button" className="btn btn-money btn-sm order-pay-action" onClick={() => pay(order)}>
               <Banknote size={17} aria-hidden="true"/>Cobrar

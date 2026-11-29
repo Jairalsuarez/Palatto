@@ -261,7 +261,7 @@ export default function App() {
     const check = () => {
       const now = Date.now()
       for (const order of app.data.orders) {
-        if (order.delivered_at || order.status !== 'en_proceso' || !order.accepted_at || !order.ready_at || fiveMinuteAlerts.current.has(order.id)) continue
+        if (order.delivered_at || order.prep_paused_at || order.status !== 'en_proceso' || !order.accepted_at || !order.ready_at || fiveMinuteAlerts.current.has(order.id)) continue
         const remaining = new Date(order.ready_at).getTime() - now
         if (remaining > 0 && remaining <= 5 * 60_000) {
           fiveMinuteAlerts.current.add(order.id)
