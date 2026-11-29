@@ -1,6 +1,6 @@
 import { ChristmasOffer, CouponRedemption } from './JairCoupons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Check, ClipboardList, Globe, LayoutDashboard, Mail, PanelsTopLeft, ShoppingBag, Snowflake, Terminal } from 'lucide-react'
+import { ArrowUpRight, Globe, LayoutDashboard, Mail, PanelsTopLeft, ShoppingBag, Snowflake, Terminal } from 'lucide-react'
 import { WhatsAppIcon } from './WhatsAppIcon'
 import { contact, emailUrl, whatsappUrl } from './authorContact'
 import './AuthorPage.css'
@@ -11,7 +11,7 @@ const services = [
   { icon: LayoutDashboard, title: 'Sistemas para negocios', description: 'Gestiona ventas, pedidos, clientes y gastos con herramientas hechas para tu negocio.' },
   { icon: ShoppingBag, title: 'Tiendas en línea', description: 'Presenta tus productos y recibe pedidos por internet.' },
 ]
-const links = [['inicio', 'Inicio', 'home'], ['proyectos', 'Proyectos', 'apps'], ['servicios', 'Servicios', 'apps'], ['sobre-mi', 'Sobre mí', 'person'], ['contacto', 'Contacto', 'mail']] as const
+const links = [['inicio', 'Inicio', 'home'], ['servicios', 'Servicios', 'apps'], ['sobre-mi', 'Sobre mí', 'person'], ['contacto', 'Contacto', 'mail']] as const
 
 // Material Icons, Google, Apache 2.0 (github.com/google/material-design-icons).
 const materialPaths = {
@@ -42,44 +42,19 @@ function Location() {
 }
 
 function Hero() {
-  return <section className="jair-hero jair-wrap" id="inicio">
+  return <section className="jair-hero jair-wrap" id="inicio" aria-labelledby="jair-hero-title">
     <div className="jair-hero-copy jair-appear">
-      <Location/>
-      <h1>Soy Jair Suárez<span>Desarrollador web</span></h1>
-      <p className="jair-intro">Construyo páginas web y sistemas para negocios. Desde una tienda que recibe pedidos hasta una aplicación para llevar ventas y caja en un solo lugar.</p>
-      <ul className="jair-indicators">
-        {['Desarrollo profesional', 'Diseño adaptable', 'Soluciones personalizadas'].map(label => <li key={label}><Check size={15} aria-hidden="true"/>{label}</li>)}
-      </ul>
-      <ContactLinks/>
+      <p className="jair-hero-role">Desarrollador web</p>
+      <h1 id="jair-hero-title">Jair<br/>Suárez</h1>
     </div>
     <figure className="jair-portrait jair-appear">
       <img src="/jair-suarez.jpg" width="1014" height="1280" alt="Jair Suárez" fetchPriority="high" decoding="async"/>
-      <figcaption><Terminal size={19} aria-hidden="true"/>Desarrollador web y programador</figcaption>
     </figure>
-  </section>
-}
-
-function FeaturedProject() {
-  return <section className="jair-wrap jair-section" id="proyectos">
-    <h2>Proyecto destacado</h2>
-    <article className="jair-feature" data-jair-reveal>
-      <div className="jair-project-preview" aria-hidden="true">
-        <div className="jair-preview-window">
-          <div><img src="/palatto-logo.png" alt="" width="36" height="36" loading="lazy"/><strong>My Palatto</strong></div>
-          <ul>
-            <li><ClipboardList size={18}/> Pedidos y cocina</li>
-            <li><LayoutDashboard size={18}/> Caja y reportes</li>
-            <li><ShoppingBag size={18}/> Menú e insumos</li>
-          </ul>
-        </div>
-      </div>
-      <div className="jair-feature-copy">
-        <p className="jair-kicker">Aplicación web</p>
-        <h3>My Palatto</h3>
-        <p>Una aplicación para gestionar pedidos, cobros, menú e insumos de un restaurante. Cocina puede actualizar el estado del pedido y los clientes pueden seguirlo desde un enlace de retiro.</p>
-        <a className="jair-action jair-secondary" href="/" target="_blank" rel="noopener noreferrer">Abrir My Palatto<ArrowUpRight size={16} aria-hidden="true"/></a>
-      </div>
-    </article>
+    <div className="jair-hero-contact jair-appear">
+      <Location/>
+      <p className="jair-intro">Construyo páginas web y sistemas para negocios. Desde una tienda que recibe pedidos hasta una aplicación para llevar ventas y caja en un solo lugar.</p>
+      <ContactLinks/>
+    </div>
   </section>
 }
 
@@ -194,7 +169,7 @@ export function AuthorPage() {
       {isCouponPage ? <>
         <div className="jair-wrap jair-coupon-back"><a href="/jair">← Volver al portafolio</a></div>
         <ChristmasOffer/>
-      </> : <><Hero/><FeaturedProject/><Services/><About/><Contact/></>}
+      </> : <><Hero/><Services/><About/><Contact/></>}
       {redemption && <CouponRedemption/>}
     </main>
     <footer className="jair-footer">

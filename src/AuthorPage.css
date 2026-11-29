@@ -235,59 +235,52 @@
 .jair-header nav a[aria-current="location"] svg { color: #176aa6; }
 .jair-footer { background: #f2f8ff; }
 
-/* Portfolio layout adapted from the section structure of Astrofy. */
-.jair-feature {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  overflow: hidden;
-  margin-top: 18px;
-  border: 1px solid var(--jair-line);
-  border-radius: 22px;
-}
-.jair-project-preview {
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  padding: clamp(18px, 4vw, 36px);
-  background: linear-gradient(145deg, #122853, #176ca3);
-}
-.jair-preview-window {
-  width: min(100%, 290px);
-  padding: 15px;
-  border: 1px solid #cce2f3;
-  border-radius: 17px;
-  color: #14264a;
-  background: #f6fbff;
-  box-shadow: 0 13px 26px rgb(4 24 62 / 29%);
-}
-.jair-preview-window > div, .jair-preview-window li { display: flex; align-items: center; gap: 10px; }
-.jair-preview-window img { border-radius: 50%; }
-.jair-preview-window ul { display: grid; gap: 6px; list-style: none; padding: 0; margin: 13px 0 0; }
-.jair-preview-window li { padding: 8px; border-radius: 8px; background: #e8f2fc; font-size: .86rem; font-weight: 650; }
-.jair-preview-window svg { color: #185e97; flex: none; }
-.jair-feature-copy { align-self: center; padding: clamp(18px, 4vw, 34px); }
-.jair-feature-copy h3 { margin-block: 6px 8px; font-size: clamp(1.4rem, 4vw, 2rem); }
-.jair-feature-copy .jair-action { margin-top: 14px; }
+
 .jair-coupon-back { padding-top: 22px; font-size: .9rem; font-weight: 700; }
 .jair-coupon-back a { color: #155f98; }
-@media (max-width: 680px) {
-  .jair-header nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .jair-header nav a { font-size: clamp(.61rem, 2.3vw, .74rem); }
-  .jair-feature { grid-template-columns: minmax(0, 1fr); }
-}
 
-@media (min-width: 1020px) {
-  .jair-site { --jair-sidebar: 220px; padding: 0 0 0 var(--jair-sidebar); }
-  .jair-site [id] { scroll-margin-top: 16px; }
-  .jair-header {
-    inset: 0 auto 0 0;
-    width: var(--jair-sidebar);
-    border: 0;
-    border-right: 1px solid var(--jair-line);
-    background: #f5faff;
-    box-shadow: none;
-  }
-  .jair-header .jair-wrap { display: grid; width: 100%; gap: 26px; padding: 28px 16px; }
-  .jair-header nav { display: grid; gap: 5px; }
-  .jair-header nav a { padding-inline: 10px; }
+.jair-hero {
+  grid-template-columns: minmax(0, 1fr) minmax(0, .88fr) minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  margin-block: clamp(22px, 5vw, 64px) 16px;
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1px solid #e8ded3;
+  background: #fffaf4;
+}
+.jair-hero-copy {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  padding: clamp(20px, 3.4vw, 46px);
+  color: #fff;
+  background: radial-gradient(ellipse at 100% 90%, #be521b, transparent 70%), #8b2814;
+}
+.jair-hero-role { font-size: .81rem; font-weight: 750; letter-spacing: .075em; text-transform: uppercase; }
+.jair-hero h1 { margin: 12px 0 0; font-size: clamp(2.5rem, 6.1vw, 5.7rem); line-height: .92; letter-spacing: -.07em; }
+.jair-hero .jair-portrait {
+  width: 100%;
+  min-height: clamp(310px, 38vw, 440px);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #eee6d9;
+}
+.jair-hero .jair-portrait img { width: 100%; height: 100%; position: absolute; inset: 0; border-radius: 0; object-fit: cover; object-position: 50% 39%; }
+.jair-hero-contact { display: grid; align-content: center; gap: 14px; min-width: 0; padding: clamp(18px, 3vw, 38px); }
+.jair-hero-contact .jair-intro { font-size: 1rem; }
+.jair-hero-contact .jair-contact-links { display: grid; margin-top: 0; }
+.jair-hero-contact .jair-action { padding-inline: 10px; font-size: .88rem; }
+.jair-hero-contact .jair-action svg { flex: 0 0 auto; }
+@media (max-width: 760px) {
+  .jair-hero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jair-hero-contact { grid-column: 1 / -1; }
+  .jair-hero .jair-portrait { min-height: clamp(208px, 55vw, 340px); }
+  .jair-hero h1 { font-size: clamp(2rem, 8.5vw, 4rem); }
+}
+@media (max-width: 360px) {
+  .jair-hero-copy { padding-inline: 13px; }
+  .jair-hero-role { font-size: .68rem; }
 }
