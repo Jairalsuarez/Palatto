@@ -224,9 +224,11 @@
 .order-pickup-code { display: inline-flex; align-self: start; width: fit-content; gap: 7px; padding: 4px 9px; border-radius: 999px; }
 .order-pickup-code > b { display: inline; font-size: .68rem; }
 .order-pickup-code > strong { font-size: .92rem; letter-spacing: .08em; }
-.pickup-share-status { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-size: .7rem; font-weight: 800; white-space: nowrap; }
 .pickup-share-action { display: inline-grid; width: 36px; height: 36px; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--copper-dark); }
 .pickup-share-action:hover { border-color: var(--copper); background: var(--copper-soft); }
+.pickup-share-action.is-shared { border-color: transparent; background: var(--green-soft); color: #16734a; }
+.pickup-share-action.is-shared svg { display: block; }
+:root[data-theme="dark"] .pickup-share-action.is-shared { color: #48d18a; }
 .collect-choice { display: flex; gap: 10px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
 .collect-choice input { width: 20px; height: 20px; accent-color: var(--copper); }
 .collect-choice span { display: grid; gap: 2px; }
@@ -1353,6 +1355,19 @@ dialog.native-dialog.dialog-large {
 .pay-total strong { font-family: var(--font-display); font-size: clamp(2.4rem, 12vw, 3.1rem); line-height: 1; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
 .pay-total small { color: var(--muted); font-size: .78rem; }
 .pay-total .pay-adjust-note { color: var(--copper-dark); font-weight: 700; }
+.transfer-total-summary { display: grid; justify-items: center; gap: 4px; padding: 13px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); text-align: center; }
+.transfer-total-summary span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .76rem; font-weight: 750; }
+.transfer-total-summary span svg { color: var(--copper-dark); }
+.transfer-total-summary strong { color: var(--ink); font-family: var(--font-display); font-size: 1.65rem; font-variant-numeric: tabular-nums; }
+.transfer-total-summary small { color: var(--copper-dark); font-size: .74rem; font-weight: 700; }
+.payment-confirm-question { display: grid; align-content: center; justify-items: center; gap: 12px; width: min(100%, 440px); min-height: min(62dvh, 500px); margin: 0 auto; padding: 16px 0; text-align: center; }
+.payment-confirm-icon { display: grid; width: 54px; height: 54px; place-items: center; border-radius: 16px; background: var(--copper-soft); color: var(--copper-dark); }
+.payment-confirm-question .eyebrow { color: var(--copper-dark); font-size: .7rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.payment-confirm-question h3 { max-width: 18ch; font-family: var(--font-display); font-size: 1.35rem; }
+.payment-confirm-total { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; color: var(--muted); font-size: .8rem; }
+.payment-confirm-total strong { color: var(--ink); font-size: 1rem; font-variant-numeric: tabular-nums; }
+.payment-confirm-question .payment-choice-option { text-align: left; }
+.payment-review-link { margin-top: 2px; }
 
 .quick-cash { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 8px; }
 .quick-cash-btn {

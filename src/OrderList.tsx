@@ -1,11 +1,12 @@
 import { Fragment } from 'react'
-import { Banknote, Check, CheckCheck, ChevronRight, Download, Image as ImageIcon, Share2, Timer, Users } from 'lucide-react'
+import { Banknote, CheckCheck, ChevronRight, Download, Image as ImageIcon, Share2, Timer, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { displayNumber, displayNumericText, itemIsDrink, money, orderService, orderTotal } from './lib/domain'
-import type { Method, Movement, Order, OrderPayment, Profile } from './lib/domain'
+import type { Audit, Method, Movement, Order, OrderPayment, Profile } from './lib/domain'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
 import { PaymentMethodTag } from './PaymentMethodTag'
+import { WhatsAppIcon } from './WhatsAppIcon'
 
 const number = (n: number) => displayNumber(n)
 const time = (value: string) => displayNumericText(new Date(value).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }))
@@ -40,8 +41,10 @@ export function OrderList({
   openPhoto,
   downloadPhoto,
   profiles = [],
+  audits = [],
   photoUrl,
   deliver,
+  markReady,
   sharePickup,
 }: {
   orders: Order[]
@@ -53,11 +56,19 @@ export function OrderList({
   openPhoto?: (photo: ReceiptPhoto) => void
   downloadPhoto?: (path: string, filename: string) => void
   profiles?: Profile[]
+  audits?: Audit[]
   photoUrl?: (path: string | null | undefined) => string
   deliver?: (order: Order) => void
+  markReady?: (order: Order) => void
   sharePickup?: (order: Order) => void
 }) {
   const completed = orders.length > 0 && orders.every(order => order.paid)
+  const latestEditByOrder = new Map<string, Audit>()
+  for (const audit of audits) {
+    if (!audit.reason.toLowerCase().includes('edit')) continue
+    const previous = latestEditByOrder.get(audit.order_id)
+    if (!previous || audit.created_at > previous.created_at) latestEditByOrder.set(audit.order_id, audit)
+  }
   const dateKey = (order: Order) => new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(new Date(order.paid_at || order.created_at))
@@ -114,8 +125,8 @@ export function OrderList({
           <span className="order-top">
             {receiptEntries.length > 0 && <ImageIcon size={14} className="order-photo-indicator" aria-label="Tiene foto"/>}
             <span className="order-number">#{number(order.number)}</span>
-            <span className={`chip ${order.delivered_at ? 'chip-done' : order.paid ? 'chip-live' : 'chip-live'}`}>
-              <i aria-hidden="true"/>{order.delivered_at ? 'Entregado' : order.paid ? 'Pagado · Pendiente de entrega' : 'En proceso'}
+            <span className={`chip ${order.delivered_at || order.status === 'completado' ? 'chip-done' : 'chip-live'}`}>
+              <i aria-hidden="true"/>{order.delivered_at ? 'Entregado' : order.status === 'completado' ? 'Listo' : order.paid ? 'Pagado · Pendiente de entrega' : 'En proceso'}
             </span>
             <ChevronRight size={18} className="order-chevron" aria-hidden="true"/>
           </span>
@@ -126,9 +137,13 @@ export function OrderList({
             {methods.map(method => <PaymentMethodTag key={method} method={method}/>)}
             {receiptEntries.length > 0 && <span className="order-photo-flag"><ImageIcon size={13} aria-hidden="true"/>{receiptEntries.length > 1 ? `${displayNumber(receiptEntries.length)} fotos` : 'Con foto'}</span>}
           </span>}
-          {!order.delivered_at && order.ready_at && <span className="order-prep-line"><span>Preparación estimada · {time(order.ready_at)}{order.prep_minutes ? ` · ${displayNumber(order.prep_minutes)} min` : ''}</span><PrepClock order={order}/></span>}
+          {!order.delivered_at && order.status !== 'completado' && order.ready_at && <span className="order-prep-line"><span>Preparación estimada · {time(order.ready_at)}{order.prep_minutes ? ` · ${displayNumber(order.prep_minutes)} min` : ''}</span><PrepClock order={order}/></span>}
           <span className="order-items">{summary}</span>
-          {(() => { const creator = profiles.find(profile => profile.id === order.created_by); return creator ? <span className="order-actor"><span className="actor-avatar">{creator.avatar_path && photoUrl ? <img src={photoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por {creator.name}</span> : null })()}
+          {(() => {
+            const edit = latestEditByOrder.get(order.id)
+            const actor = edit ? profiles.find(profile => profile.id === edit.actor) : profiles.find(profile => profile.id === order.created_by)
+            return actor ? <span className="order-actor"><span className="actor-avatar">{actor.avatar_path && photoUrl ? <img src={photoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{edit ? `Actualizado por ${actor.name}` : `Creado por ${actor.name}`}</span> : null
+          })()}
           {order.security_code_enabled && order.security_code && <span className="pickup-code order-pickup-code"><b>Código</b><strong>{order.security_code}</strong></span>}
           {order.notes && <span className="order-note-line">{order.notes}</span>}
           {!!split.length && <span className="order-split-line"><Users size={14} aria-hidden="true"/>{displayNumber(split.length)} {split.length === 1 ? 'pago' : 'pagos'} · falta {money(remaining)}</span>}
@@ -136,13 +151,13 @@ export function OrderList({
         <div className="order-foot">
           <span className="order-total">{money(orderValue)}</span>
           <div className="order-foot-actions">
-            {!order.delivered_at && canPay && deliver && <button type="button" className={`btn btn-sm ${order.paid ? 'btn-primary' : 'btn-ghost'}`} disabled={!kitchenReady} title={kitchenReady ? 'Entregar pedido' : 'Disponible cuando cocina marque el pedido como listo'} onClick={() => deliver(order)}><CheckCheck size={16}/>Entregar</button>}
+            {!order.delivered_at && !kitchenReady && order.accepted_at && markReady && <button type="button" className="btn btn-ghost btn-sm" onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
+            {!order.delivered_at && canPay && deliver && <button type="button" className={`btn btn-sm ${order.paid ? 'btn-primary' : 'btn-ghost'}`} disabled={!kitchenReady} title={kitchenReady ? 'Entregar pedido' : 'Marca primero el pedido como listo'} onClick={() => deliver(order)}><CheckCheck size={16}/>Entregar</button>}
             {payable && <button type="button" className="btn btn-money btn-sm" onClick={() => pay(order)}>
               <Banknote size={17} aria-hidden="true"/>{split.length ? 'Cobrar resto' : 'Cobrar'}
             </button>}
             {order.security_code_enabled && order.security_code && <>
-              {order.security_code_shared_at && <span className="pickup-share-status"><Check size={14}/>Compartido</span>}
-              {sharePickup && <button type="button" className="pickup-share-action" onClick={() => sharePickup(order)} aria-label={`Compartir código del pedido #${number(order.number)}`} title="Compartir código"><Share2 size={16}/></button>}
+              {sharePickup && <button type="button" className={`pickup-share-action ${order.security_code_shared_at ? 'is-shared' : ''}`} onClick={() => sharePickup(order)} aria-label={order.security_code_shared_at ? `Código compartido del pedido #${number(order.number)}` : `Compartir código del pedido #${number(order.number)}`} title={order.security_code_shared_at ? 'Código compartido' : 'Compartir código'}>{order.security_code_shared_at ? <WhatsAppIcon size={19} aria-hidden={true}/> : <Share2 size={16}/>}</button>}
             </>}
             {singlePhoto && openPhoto && <button type="button" className="order-photo-btn" onClick={() => openPhoto(singlePhoto)} aria-label={`Ver foto del pedido #${number(order.number)}`}>
               <ImageIcon size={14} aria-hidden="true"/><span>Foto</span>

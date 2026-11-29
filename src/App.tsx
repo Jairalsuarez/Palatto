@@ -20,6 +20,7 @@ import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
 import { PichinchaMark } from './PichinchaMark'
 import { PaymentMethodTag } from './PaymentMethodTag'
+import { WhatsAppIcon } from './WhatsAppIcon'
 import './App.css'
 
 type Page = 'pedidos' | 'nuevo' | 'cajas' | 'menu' | 'equipo' | 'reportes' | 'insumos' | 'cuenta' | 'resumen' | 'bebidas' | 'notificaciones' | 'foto'
@@ -520,8 +521,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
   const [filter, setFilter] = useState<'activos' | 'completados' | 'todos'>('activos')
   const [search, setSearch] = useState('')
   const [visibleLimit, setVisibleLimit] = useState(50)
-  const [payment, setPayment] = useState<{ order: Order; split: boolean; deliver?: boolean } | null>(null)
-  const [paymentChoiceOrder, setPaymentChoiceOrder] = useState<Order | null>(null)
+  const [payment, setPayment] = useState<{ order: Order; split: boolean } | null>(null)
   const [confirmingDelivery, setConfirmingDelivery] = useState<Order | null>(null)
 
   const orderGroups = useMemo(() => {
@@ -538,14 +538,12 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
   const latestPaymentOrder = app.data.orders.find(order => order.id === payment?.order.id)
   const paymentOrder = payment && (!latestPaymentOrder || latestPaymentOrder.version < payment.order.version) ? payment.order : latestPaymentOrder
   const detailOrder = app.data.orders.find(order => order.id === detail)
-  const paymentChoiceHasSplitPayments = paymentChoiceOrder ? app.data.order_payments.some(item => item.order_id === paymentChoiceOrder.id) : false
-  const paymentChoiceKitchenReady = paymentChoiceOrder ? paymentChoiceOrder.status === 'completado' || !paymentChoiceOrder.items.some(item => !itemIsDrink(item)) : false
 
   useEffect(() => {
     if (!payRequest) return
     const order = typeof payRequest === 'string' ? app.data.orders.find(item => item.id === payRequest) : payRequest
     if (order) {
-      setPaymentChoiceOrder(order)
+      setPayment({ order, split: false })
       payHandled()
     }
   }, [payRequest, app.data.orders, payHandled])
@@ -573,13 +571,13 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
           action={!search && filter !== 'completados' && canTakeOrders(app.role) ? <button className="btn btn-primary" onClick={onNew}><Plus size={18}/>Tomar un pedido</button> : undefined}>
           {search ? 'Prueba con otro nombre o número.' : 'Cuando alguien pida algo, aparecerá aquí.'}
         </Empty>
-      : <><OrderList orders={visibleOrders} canPay={canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} photoUrl={app.profilePhotoUrl} sharePickup={order => { void sharePickupCode(app, order) }} deliver={order => {
+      : <><OrderList orders={visibleOrders} canPay={canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={order => { void sharePickupCode(app, order) }} markReady={canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
         app.setError('')
         setConfirmingDelivery(order)
-      }} open={order => { app.setError(''); setDetail(order.id) }} pay={order => { app.setError(''); setPaymentChoiceOrder(order) }} openPhoto={openPhoto} downloadPhoto={(path, filename) => void app.downloadReceipt(path, filename)}/>{visibleOrders.length < orders.length && <button className="btn btn-ghost btn-block load-more-orders" type="button" onClick={() => setVisibleLimit(limit => limit + 50)}>Cargar más pedidos ({displayNumber(orders.length - visibleOrders.length)} restantes)</button>}</>}
+      }} open={order => { app.setError(''); setDetail(order.id) }} pay={order => { app.setError(''); setPayment({ order, split: false }) }} openPhoto={openPhoto} downloadPhoto={(path, filename) => void app.downloadReceipt(path, filename)}/>{visibleOrders.length < orders.length && <button className="btn btn-ghost btn-block load-more-orders" type="button" onClick={() => setVisibleLimit(limit => limit + 50)}>Cargar más pedidos ({displayNumber(orders.length - visibleOrders.length)} restantes)</button>}</>}
 
     {detailOrder && <OrderDetail app={app} order={detailOrder} close={() => setDetail(null)}
-      pay={() => { setDetail(null); setPaymentChoiceOrder(detailOrder) }}
+      pay={() => { setDetail(null); setPayment({ order: detailOrder, split: false }) }}
       split={() => { setDetail(null); setPayment({ order: detailOrder, split: true }) }}
       edit={() => onEdit(detailOrder)}
       sharePickup={() => { void sharePickupCode(app, detailOrder) }}
@@ -590,16 +588,8 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
         name: fileName || receiptName(path, `comprobante-pedido-${detailOrder.number}`),
       })}/>}
 
-    {paymentOrder && <Payment key={`${paymentOrder.id}-${paymentOrder.version}`} app={app} order={paymentOrder} initialSplit={payment?.split || false} initialDeliver={payment?.deliver || false} close={() => setPayment(null)}
+    {paymentOrder && <Payment key={`${paymentOrder.id}-${paymentOrder.version}`} app={app} order={paymentOrder} initialSplit={payment?.split || false} close={() => setPayment(null)}
       view={() => { setPayment(null); setDetail(paymentOrder.id) }}/>}
-
-    {paymentChoiceOrder && <Modal title={`Cobrar pedido #${number(paymentChoiceOrder.number)}`} close={() => setPaymentChoiceOrder(null)}>
-      <div className="payment-choice">
-        <p>¿Qué quieres hacer con este pedido?</p>
-        <button className="payment-choice-option" type="button" onClick={() => { setPaymentChoiceOrder(null); setPayment({ order: paymentChoiceOrder, split: false }) }}><span><Banknote size={20}/><strong>Solo cobrar</strong><small>El pedido seguirá en proceso hasta entregarlo.</small></span><ArrowRight size={18}/></button>
-        <button className="payment-choice-option" type="button" disabled={paymentChoiceHasSplitPayments || !paymentChoiceKitchenReady} onClick={() => { setPaymentChoiceOrder(null); setPayment({ order: paymentChoiceOrder, split: false, deliver: true }) }}><span><CheckCheck size={20}/><strong>Cobrar y entregar</strong><small>{paymentChoiceHasSplitPayments ? 'Termina de dividir la cuenta para habilitar la entrega.' : paymentChoiceKitchenReady ? 'Registra el pago y confirma la entrega.' : 'Disponible cuando cocina marque el pedido como listo.'}</small></span><ArrowRight size={18}/></button>
-      </div>
-    </Modal>}
 
     {confirmingDelivery && <Modal title={`Entregar pedido #${number(confirmingDelivery.number)}`} close={() => setConfirmingDelivery(null)}>
       <div className="delivery-confirm">
@@ -615,7 +605,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
             }
             setConfirmingDelivery(null)
             if (app.data.order_payments.some(item => item.order_id === order.id)) setDetail(order.id)
-            else setPayment({ order, split: false, deliver: true })
+            else setPayment({ order, split: false })
           }}>{confirmingDelivery.paid ? 'Sí, entregar' : 'Continuar al cobro'}<CheckCheck size={18}/></button>
         </div>
       </div>
@@ -795,10 +785,10 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
               <strong>{order.customer}</strong>
               <small>{dateTime(order.created_at)} · {orderService(order)}</small>
             </div>
-            <span className={`chip ${order.delivered_at ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{order.delivered_at ? 'Entregado' : order.paid ? 'Pagado · En proceso' : 'En proceso'}</span>
+            <span className={`chip ${order.delivered_at || order.status === 'completado' ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{order.delivered_at ? 'Entregado' : order.status === 'completado' ? 'Listo' : order.paid ? 'Pagado · Pendiente de entrega' : 'En proceso'}</span>
           </div>
           {creator && <div className="actor-line"><span className="actor-avatar">{creator.avatar_path ? <img src={app.profilePhotoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por <strong>{creator.name}</strong></div>}
-          {order.security_code_enabled && order.security_code && <section className="pickup-code pickup-code-detail"><span><b>Código de retiro</b><small>Confírmalo al entregar el pedido.</small></span><strong>{order.security_code}</strong><button className="btn btn-ghost btn-sm" type="button" onClick={sharePickup}><Share2 size={15}/>Compartir código</button>{order.security_code_shared_at && <small className="pickup-share-status"><Check size={14}/>Código compartido</small>}</section>}
+          {order.security_code_enabled && order.security_code && <section className="pickup-code pickup-code-detail"><span><b>Código de retiro</b><small>Confírmalo al entregar el pedido.</small></span><strong>{order.security_code}</strong><button className={`pickup-share-action ${order.security_code_shared_at ? 'is-shared' : ''}`} type="button" onClick={sharePickup} aria-label={order.security_code_shared_at ? 'Volver a compartir el código' : 'Compartir código'} title={order.security_code_shared_at ? 'Código compartido' : 'Compartir código'}>{order.security_code_shared_at ? <WhatsAppIcon size={20} aria-hidden={true}/> : <><Share2 size={15}/>Compartir código</>}</button></section>}
 
           <ul className="detail-items">
             {order.items.map(item => <li key={item.product_id}>
@@ -888,22 +878,22 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
   </Modal>
 }
 
-function Payment({ app, order, initialSplit, initialDeliver, close, view }: { app: Restaurant; order: Order; initialSplit: boolean; initialDeliver: boolean; close: () => void; view: () => void }) {
+function Payment({ app, order, initialSplit, close, view }: { app: Restaurant; order: Order; initialSplit: boolean; close: () => void; view: () => void }) {
   const payments = app.data.order_payments.filter(payment => payment.order_id === order.id).sort((a, b) => a.created_at.localeCompare(b.created_at))
-  const [mode, setMode] = useState<'completo' | 'dividir'>(initialDeliver ? 'completo' : initialSplit || payments.length > 0 ? 'dividir' : 'completo')
+  const [mode, setMode] = useState<'completo' | 'dividir'>(initialSplit || payments.length > 0 ? 'dividir' : 'completo')
 
-  return <Modal title={`${initialDeliver ? 'Cobrar y entregar' : 'Cobrar'} #${number(order.number)}`} close={close} page>
+  return <Modal title={`Cobrar #${number(order.number)}`} close={close} page>
     {payments.length === 0 && <div className="pay-modes segmented segmented-lg" role="group" aria-label="Forma de cobro">
       <button type="button" className={mode === 'completo' ? 'active' : ''} aria-pressed={mode === 'completo'} onClick={() => setMode('completo')}><Banknote size={18}/>Cobro completo</button>
-      {!initialDeliver && <button type="button" className={mode === 'dividir' ? 'active' : ''} aria-pressed={mode === 'dividir'} onClick={() => setMode('dividir')}><Users size={18}/>Dividir cuenta</button>}
+      <button type="button" className={mode === 'dividir' ? 'active' : ''} aria-pressed={mode === 'dividir'} onClick={() => setMode('dividir')}><Users size={18}/>Dividir cuenta</button>
     </div>}
     {mode === 'dividir'
       ? <SplitPayment app={app} order={order} payments={payments} close={close} view={view}/>
-      : <FullPayment app={app} order={order} deliverAfterPay={initialDeliver} close={close} view={view}/>}
+      : <FullPayment app={app} order={order} close={close} view={view}/>}
   </Modal>
 }
 
-function FullPayment({ app, order, deliverAfterPay, close, view }: { app: Restaurant; order: Order; deliverAfterPay: boolean; close: () => void; view: () => void }) {
+function FullPayment({ app, order, close, view }: { app: Restaurant; order: Order; close: () => void; view: () => void }) {
   const base = total(order.items)
   const current = orderTotal(order)
   const [method, setMethod] = useState<Method | 'combinado'>('efectivo')
@@ -913,6 +903,7 @@ function FullPayment({ app, order, deliverAfterPay, close, view }: { app: Restau
   const [editingTotal, setEditingTotal] = useState(false)
   const [formError, setFormError] = useState('')
   const [cashPart, setCashPart] = useState('')
+  const [paymentConfirmation, setPaymentConfirmation] = useState(false)
   const parsed = totalInput.trim() === '' ? current : cents(totalInput)
   const amount = Number.isFinite(parsed) ? parsed : 0
   const changed = amount !== base
@@ -921,15 +912,27 @@ function FullPayment({ app, order, deliverAfterPay, close, view }: { app: Restau
   const change = Math.max(0, given - cashDue)
   const quick = [...new Set([cashDue || amount, 500, 1000, 2000, 5000])].filter(value => value >= (cashDue || amount) && value > 0).slice(0, 4)
 
-  return <form className="form-stack" onSubmit={async event => {
+  const kitchenReady = order.status === 'completado' || !order.items.some(item => !itemIsDrink(item))
+
+  return <form className="form-stack" onSubmit={event => {
     event.preventDefault()
     setFormError('')
     if (!Number.isFinite(amount) || amount <= 0) { setFormError('El total debe ser un importe mayor a cero.'); return }
     const cash = method === 'efectivo' ? amount : method === 'transferencia' ? 0 : cents(cashPart)
     const transfer = amount - cash
     if (cash < 0 || transfer < 0 || (method === 'combinado' && (!Number.isInteger(cash) || cash <= 0 || transfer <= 0))) { setFormError('Indica un importe válido en efectivo y otro en transferencia.'); return }
-    if (await app.collectOrder(order, cash, transfer, given, receipt, amount, deliverAfterPay)) close()
+    setPaymentConfirmation(true)
   }}>
+    {paymentConfirmation ? <section className="payment-confirm-question" role="alertdialog" aria-labelledby="payment-confirm-title">
+      <span className="payment-confirm-icon"><Banknote size={24}/></span>
+      <p className="eyebrow">Pago listo para registrar</p>
+      <h3 id="payment-confirm-title">¿Qué hacemos con el pedido?</h3>
+      <p className="payment-confirm-total">Total <strong>{money(amount)}</strong></p>
+      <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, false)) close() }}><span><Banknote size={20}/><strong>Solo cobrar</strong><small>El pedido seguirá en proceso hasta entregarlo.</small></span><ArrowRight size={18}/></button>
+      <button type="button" className="payment-choice-option" disabled={app.busy || !kitchenReady} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, true)) close() }}><span><CheckCheck size={20}/><strong>Cobrar y entregar</strong><small>{kitchenReady ? 'Registra el pago y pasa el pedido a Entregados.' : 'Primero cocina debe marcar el pedido como listo.'}</small></span><ArrowRight size={18}/></button>
+      {(formError || app.error) && <p className="alert alert-error" role="alert">{formError || app.error}</p>}
+      <button type="button" className="link-button payment-review-link" onClick={() => setPaymentConfirmation(false)}><ChevronLeft size={16}/>Volver al pago</button>
+    </section> : <>
     <div className="pay-total">
       <span>Total a cobrar</span>
       {editingTotal
@@ -973,14 +976,16 @@ function FullPayment({ app, order, deliverAfterPay, close, view }: { app: Restau
           </div>
         </>
       : null}
+    {method === 'transferencia' && <div className="transfer-total-summary"><span><CreditCard size={16}/>Importe a transferir</span><strong>{money(amount)}</strong>{changed && <small>Importe ajustado desde {money(base)}</small>}</div>}
     {(method === 'transferencia' || (method === 'combinado' && cents(cashPart) < amount)) && <ReceiptUpload app={app} value={receipt} onChange={setReceipt}/>}
 
     <button type="button" className="link-button" onClick={view}>Ver detalle o editar<ArrowRight size={16}/></button>
 
     {(formError || app.error) && <p className="alert alert-error" role="alert">{formError || app.error}</p>}
     <button className="btn btn-money btn-lg btn-block" disabled={app.busy || order.paid || amount <= 0 || (method === 'efectivo' ? given < amount : method === 'transferencia' ? !receipt : cents(cashPart) <= 0 || cents(cashPart) >= amount || given < cents(cashPart) || !receipt)}>
-      {order.paid ? 'Pedido cobrado' : app.busy ? 'Guardando…' : deliverAfterPay ? 'Confirmar cobro y entregar' : 'Confirmar pago'}<Check size={19}/>
+      {order.paid ? 'Pedido cobrado' : app.busy ? 'Guardando…' : 'Confirmar pago'}<Check size={19}/>
     </button>
+    </>}
   </form>
 }
 
