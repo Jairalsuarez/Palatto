@@ -599,19 +599,12 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
     {confirmingDelivery && <Modal title={`Entregar pedido #${number(confirmingDelivery.number)}`} close={() => setConfirmingDelivery(null)}>
       <div className="delivery-confirm">
         <p>Confirma la entrega a <strong>{confirmingDelivery.customer}</strong>.</p>
-        <p>{confirmingDelivery.paid ? 'El pedido dejará de aparecer en En proceso.' : 'Primero se abrirá el cobro y luego se marcará como entregado.'}</p>
+        <p>El pedido dejará de aparecer en En proceso.</p>
         <div className="delivery-confirm-actions">
           <button className="btn btn-ghost btn-block" type="button" onClick={() => setConfirmingDelivery(null)}>Cancelar</button>
           <button className="btn btn-primary btn-block" type="button" disabled={app.busy} onClick={async () => {
-            const order = confirmingDelivery
-            if (order.paid) {
-              if (await app.deliverOrder(order)) setConfirmingDelivery(null)
-              return
-            }
-            setConfirmingDelivery(null)
-            if (app.data.order_payments.some(item => item.order_id === order.id)) setDetail(order.id)
-            else setPayment({ order, split: false })
-          }}>{confirmingDelivery.paid ? 'Sí, entregar' : 'Continuar al cobro'}<CheckCheck size={18}/></button>
+            if (confirmingDelivery.paid && await app.deliverOrder(confirmingDelivery)) setConfirmingDelivery(null)
+          }}>Sí, entregar<CheckCheck size={18}/></button>
         </div>
       </div>
     </Modal>}
