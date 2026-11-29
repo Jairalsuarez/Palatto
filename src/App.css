@@ -2792,3 +2792,10 @@ dialog.native-dialog.dialog-large {
 @media (max-width: 480px) {
   .order-foot-actions { flex-basis: 100%; justify-content: flex-start; }
 }
+
+.pickup-brand { display: flex; align-items: center; gap: 12px; }
+.pickup-brand img { border-radius: 50%; }
+.pickup-brand strong { font-size: 1.2rem; }
+.pickup-brand p { color: var(--muted); }
+.pickup-addition-summary { grid-template-columns: minmax(0, 1fr) auto; }
+.pickup-addition-actions { display: flex; flex-wrap: wrap; gap: 8px; }

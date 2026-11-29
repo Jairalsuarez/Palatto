@@ -1,3 +1,4 @@
+import { KitchenAdditions } from './PickupAdditions'
 import { supabase } from './lib/supabase'
 import { notificationActions, normalizePreferences, type NotificationPreferences } from '../supabase/functions/_shared/notificationPreferences'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -557,6 +558,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
       {canTakeOrders(app.role) && <button className="home-new" onClick={onNew} aria-label="Nuevo pedido"><Plus size={20}/></button>}
     </div>
 
+    {canKitchen(app.role) && <KitchenAdditions/>}
     <SalesHero app={app} onDrinks={onDrinks} onSummary={onSummary} onCash={onCash}/>
     <div className="toolbar">
       <div className="segmented" role="group" aria-label="Filtrar pedidos">

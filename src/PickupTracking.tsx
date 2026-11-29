@@ -1,3 +1,5 @@
+import { MapPin } from 'lucide-react'
+import { PickupAdditionForm } from './PickupAdditions'
 import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 
@@ -78,6 +80,10 @@ export function PickupTracking({ token }: { token: string }) {
 
   const amount = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' })
   return <main className="pickup-tracking stack">
+    <header className="pickup-brand">
+      <img src="/palatto-logo.png" alt="" width="58" height="58"/>
+      <div><strong>My Palatto</strong><p>Hamburguesas, alitas y más</p></div>
+    </header>
     <h1>{snapshot ? 'Pedido #' + snapshot.number : 'Seguimiento de pedido'}</h1>
     {error && <p role="status">No pudimos actualizar el pedido. Volveremos a intentarlo.</p>}
     {snapshot === undefined && !error && <p>Cargando pedido…</p>}
@@ -101,6 +107,11 @@ export function PickupTracking({ token }: { token: string }) {
         <h2>Tu pedido</h2>
         <ul>{snapshot.items?.map((item, index) => <li key={index}>{item.quantity} × {item.name}</li>)}</ul>
       </section>
+      <PickupAdditionForm token={token}/>
     </>}
+    <section className="settings-card stack">
+      <h2>Retira en My Palatto</h2>
+      <a className="btn btn-ghost" href="https://www.google.com/maps/place/My+Palatto/@-0.8983292,-79.4919345,17z/data=!4m6!3m5!1s0x902b490053edb47d:0x188f7127ef0b08f3!8m2!3d-0.8983292!4d-79.4893596!16s%2Fg%2F11lzslgb_v" target="_blank" rel="noopener noreferrer"><MapPin size={18}/>Ver ubicación en Google Maps</a>
+    </section>
   </main>
 }
