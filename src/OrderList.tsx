@@ -89,7 +89,6 @@ export function OrderList({
   return <ul className="order-list" aria-label="Pedidos por orden de llegada">
     {orders.map((order, index) => {
       const separator = (completed || historyGrouping) && (index === 0 || dateKey(orders[index - 1]) !== dateKey(order))
-      const items = order.items.reduce((count, item) => count + item.quantity, 0)
       const summary = order.items.map(item => `${displayNumber(item.quantity)} × ${item.name}`).join(' · ')
       const payable = !order.paid && canPay
       const kitchenReady = order.status === 'completado' || !order.items.some(item => !itemIsDrink(item))
@@ -136,36 +135,32 @@ export function OrderList({
             {receiptEntries.length > 0 && <ImageIcon size={14} className="order-photo-indicator" aria-label="Tiene foto"/>}
             <span className="order-number">#{number(order.number)}</span>
             <span className={`chip ${order.delivered_at || order.status === 'completado' ? 'chip-done' : 'chip-live'}`}>
-              <i aria-hidden="true"/>{order.delivered_at ? 'Entregado' : order.status === 'completado' ? 'Listo' : order.paid ? 'Pagado · Pendiente de entrega' : 'En proceso'}
+              <i aria-hidden="true"/>{order.delivered_at ? 'Entregado' : order.status === 'completado' ? 'Listo' : order.paid ? 'Pagado' : 'En proceso'}
             </span>
-            <ChevronRight size={18} className="order-chevron" aria-hidden="true"/>
+            {!order.delivered_at && !kitchenReady && order.ready_at
+              ? <span className="order-header-clock"><PrepClock order={order}/></span>
+              : <ChevronRight size={18} className="order-chevron" aria-hidden="true"/>}
           </span>
           <span className="order-meta">
-              {orderService(order)} · {time(order.created_at)} · {displayNumber(items)} artículo{items === 1 ? '' : 's'}
+              {orderService(order)} · {time(order.created_at)}
           </span>
           {order.paid && (methods.length > 0 || receiptEntries.length > 0) && <span className="order-payment-line">
             {methods.map(method => <PaymentMethodTag key={method} method={method}/>)}
             {receiptEntries.length > 0 && <span className="order-photo-flag"><ImageIcon size={13} aria-hidden="true"/>{receiptEntries.length > 1 ? `${displayNumber(receiptEntries.length)} fotos` : 'Con foto'}</span>}
           </span>}
-          {!order.delivered_at && order.status !== 'completado' && order.ready_at && <span className="order-prep-line"><span>Preparación estimada · {time(order.ready_at)}{order.prep_minutes ? ` · ${displayNumber(order.prep_minutes)} min` : ''}</span><PrepClock order={order}/></span>}
           <span className="order-items">{summary}</span>
           {(() => {
             const edit = latestEditByOrder.get(order.id)
             const actor = edit ? profiles.find(profile => profile.id === edit.actor) : profiles.find(profile => profile.id === order.created_by)
             return actor ? <span className="order-actor"><span className="actor-avatar">{actor.avatar_path && photoUrl ? <img src={photoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{edit ? `Actualizado por ${actor.name}` : `Creado por ${actor.name}`}</span> : null
           })()}
-          {order.security_code_enabled && order.security_code && <span className="pickup-code order-pickup-code"><b>Código</b><strong>{order.security_code}</strong></span>}
           {order.notes && <span className="order-note-line">{order.notes}</span>}
           {!!split.length && <span className="order-split-line"><Users size={14} aria-hidden="true"/>{displayNumber(split.length)} {split.length === 1 ? 'pago' : 'pagos'} · falta {money(remaining)}</span>}
         </button>
         <div className="order-foot">
+          <div className="order-foot-summary">
           <span className="order-total">{money(orderValue)}</span>
-          <div className="order-foot-actions">
-            {!order.delivered_at && !kitchenReady && order.accepted_at && markReady && <button type="button" className="btn btn-ghost btn-sm" onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
-            {!order.delivered_at && canPay && deliver && <button type="button" className={`btn btn-sm ${order.paid ? 'btn-primary' : 'btn-ghost'}`} disabled={!kitchenReady} title={kitchenReady ? 'Entregar pedido' : 'Marca primero el pedido como listo'} onClick={() => deliver(order)}><CheckCheck size={16}/>Entregar</button>}
-            {payable && <button type="button" className="btn btn-money btn-sm" onClick={() => pay(order)}>
-              <Banknote size={17} aria-hidden="true"/>{split.length ? 'Cobrar resto' : 'Cobrar'}
-            </button>}
+          {order.security_code_enabled && order.security_code && <span className="pickup-code order-pickup-code"><b>Código</b><strong>{order.security_code}</strong></span>}
             {order.security_code_enabled && order.security_code && <>
               {sharePickup && <button type="button" className={`pickup-share-action ${order.security_code_shared_at ? 'is-shared' : ''}`} onClick={() => sharePickup(order)} aria-label={order.security_code_shared_at ? `Código compartido del pedido #${number(order.number)}` : `Compartir código del pedido #${number(order.number)}`} title={order.security_code_shared_at ? 'Código compartido' : 'Compartir código'}>{order.security_code_shared_at ? <WhatsAppIcon size={19} aria-hidden={true}/> : <Share2 size={16}/>}</button>}
             </>}
@@ -176,6 +171,13 @@ export function OrderList({
               <Download size={14} aria-hidden="true"/>
             </button>}
           </div>
+          {!order.delivered_at && (canPay || markReady) && <div className="order-foot-actions">
+            {!order.delivered_at && !kitchenReady && order.accepted_at && markReady && <button type="button" className="btn btn-ghost btn-sm" onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
+            {!order.delivered_at && canPay && deliver && <button type="button" className={`btn btn-sm ${order.paid ? 'btn-primary' : 'btn-ghost'}`} disabled={!kitchenReady} title={kitchenReady ? 'Entregar pedido' : 'Marca primero el pedido como listo'} onClick={() => deliver(order)}><CheckCheck size={16}/>Entregar</button>}
+            {payable && <button type="button" className="btn btn-money btn-sm" onClick={() => pay(order)}>
+              <Banknote size={17} aria-hidden="true"/>Cobrar
+            </button>}
+          </div>}
         </div>
         </li>
       </Fragment>
