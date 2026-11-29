@@ -833,12 +833,11 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
 
           {order.notes && <p className="detail-note">{order.notes}</p>}
 
-          <div className="detail-total"><span>{payments.length ? 'Total del pedido' : 'Total'}</span><strong>{money(owed)}</strong></div>
-
-          {!!order.adjustment && <p className="detail-adjust">
-            <Pencil size={14}/>
-            <span>Total ajustado {order.adjustment > 0 ? '+' : ''}{money(order.adjustment)}</span>
-          </p>}
+          {!!order.adjustment && <>
+            <div className="detail-total"><span>Subtotal de productos</span><strong>{money(total(order.items))}</strong></div>
+            <div className="detail-total"><span>Ajuste del pedido</span><strong>{order.adjustment > 0 ? '+' : ''}{money(order.adjustment)}</strong></div>
+          </>}
+          <div className="detail-total"><span>Total del pedido</span><strong>{money(owed)}</strong></div>
 
           {payments.length > 0 && <section className="split-summary">
             <div className="section-top"><h3>Cuenta dividida</h3><span className="pill">{displayNumber(payments.length)} {payments.length === 1 ? 'pago' : 'pagos'}</span></div>
@@ -935,6 +934,8 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
   const parsed = totalInput.trim() === '' ? current : cents(totalInput)
   const amount = Number.isFinite(parsed) ? parsed : 0
   const changed = amount !== base
+  const drinksSubtotal = total(order.items, 'carreta')
+  const belowDrinksSubtotal = total(order.items, 'palatto') > 0 && amount < drinksSubtotal
   const given = cents(received)
   const cashDue = method === 'efectivo' ? amount : method === 'combinado' ? cents(cashPart) : 0
   const change = Math.max(0, given - cashDue)
@@ -946,6 +947,7 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
     event.preventDefault()
     setFormError('')
     if (!Number.isFinite(amount) || amount <= 0) { setFormError('El total debe ser un importe mayor a cero.'); return }
+    if (belowDrinksSubtotal) return
     const cash = method === 'efectivo' ? amount : method === 'transferencia' ? 0 : cents(cashPart)
     const transfer = amount - cash
     if (cash < 0 || transfer < 0 || (method === 'combinado' && (!Number.isInteger(cash) || cash <= 0 || transfer <= 0))) { setFormError('Indica un importe válido en efectivo y otro en transferencia.'); return }
@@ -1009,8 +1011,9 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
 
     <button type="button" className="link-button" onClick={view}>Ver detalle o editar<ArrowRight size={16}/></button>
 
+    {belowDrinksSubtotal && <p className="alert alert-error" role="alert">El total debe cubrir el subtotal de bebidas de {money(drinksSubtotal)}.</p>}
     {(formError || app.error) && <p className="alert alert-error" role="alert">{formError || app.error}</p>}
-    <button className="btn btn-money btn-lg btn-block" disabled={app.busy || order.paid || amount <= 0 || (method === 'efectivo' ? given < amount : method === 'transferencia' ? !receipt : cents(cashPart) <= 0 || cents(cashPart) >= amount || given < cents(cashPart) || !receipt)}>
+    <button className="btn btn-money btn-lg btn-block" disabled={app.busy || order.paid || belowDrinksSubtotal || amount <= 0 || (method === 'efectivo' ? given < amount : method === 'transferencia' ? !receipt : cents(cashPart) <= 0 || cents(cashPart) >= amount || given < cents(cashPart) || !receipt)}>
       {order.paid ? 'Pedido cobrado' : app.busy ? 'Guardando…' : 'Confirmar pago'}<Check size={19}/>
     </button>
     </>}
