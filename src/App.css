@@ -2738,3 +2738,14 @@ dialog.native-dialog.dialog-large {
 
 .movement-open .movement-amount-with-total { display: grid; justify-items: end; gap: 3px; text-align: right; }
 .movement-open .movement-amount-with-total small { white-space: normal; max-width: 14ch; }
+
+:root[data-theme="dark"] .btn-primary { color: var(--bg); }
+:root[data-theme="dark"] .app-bar,
+:root[data-theme="dark"] .cash-reconcile-head,
+:root[data-theme="dark"] .correction input { background: var(--surface); }
+:root[data-theme="dark"] .inventory-stat.warning,
+:root[data-theme="dark"] .supply-row.low { background: var(--amber-soft); }
+:root[data-theme="dark"] .cash-action.reconcile { background: var(--copper-soft); color: var(--copper-dark); }
+.notification-preferences details[open] > .notification-preference { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 12px; margin-block: 5px; }
+
+.pickup-tracking { width: min(100% - 32px, 520px); margin: 32px auto; }

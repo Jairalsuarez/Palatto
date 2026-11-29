@@ -1,3 +1,5 @@
+import { supabase } from './lib/supabase'
+import { notificationActions, normalizePreferences, type NotificationPreferences } from '../supabase/functions/_shared/notificationPreferences'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Fragment } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -40,7 +42,16 @@ const movementDayLabel = (key: string) => {
 const today = () => displayNumericText(new Date().toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))
 const drinksTrackingStart = '2026-11-13' // Inicio del seguimiento acumulado de aguas y colas.
 async function sharePickupCode(app: Restaurant, order: { id: string; number: number; security_code?: string | null }) {
-  const text = `Gracias por tu compra, retira tu pedido con el siguiente código: ${order.security_code}`
+  const result = await supabase?.rpc('share_pickup_tracking', { p_order_id: order.id })
+  if (result?.error || !result?.data?.token) {
+    app.setError('No se pudo crear el enlace de seguimiento.')
+    return
+  }
+  const { token, code, amountDue } = result.data
+  const amount = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' }).format(amountDue / 100)
+  const url = new URL('/', window.location.origin)
+  url.hash = 'retiro=' + token
+  const text = ['Gracias por tu compra.', 'Código de retiro: ' + code, 'Total pendiente: ' + amount, 'Sigue tu pedido: ' + url.href].join('\n')
   if (!navigator.share) {
     try {
       await navigator.clipboard.writeText(text)
@@ -57,24 +68,11 @@ async function sharePickupCode(app: Restaurant, order: { id: string; number: num
   }
 }
 const notificationsSeenKey = 'palatto:notifications-seen'
-type NotificationPreferenceKey = 'orders' | 'cash' | 'menu' | 'supplies' | 'account'
-type NotificationPreferences = Record<NotificationPreferenceKey, boolean>
-const defaultNotificationPreferences: NotificationPreferences = { orders: true, cash: true, menu: false, supplies: false, account: false }
-const notificationPreferenceKey = (profileId: string) => `palatto:notification-preferences:${profileId}`
-const pushDisabledKey = (profileId: string) => `palatto:push-disabled:${profileId}`
-function notificationPreferenceForEvent(event: string): NotificationPreferenceKey | null {
-  if (event.startsWith('order_') || event === 'split_payment') return 'orders'
-  if (event.startsWith('cash_')) return 'cash'
-  if (event.startsWith('product_')) return 'menu'
-  if (event.startsWith('supply_')) return 'supplies'
-  if (event.startsWith('user_') || event.startsWith('password_')) return 'account'
-  return null
-}
+const notificationPreferenceKey = (profileId: string) => 'palatto:notification-preferences:' + profileId
+const pushDisabledKey = (profileId: string) => 'palatto:push-disabled:' + profileId
 function readNotificationPreferences(profileId: string): NotificationPreferences {
-  try {
-    const stored = JSON.parse(localStorage.getItem(notificationPreferenceKey(profileId)) || '{}') as Partial<NotificationPreferences>
-    return Object.fromEntries(Object.entries(defaultNotificationPreferences).map(([key, fallback]) => [key, typeof stored[key as NotificationPreferenceKey] === 'boolean' ? stored[key as NotificationPreferenceKey] : fallback])) as NotificationPreferences
-  } catch { return { ...defaultNotificationPreferences } }
+  try { return normalizePreferences(JSON.parse(localStorage.getItem(notificationPreferenceKey(profileId)) || '{}')) }
+  catch { return normalizePreferences(null) }
 }
 function Empty({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return <div className="empty">
@@ -2030,8 +2028,7 @@ function notificationIcon(event: string) {
 function Notifications({ app, back, onOrder }: { app: Restaurant; back: () => void; onOrder: (id: string) => void }) {
   const preferences = readNotificationPreferences(app.profile!.id)
   const items = app.data.notifications.filter(item => {
-    const key = notificationPreferenceForEvent(item.event)
-    return !key || preferences[key]
+    return preferences[item.event] !== false
   })
   return <div className="notifications-page">
     <div className="subpage-bar">
@@ -2135,7 +2132,7 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
         if (!subscription) return
         const status = await app.push({ action: 'subscription_status', endpoint: subscription.endpoint }) as { registered?: boolean; preferences?: NotificationPreferences }
         if (status.registered && status.preferences) {
-          setNotificationPreferences(status.preferences)
+          setNotificationPreferences(normalizePreferences(status.preferences))
           localStorage.setItem(notificationPreferenceKey(app.profile!.id), JSON.stringify(status.preferences))
         }
       }).catch(() => undefined)
@@ -2144,7 +2141,7 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
     window.addEventListener('palatto:push-subscription-synced', refreshSubscriptionState)
     return () => window.removeEventListener('palatto:push-subscription-synced', refreshSubscriptionState)
   }, [app.profile!.id])
-  async function updateNotificationPreference(key: NotificationPreferenceKey, enabled: boolean) {
+  async function updateNotificationPreference(key: string, enabled: boolean) {
     const next = { ...notificationPreferences, [key]: enabled }
     setNotificationPreferences(next)
     localStorage.setItem(notificationPreferenceKey(app.profile!.id), JSON.stringify(next))
@@ -2232,11 +2229,13 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
           ['menu', 'Menú', 'Cambios en productos y fotos', ShoppingBag],
           ['supplies', 'Insumos', 'Compras, pagos y movimientos', PackageOpen],
           ['account', 'Cuenta y equipo', 'Cambios de cuentas y seguridad', Users],
-        ] as const).map(([key, title, description, Icon]) => <div className="notification-preference" key={key}>
-          <Icon size={19} aria-hidden="true"/>
-          <span><strong>{title}</strong><small>{description}</small></span>
-          <button type="button" className={`app-switch ${notificationPreferences[key] ? 'is-on' : ''}`} role="switch" aria-checked={notificationPreferences[key]} aria-label={`Recibir notificaciones de ${title.toLowerCase()}`} disabled={preferencesBusy} onClick={() => void updateNotificationPreference(key, !notificationPreferences[key])}><span/></button>
-        </div>)}
+        ] as const).map(([key, title, description, Icon]) => <details key={key}>
+          <summary className="movement-filter-summary"><Icon size={17} aria-hidden="true"/> {title}<small> · {description}</small></summary>
+          {Object.entries(notificationActions[key]).map(([action, label]) => <div key={action} className="notification-preference">
+            <span><strong>{label}</strong></span>
+            <button type="button" className={notificationPreferences[action] ? 'app-switch is-on' : 'app-switch'} role="switch" aria-checked={notificationPreferences[action]} aria-label={label} disabled={preferencesBusy} onClick={() => void updateNotificationPreference(action, !notificationPreferences[action])}><span/></button>
+          </div>)}
+        </details>)}
       </div>
       {pushMessage && <p className="tiny" role="status">{pushMessage}</p>}
       {typeof Notification !== 'undefined' && Notification.permission === 'denied' && <p className="tiny">El navegador bloqueó los avisos. Cámbialo en los permisos del sitio.</p>}

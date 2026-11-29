@@ -1,3 +1,4 @@
+import { normalizePreferences } from '../_shared/notificationPreferences.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3.6.7'
 
@@ -36,22 +37,6 @@ type Details = {
   transferBalance?: number
   countedCash?: number
   countedTransfer?: number
-}
-
-type PreferenceKey = 'orders' | 'cash' | 'menu' | 'supplies' | 'account'
-type NotificationPreferences = Record<PreferenceKey, boolean>
-const defaultPreferences: NotificationPreferences = { orders: true, cash: true, menu: false, supplies: false, account: false }
-const preferenceForEvent = (event: string): PreferenceKey | null => {
-  if (event.startsWith('order_') || event === 'split_payment') return 'orders'
-  if (event.startsWith('cash_')) return 'cash'
-  if (event.startsWith('product_')) return 'menu'
-  if (event.startsWith('supply_')) return 'supplies'
-  if (event.startsWith('user_') || event.startsWith('password_')) return 'account'
-  return null
-}
-function normalizePreferences(value: unknown): NotificationPreferences {
-  const source = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
-  return Object.fromEntries(Object.entries(defaultPreferences).map(([key, fallback]) => [key, typeof source[key] === 'boolean' ? source[key] : fallback])) as NotificationPreferences
 }
 
 const moneyLabel = (value?: number) => typeof value === 'number' && Number.isFinite(value)
@@ -220,8 +205,6 @@ Deno.serve(async request => {
       if (insertError) console.error('No se pudo guardar la notificación interna', insertError)
       const notified = !insertError
 
-      const preferenceKey = preferenceForEvent(event)
-      if (!preferenceKey) return reply({ ok: true, notified, sent: 0, reason: 'internal_only' })
 
       const publicKey = Deno.env.get('PALATTO_VAPID_PUBLIC_KEY')
       const privateKey = Deno.env.get('PALATTO_VAPID_PRIVATE_KEY')
@@ -238,7 +221,7 @@ Deno.serve(async request => {
       }
       const { data: subscriptions, error: subscriptionsError } = await admin.from('push_subscriptions').select('id,endpoint,p256dh,auth,notification_preferences').in('user_id', recipients.map(person => person.id))
       if (subscriptionsError) throw subscriptionsError
-      const eligibleSubscriptions = (subscriptions || []).filter(subscription => normalizePreferences(subscription.notification_preferences)[preferenceKey])
+      const eligibleSubscriptions = (subscriptions || []).filter(subscription => normalizePreferences(subscription.notification_preferences)[event] !== false)
       if (!subscriptions?.length) {
         console.warn('Palatto push skipped: recipients have no registered subscriptions', { event, recipientCount: recipients.length })
         return reply({ ok: true, notified, sent: 0, attempted: 0, reason: 'no_subscriptions' })
