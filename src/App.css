@@ -2868,3 +2868,62 @@ dialog.native-dialog.dialog-large {
   outline: 2px solid var(--notification-accent-text);
   outline-offset: 3px;
 }
+
+/* Shared spacing and readable surfaces for the management screens. */
+.page-loading { margin: 24px auto; padding: 16px; color: var(--ink-soft); text-align: center; }
+.app-main[data-page]:not([data-page='pedidos'], [data-page='nuevo'], [data-page='foto']) {
+  padding-top: clamp(20px, 4vw, 32px);
+}
+.app-bar { background: var(--bg); backdrop-filter: none; }
+.app-shell .tabbar { background: var(--surface); backdrop-filter: none; }
+
+.app-main[data-page]:not([data-page='pedidos'], [data-page='nuevo']) :is(input, select, textarea):not([type='checkbox'], [type='radio'], [type='range'], [type='color']) {
+  background-color: var(--surface);
+}
+.app-main[data-page]:not([data-page='pedidos'], [data-page='nuevo']) :is(input, textarea)::placeholder { color: var(--muted); }
+
+.settings-page { display: grid; gap: 16px; }
+.settings-page .settings-heading { margin-bottom: 0; }
+.settings-page .settings-menu { gap: 10px; }
+.settings-page .settings-menu-item { padding: 14px; }
+.settings-page .settings-menu-icon { color: var(--notification-accent-text, var(--copper-dark)); background: var(--copper-soft); }
+.settings-page .settings-menu-copy small { overflow: visible; white-space: normal; line-height: 1.4; }
+.settings-page .settings-card { gap: 16px; padding: clamp(15px, 4vw, 22px); }
+.settings-page .settings-logout { margin-block: 4px 0; }
+
+.app-main[data-page='menu'] .menu-list { gap: 10px; margin-top: 16px; }
+.app-main[data-page='menu'] .menu-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) auto auto;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface);
+}
+.app-main[data-page='menu'] .menu-row .product-photo { width: 54px; height: 54px; }
+.app-main[data-page='menu'] .menu-row.is-hidden { opacity: 1; background: var(--surface-2); }
+.app-main[data-page='menu'] .menu-info strong { overflow-wrap: anywhere; }
+.app-main[data-page='menu'] .menu-actions { display: flex; gap: 4px; }
+.app-main[data-page='menu'] .menu-actions .icon-button { width: 44px; height: 44px; }
+@media (max-width: 440px) {
+  .app-main[data-page='menu'] .menu-row { grid-template-columns: 50px minmax(0, 1fr) auto; gap: 5px 10px; }
+  .app-main[data-page='menu'] .menu-row .product-photo { grid-row: span 2; width: 50px; height: 50px; }
+  .app-main[data-page='menu'] .menu-row > :is(.menu-actions, .chip) { grid-column: 2 / -1; justify-self: end; }
+}
+
+.app-main[data-page='cajas'] > :is(.balance-card, .cash-actions),
+.app-main[data-page='bebidas'] > .drinks-sales-page-card { margin-bottom: 16px; }
+.app-main[data-page='cajas'] .movement-controls { padding: 8px; }
+.app-main[data-page='cajas'] .cash-reconcile-head { background: var(--surface-2); }
+.app-main[data-page='cajas'] .cash-reconcile-result { background: var(--green-soft); color: var(--ink); }
+.app-main[data-page='cajas'] .cash-reconcile-result.has-difference { background: var(--amber-soft); }
+.app-main[data-page='cajas'] .cash-action.reconcile { background: var(--copper-soft); color: var(--copper-dark); }
+
+.daily-summary-log, .report-card, .report-chart-card { padding: clamp(14px, 3vw, 20px); }
+.daily-summary-grid, .report-kpis, .report-columns { gap: 12px; }
+.report-total-card { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.report-total-card :is(small, span) { color: var(--muted); }
+.app-main[data-page='insumos'] .simple-supply-list { gap: 10px; margin-block: 14px; }
+.app-main[data-page='insumos'] .simple-spend-breakdown { margin-top: 16px; }
+.app-main[data-page='notificaciones'] .notification-list { gap: 10px; }

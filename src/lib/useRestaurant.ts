@@ -108,8 +108,10 @@ export function useRestaurant() {
         load();
         const { data: listener } = supabase.auth.onAuthStateChange(() => { setTimeout(load, 0); });
         const channel = supabase.channel('restaurant').on('postgres_changes', { event: '*', schema: 'public' }, scheduleLoad).subscribe();
-        const timer = setInterval(load, 30000);
-        return () => { listener.subscription.unsubscribe(); void supabase!.removeChannel(channel); clearInterval(timer); window.clearTimeout(realtimeTimer); };
+        const refreshVisible = () => { if (!document.hidden) load(); };
+        document.addEventListener('visibilitychange', refreshVisible);
+        const timer = setInterval(refreshVisible, 30000);
+        return () => { document.removeEventListener('visibilitychange', refreshVisible); listener.subscription.unsubscribe(); void supabase!.removeChannel(channel); clearInterval(timer); window.clearTimeout(realtimeTimer); };
     }, [refresh]);
     async function run(action: () => Promise<void> | void, message: string | (() => string), activity?: PushActivity | (() => { event: PushActivity; details?: PushDetails }), waitForRefresh = false) {
         if (lock.current)

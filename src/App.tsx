@@ -1,7 +1,7 @@
 import { KitchenAdditions } from './PickupAdditions'
 import { supabase } from './lib/supabase'
 import { notificationActions, normalizePreferences, type NotificationPreferences } from '../supabase/functions/_shared/notificationPreferences'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Fragment } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
@@ -16,15 +16,15 @@ import { itemIsDrink, itemTotal, canCash, canEdit, canKitchen, canMenu, canTakeO
 import type { Business, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { analyze, dayKey, historyGroup, historyGroupLabel, paymentTimes, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
-import { Reports } from './Reports'
-import { Inventory } from './Inventory'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
 import { PichinchaMark } from './PichinchaMark'
 import { PaymentMethodTag } from './PaymentMethodTag'
 import { WhatsAppIcon } from './WhatsAppIcon'
-import './App.css'
+
+const Reports = lazy(() => import('./Reports').then(module => ({ default: module.Reports })))
+const Inventory = lazy(() => import('./Inventory').then(module => ({ default: module.Inventory })))
 
 type Page = 'pedidos' | 'nuevo' | 'cajas' | 'menu' | 'equipo' | 'reportes' | 'insumos' | 'cuenta' | 'resumen' | 'bebidas' | 'notificaciones' | 'foto'
 type Route = { page: Page; cashBusiness: Business | null; photo?: ReceiptPhoto | null }
@@ -461,7 +461,7 @@ export default function App() {
       <RefreshCw size={17} aria-hidden="true"/><span><strong>Nueva actualización disponible</strong><small>Toca para recargar Palatto</small></span><ArrowRight size={17} aria-hidden="true"/>
     </button>}
 
-    <main className={`app-main ${page === 'nuevo' ? 'app-main-flush' : ''}`}>
+    <main data-page={page} className={`app-main ${page === 'nuevo' ? 'app-main-flush' : ''}`}>
       {app.error && <div className="alert alert-error global-alert" role="alert">
         <span>{app.error}</span>
         <button className="icon-button icon-sm" onClick={() => app.setError('')} aria-label="Cerrar aviso"><X size={16}/></button>
@@ -474,8 +474,9 @@ export default function App() {
       {page === 'resumen' && <DailySummary app={app} onCash={business => go('cajas', business)} onOrder={openOrder} openPhoto={openPhoto}/>}
       {page === 'bebidas' && <DrinksSalesPage app={app} back={back}/>}
       {page === 'notificaciones' && <Notifications app={app} back={back} onOrder={openOrder}/>}
-      {page === 'reportes' && <Reports app={app}/>}
-      {page === 'insumos' && <Inventory app={app} openPhoto={openPhoto}/>}
+      {(page === 'reportes' || page === 'insumos') && <Suspense fallback={<p className="page-loading" role="status">Cargando…</p>}>
+        {page === 'reportes' ? <Reports app={app}/> : <Inventory app={app} openPhoto={openPhoto}/>}
+      </Suspense>}
       {page === 'nuevo' && canTakeOrders(app.role) && <OrderEditor key={editing?.id || 'new'} app={app} order={editing} back={back} done={finishOrder} pay={paySaved}/>}
       {page === 'cajas' && cashBusiness
         ? cashBusiness === 'carreta' ? <DrinksSalesPage app={app} back={back}/> : <Cash app={app} back={back} onOrder={openOrder} openPhoto={openPhoto}/>
@@ -1408,7 +1409,7 @@ function ProductPicker({ app, selected, add }: { app: Restaurant; selected: Item
               <span className="product-row-photo"><ProductPhoto app={app} product={product}/></span>
               <span className="product-row-info">
                 <strong>{product.name}</strong>
-                <small>{product.is_drink ? 'Agua o cola' : 'Comida'}{product.takeaway_fee ? ` · +${money(product.takeaway_fee)} para llevar` : ''}{filter === 'vendidos' && sold.get(product.id) ? ` · ${displayNumber(sold.get(product.id)!)} vendidos` : ''}</small>
+                <small>{!product.active && 'Oculto · '}{product.is_drink ? 'Agua o cola' : 'Comida'}{product.takeaway_fee ? ` · +${money(product.takeaway_fee)} para llevar` : ''}{filter === 'vendidos' && sold.get(product.id) ? ` · ${displayNumber(sold.get(product.id)!)} vendidos` : ''}</small>
               </span>
               {count ? <span className="product-row-count">{count}</span> : null}
               <b className="product-row-price">{money(product.price)}</b>
@@ -2272,6 +2273,6 @@ function decodeVapidKey(key: string) {
 
 function ProductPhoto({ app, product }: { app: Restaurant; product: Product }) {
   return product.image_path
-    ? <img className="product-photo" src={app.productPhotoUrl(product.image_path)} alt={product.name} loading="lazy"/>
+    ? <img className="product-photo" src={app.productPhotoUrl(product.image_path)} alt={product.name} loading="lazy" decoding="async"/>
     : <span className="product-photo photo-placeholder" aria-hidden="true">{product.is_drink ? <Coffee size={22}/> : <Flame size={22}/>}</span>
 }
