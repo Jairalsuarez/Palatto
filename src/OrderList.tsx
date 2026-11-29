@@ -1,3 +1,4 @@
+import { dayKey, historyGroup, historyGroupLabel, type HistoryGrouping } from './lib/analytics'
 import { Fragment } from 'react'
 import { Banknote, CheckCheck, ChevronRight, Download, Image as ImageIcon, Share2, Timer, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -53,6 +54,7 @@ export function OrderList({
   deliver,
   markReady,
   sharePickup,
+  historyGrouping,
 }: {
   orders: Order[]
   canPay: boolean
@@ -67,6 +69,7 @@ export function OrderList({
   photoUrl?: (path: string | null | undefined) => string
   deliver?: (order: Order) => void
   markReady?: (order: Order) => void
+  historyGrouping?: HistoryGrouping
   sharePickup?: (order: Order) => void
 }) {
   const completed = orders.length > 0 && orders.every(order => order.paid)
@@ -76,7 +79,7 @@ export function OrderList({
     const previous = latestEditByOrder.get(audit.order_id)
     if (!previous || audit.created_at > previous.created_at) latestEditByOrder.set(audit.order_id, audit)
   }
-  const dateKey = (order: Order) => new Intl.DateTimeFormat('en-CA', {
+  const dateKey = (order: Order) => historyGrouping && order.delivered_at ? historyGroup(dayKey(order.delivered_at), historyGrouping) : new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(new Date(order.paid_at || order.created_at))
   const dateLabel = (order: Order) => displayNumericText(new Date(order.paid_at || order.created_at).toLocaleDateString('es-EC', {
@@ -85,7 +88,7 @@ export function OrderList({
 
   return <ul className="order-list" aria-label="Pedidos por orden de llegada">
     {orders.map((order, index) => {
-      const separator = completed && (index === 0 || dateKey(orders[index - 1]) !== dateKey(order))
+      const separator = (completed || historyGrouping) && (index === 0 || dateKey(orders[index - 1]) !== dateKey(order))
       const items = order.items.reduce((count, item) => count + item.quantity, 0)
       const summary = order.items.map(item => `${displayNumber(item.quantity)} × ${item.name}`).join(' · ')
       const payable = !order.paid && canPay
@@ -126,7 +129,7 @@ export function OrderList({
       }
       const singlePhoto = receiptEntries.length === 1 ? receiptEntries[0] : null
       return <Fragment key={order.id}>
-        {separator && <li className="order-date-separator"><span>{dateLabel(order)}</span></li>}
+        {separator && <li className="order-date-separator"><span>{historyGrouping ? historyGroupLabel(dateKey(order), historyGrouping) : dateLabel(order)}</span></li>}
         <li className={`order-card ${order.paid ? 'paid' : ''}`}>
         <button type="button" className="order-card-main" onClick={() => open(order)} aria-label={`Ver pedido #${number(order.number)}`}>
           <span className="order-top">

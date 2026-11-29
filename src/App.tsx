@@ -11,7 +11,7 @@ import { useRestaurant } from './lib/useRestaurant'
 import type { Restaurant } from './lib/useRestaurant'
 import { itemIsDrink, itemTotal, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, recommendedPrepMinutes, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { Business, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
-import { analyze, dayKey, paymentTimes, shiftDay, TZ } from './lib/analytics'
+import { analyze, dayKey, historyGroup, historyGroupLabel, paymentTimes, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
 import { Reports } from './Reports'
 import { Inventory } from './Inventory'
@@ -517,8 +517,18 @@ export default function App() {
 
 /* ---------------------------------------------------------------- Inicio */
 
+function HistoryGroupPicker({ value, change }: { value: HistoryGrouping; change: (value: HistoryGrouping) => void }) {
+  return <div className="segmented" role="group" aria-label="Agrupar historial">
+    <button type="button" className={value === 'day' ? 'active' : ''} aria-pressed={value === 'day'} onClick={() => change('day')}>Por día</button>
+    <button type="button" className={value === 'week' ? 'active' : ''} aria-pressed={value === 'week'} onClick={() => change('week')}>Por semana</button>
+  </div>
+}
+
 function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks, onSummary, onCash, onEdit, openPhoto }: { app: Restaurant; detail: string | null; setDetail: (id: string | null) => void; payRequest: string | Order | null; payHandled: () => void; onNew: () => void; onDrinks: () => void; onSummary: () => void; onCash: (business: Business) => void; onEdit: (order: Order) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
   const archiveBefore = shiftDay(dayKey(new Date()), -6)
+  const [historyGrouping, setHistoryGrouping] = useState<HistoryGrouping>('day')
+  const [historyFrom, setHistoryFrom] = useState('')
+  const [historyTo, setHistoryTo] = useState('')
   const [filter, setFilter] = useState<'activos' | 'completados' | 'todos' | 'historial'>('activos')
   const [search, setSearch] = useState('')
   const [visibleLimit, setVisibleLimit] = useState(50)
@@ -533,6 +543,10 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
     return { activos: active, completados: recent, todos: [...active, ...recent], historial: archived }
   }, [app.data.orders, archiveBefore])
   const orders = orderGroups[filter].filter(order => {
+    if (filter === 'historial' && order.delivered_at) {
+      const date = dayKey(order.delivered_at)
+      if ((historyFrom && date < historyFrom) || (historyTo && date > historyTo)) return false
+    }
     return `${order.number} ${order.customer}`.toLowerCase().includes(search.toLowerCase())
   })
   const visibleOrders = orders.slice(0, visibleLimit)
@@ -567,12 +581,24 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
       </label>
     </div>
 
+    {filter === 'historial' && <div className="stack">
+      <HistoryGroupPicker value={historyGrouping} change={value => { setHistoryGrouping(value); setVisibleLimit(50) }}/>
+      <details className="movement-controls">
+        <summary className="movement-filter-summary">Filtrar por fecha de entrega{(historyFrom || historyTo) && ' · Activo'}</summary>
+        <div className="movement-refine">
+          <label className="movement-date-field"><span>Desde</span><input type="date" value={historyFrom} max={historyTo || undefined} onChange={event => { setHistoryFrom(event.target.value); setVisibleLimit(50) }}/></label>
+          <label className="movement-date-field"><span>Hasta</span><input type="date" value={historyTo} min={historyFrom || undefined} onChange={event => { setHistoryTo(event.target.value); setVisibleLimit(50) }}/></label>
+          {(historyFrom || historyTo) && <button type="button" className="movement-clear-dates" onClick={() => { setHistoryFrom(''); setHistoryTo(''); setVisibleLimit(50) }}>Limpiar fechas</button>}
+        </div>
+      </details>
+    </div>}
+
     {!orders.length
       ? <Empty title={search ? 'No encontramos ese pedido' : filter === 'historial' ? 'No hay pedidos en el historial' : filter === 'completados' ? 'Aún no hay pedidos entregados' : 'No hay pedidos en proceso'}
           action={!search && (filter === 'activos' || filter === 'todos') && canTakeOrders(app.role) ? <button className="btn btn-primary" onClick={onNew}><Plus size={18}/>Tomar un pedido</button> : undefined}>
           {search ? 'Prueba con otro nombre o número.' : 'Cuando alguien pida algo, aparecerá aquí.'}
         </Empty>
-      : <><OrderList orders={visibleOrders} canPay={canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={order => { void sharePickupCode(app, order) }} markReady={canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
+      : <><OrderList orders={visibleOrders} historyGrouping={filter === 'historial' ? historyGrouping : undefined} canPay={canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={order => { void sharePickupCode(app, order) }} markReady={canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
         app.setError('')
         setConfirmingDelivery(order)
       }} open={order => { app.setError(''); setDetail(order.id) }} pay={order => { app.setError(''); setPayment({ order, split: false }) }} openPhoto={openPhoto} downloadPhoto={(path, filename) => void app.downloadReceipt(path, filename)}/>{visibleOrders.length < orders.length && <button className="btn btn-ghost btn-block load-more-orders" type="button" onClick={() => setVisibleLimit(limit => limit + 50)}>Cargar más pedidos ({displayNumber(orders.length - visibleOrders.length)} restantes)</button>}</>}
@@ -1395,6 +1421,7 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
   const archiveBefore = shiftDay(dayKey(new Date()), -6)
   const [kinds, setKinds] = useState<Movement['kind'][]>([])
   const [methods, setMethods] = useState<Method[]>([])
+  const [historyGrouping, setHistoryGrouping] = useState<HistoryGrouping>('day')
   const [archived, setArchived] = useState(false)
   const [movementLimit, setMovementLimit] = useState(50)
   const [movementFrom, setMovementFrom] = useState('')
@@ -1413,9 +1440,14 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
         && (!kinds.length || kinds.includes(movement.kind))
         && (!methods.length || methods.includes(movement.method)) && (!movementFrom || date >= movementFrom) && (!movementTo || date <= movementTo)
     })
-    .sort((a, b) => movementSort === 'mayor_menor'
-      ? Math.abs(b.amount) - Math.abs(a.amount) || b.created_at.localeCompare(a.created_at)
-      : b.created_at.localeCompare(a.created_at)), [movements, kinds, methods, movementFrom, movementTo, movementSort, archived, archiveBefore])
+    .sort((a, b) => {
+      if (archived && movementSort === 'mayor_menor') {
+        const groupOrder = historyGroup(dayKey(b.created_at), historyGrouping).localeCompare(historyGroup(dayKey(a.created_at), historyGrouping))
+        if (groupOrder) return groupOrder
+      }
+      if (movementSort === 'mayor_menor') return Math.abs(b.amount) - Math.abs(a.amount) || b.created_at.localeCompare(a.created_at)
+      return b.created_at.localeCompare(a.created_at)
+    }), [movements, kinds, methods, movementFrom, movementTo, movementSort, archived, archiveBefore, historyGrouping])
   const movementFilterOptions = [
     { id: 'cobro', label: 'Cobros', icon: Banknote },
     { id: 'ingreso', label: 'Ingresos', icon: ArrowRight },
@@ -1488,6 +1520,7 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
         <button type="button" className={!archived ? 'active' : ''} aria-pressed={!archived} onClick={() => { setArchived(false); setMovementLimit(50) }}>Últimos 7 días</button>
         <button type="button" className={archived ? 'active' : ''} aria-pressed={archived} onClick={() => { setArchived(true); setMovementLimit(50) }}>Historial</button>
       </div>
+      {archived && <HistoryGroupPicker value={historyGrouping} change={value => { setHistoryGrouping(value); setMovementLimit(50) }}/>}
       <details className="movement-controls">
         <summary className="movement-filter-summary">Filtros y orden {kinds.length + methods.length > 0 && <span className="pill">{kinds.length + methods.length}</span>}</summary>
         <div className="movement-category-grid" role="group" aria-label="Tipos de movimiento">
@@ -1510,10 +1543,11 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
         : <ul className="movement-list">
             {visibleMovements.slice(0, movementLimit).map((movement, index) => {
               const photo = movement.receipt ? movementPhoto(movement) : null
-              const date = dayKey(movement.created_at)
-              const previousDate = index > 0 ? dayKey(visibleMovements[index - 1].created_at) : null
+              const grouping = archived ? historyGrouping : 'day'
+              const date = historyGroup(dayKey(movement.created_at), grouping)
+              const previousDate = index > 0 ? historyGroup(dayKey(visibleMovements[index - 1].created_at), grouping) : null
               return <Fragment key={movement.id}>
-                {movementSort === 'recientes' && date !== previousDate && <li className="movement-date-separator"><span>{movementDayLabel(date)}</span></li>}
+                {(archived || movementSort === 'recientes') && date !== previousDate && <li className="movement-date-separator"><span>{archived ? historyGroupLabel(date, grouping) : movementDayLabel(date)}</span></li>}
                 <li className="movement">
                   <button type="button" className="movement-open" onClick={() => openMovement(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
                     <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowUpRight size={18}/> : <ArrowRight size={18}/>}</span>

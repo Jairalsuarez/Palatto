@@ -43,6 +43,25 @@ export function shiftDay(key: string, days: number): string {
   return date.toISOString().slice(0, 10)
 }
 
+export type HistoryGrouping = 'day' | 'week'
+
+export function historyGroup(day: string, grouping: HistoryGrouping): string {
+  if (grouping === 'day') return day
+  const weekday = new Date(day + 'T00:00:00Z').getUTCDay()
+  return shiftDay(day, -((weekday + 6) % 7))
+}
+
+const historyDate = new Intl.DateTimeFormat('es-EC', {
+  timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+})
+
+export function historyGroupLabel(key: string, grouping: HistoryGrouping): string {
+  const start = historyDate.format(new Date(key + 'T00:00:00Z'))
+  if (grouping === 'day') return start
+  const end = historyDate.format(new Date(shiftDay(key, 6) + 'T00:00:00Z'))
+  return `Semana del ${start} al ${end}`
+}
+
 export function rangeDays(range: RangeKey, now = new Date()): string[] {
   const today = dayKey(now)
   if (range === 'hoy') return [today]
