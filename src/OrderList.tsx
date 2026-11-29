@@ -183,7 +183,7 @@ export function OrderList({
           </div>
           {!order.delivered_at && (canPay || markReady) && <div className="order-foot-actions">
             {!order.delivered_at && !kitchenReady && order.accepted_at && markReady && <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(order.prep_paused_at)} onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
-            {!order.delivered_at && canPay && deliver && <button type="button" className={`btn btn-sm ${order.paid ? 'btn-primary' : 'btn-ghost'}`} disabled={!order.paid} title={order.paid ? 'Entregar pedido' : 'Cobra el pedido antes de entregarlo'} onClick={() => deliver(order)}><PackageCheck size={16} aria-hidden={true}/>Entregar</button>}
+            {!order.delivered_at && order.paid && canPay && deliver && <button type="button" className="btn btn-primary btn-sm" title="Entregar pedido" onClick={() => deliver(order)}><PackageCheck size={16} aria-hidden={true}/>Entregar</button>}
             {payable && <button type="button" className="btn btn-money btn-sm order-pay-action" onClick={() => pay(order)}>
               <Banknote size={17} aria-hidden="true"/>Cobrar
             </button>}
