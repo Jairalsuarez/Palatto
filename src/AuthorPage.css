@@ -173,3 +173,20 @@
 @media (max-width: 680px) {
   .jair-christmas { grid-template-columns: minmax(0, 1fr); }
 }
+
+.jair-snowfall { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.jair-snowfall > span {
+  position: absolute;
+  display: block;
+  top: -20px;
+  color: #558bb8;
+  opacity: .27;
+  animation: jair-snow-fall linear infinite;
+}
+.jair-snowfall > span:nth-child(3n) { color: #9473bd; opacity: .21; }
+@keyframes jair-snow-fall {
+  from { transform: translate3d(-12px, 0, 0) rotate(-25deg); }
+  to { transform: translate3d(24px, calc(100dvh + 40px), 0) rotate(155deg); }
+}
+@media (max-width: 680px) { .jair-snowfall > span:nth-child(even) { display: none; } }
+@media (prefers-reduced-motion: reduce) { .jair-snowfall { display: none; } }

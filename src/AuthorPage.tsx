@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Check, Gift, Globe, LayoutDashboard, Mail, PanelsTopLeft, ShoppingBag, Terminal } from 'lucide-react'
+import { ArrowUpRight, Check, Gift, Globe, LayoutDashboard, Mail, PanelsTopLeft, ShoppingBag, Snowflake, Terminal } from 'lucide-react'
 import { WhatsAppIcon } from './WhatsAppIcon'
 import { christmasOffer, contact, emailUrl, whatsappUrl } from './authorContact'
 import './AuthorPage.css'
@@ -86,6 +86,18 @@ function About() {
   </section>
 }
 
+const snowflakes = [5, 12, 21, 29, 39, 47, 54, 63, 72, 81, 89, 96]
+
+function Snowfall() {
+  return <div className="jair-snowfall" aria-hidden="true">
+    {snowflakes.map((left, index) => <span key={left} style={{
+      left: left + '%',
+      animationDuration: (14 + (index % 5) * 2) + 's',
+      animationDelay: -(index * 3 + 2) + 's',
+    }}><Snowflake size={index % 3 === 0 ? 15 : 10}/></span>)}
+  </div>
+}
+
 function ChristmasOffer() {
   return <section className="jair-wrap jair-section" aria-labelledby="jair-christmas-title">
     <div className="jair-christmas" data-jair-reveal>
@@ -162,6 +174,7 @@ export function AuthorPage() {
     if (!description.isConnected) document.head.append(description)
   }, [])
   return <div className="jair-site" ref={site}>
+    <Snowfall/>
     <header className="jair-header" ref={header}><div className="jair-wrap">
       <Brand/>
       <nav aria-label="Navegación principal">{links.map(([id, label, icon]) => <a key={id} href={'#' + id} aria-current={current === id ? 'location' : undefined} onClick={() => setCurrent(id)}><MaterialIcon name={icon}/><span>{label}</span></a>)}</nav>
