@@ -6,12 +6,14 @@ import './App.css'
 const App = lazy(() => import('./App'))
 const PickupTracking = lazy(() => import('./PickupTracking').then(module => ({ default: module.PickupTracking })))
 
+const AuthorPage = lazy(() => import('./AuthorPage').then(module => ({ default: module.AuthorPage })))
+const showAuthor = new URLSearchParams(window.location.search).get('autor') === 'jair'
 const pickupToken = new URLSearchParams(window.location.hash.slice(1)).get('retiro')
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Suspense fallback={<p className="page-loading" role="status">Cargando Palatto…</p>}>
-      {pickupToken ? <PickupTracking token={pickupToken}/> : <App />}
+      {showAuthor ? <AuthorPage/> : pickupToken ? <PickupTracking token={pickupToken}/> : <App />}
     </Suspense>
   </StrictMode>,
 )

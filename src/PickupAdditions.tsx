@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 
 type RequestStatus = 'pending' | 'accepted' | 'rejected'
-type RequestSummary = { name: string; quantity: number; status: RequestStatus }
+type RequestSummary = { name: string | null; takeaway: boolean | null; quantity: number; status: RequestStatus }
 type Options = { canRequest: boolean; products: { id: string; name: string; price: number }[]; latest: RequestSummary | null }
-type KitchenRequest = { id: string; number: number; name: string; quantity: number }
+type KitchenRequest = { id: string; number: number; name: string | null; takeaway: boolean | null; quantity: number }
 
 function usePickupData<T>(rpc: string, token?: string) {
   const [data, setData] = useState<T>()
@@ -27,9 +27,10 @@ function usePickupData<T>(rpc: string, token?: string) {
   return { data, refresh: () => setVersion(value => value + 1) }
 }
 
-export function PickupAdditionForm({ token }: { token: string }) {
+export function PickupAdditionForm({ token, takeaway }: { token: string; takeaway: boolean }) {
   const { data, refresh } = usePickupData<Options>('pickup_addition_options', token)
   const [product, setProduct] = useState('')
+  const [service, setService] = useState('')
   const [quantity, setQuantity] = useState(1)
   const [sending, setSending] = useState(false)
   const [submitted, setSubmitted] = useState(false)
@@ -38,36 +39,47 @@ export function PickupAdditionForm({ token }: { token: string }) {
   useEffect(() => { if (latest?.status === 'pending') setSubmitted(false) }, [latest?.status])
   if (!data || (!data.canRequest && !latest)) return null
   return <section className="settings-card stack">
-    <h2>Agregar productos</h2>
-    {latest && <p role="status">{latest.quantity} × {latest.name} · {latest.status === 'pending' ? 'Pendiente de cocina' : latest.status === 'accepted' ? 'Aceptado' : 'No aceptado'}</p>}
+    <h2>Cambios del pedido</h2>
+    {latest && <p role="status">{requestLabel(latest)} · {latest.status === 'pending' ? 'Pendiente de cocina' : latest.status === 'accepted' ? 'Aceptado' : 'No aceptado'}</p>}
     {!data.canRequest && <p>El pedido ya no admite productos adicionales.</p>}
     {data.canRequest && latest?.status !== 'pending' && !submitted && <details>
-      <summary className="notification-category-summary pickup-addition-summary">Pedir un producto adicional <strong aria-hidden="true">+</strong></summary>
+      <summary className="notification-category-summary pickup-addition-summary">Editar pedido <strong aria-hidden="true">+</strong></summary>
       <form className="form-stack" onSubmit={async event => {
         event.preventDefault()
         if (!supabase || sending) return
         setSending(true)
         setError('')
         try {
-          const { error } = await supabase.rpc('request_pickup_addition', { p_token: token, p_product: product, p_quantity: quantity })
+          const { error } = await supabase.rpc('request_pickup_edit', { p_token: token, p_product: product || null, p_quantity: quantity || 1, p_takeaway: service === '' ? null : service === 'takeaway' })
           if (error) throw error
           setSubmitted(true)
           refresh()
         } catch (error) { setError((error as { message?: string }).message ?? 'No se pudo enviar la solicitud.') }
         finally { setSending(false) }
       }}>
-        <p>Cocina confirmará si puede añadirlo y si necesita más tiempo.</p>
-        <label>Producto<select required value={product} onChange={event => setProduct(event.target.value)}>
-          <option value="">Elige un producto</option>
+        <p>Cocina revisará tu solicitud y confirmará los cambios.</p>
+        <label>Servicio<select value={service} onChange={event => setService(event.target.value)}>
+          <option value="">Mantener {takeaway ? 'para llevar' : 'para servir'}</option>
+          <option value={takeaway ? 'serve' : 'takeaway'}>{takeaway ? 'Cambiar a para servir' : 'Cambiar a para llevar'}</option>
+        </select></label>
+        <label>Producto adicional<select value={product} onChange={event => setProduct(event.target.value)}>
+          <option value="">Sin producto adicional</option>
           {data.products.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
-        <label>Cantidad<input type="number" required min="1" max="10" step="1" value={quantity || ''} onChange={event => setQuantity(Number(event.target.value))}/></label>
-        <button className="btn btn-primary" disabled={sending || !product}>Enviar solicitud</button>
+        {product && <label>Cantidad<input type="number" required min="1" max="10" step="1" value={quantity || ''} onChange={event => setQuantity(Number(event.target.value))}/></label>}
+        <button className="btn btn-primary" disabled={sending || (!product && !service)}>Enviar solicitud</button>
       </form>
     </details>}
     {submitted && <p role="status">Solicitud enviada a cocina.</p>}
     {error && <p role="alert">{error}</p>}
   </section>
+}
+
+function requestLabel(request: Pick<RequestSummary, 'quantity' | 'name' | 'takeaway'>) {
+  return [
+    request.name ? request.quantity + ' × ' + request.name : '',
+    request.takeaway == null ? '' : request.takeaway ? 'Cambiar a para llevar' : 'Cambiar a para servir',
+  ].filter(Boolean).join(' · ')
 }
 
 function KitchenAddition({ request, refresh }: { request: KitchenRequest; refresh: () => void }) {
@@ -91,10 +103,10 @@ function KitchenAddition({ request, refresh }: { request: KitchenRequest; refres
   }
   return <form className="form-stack" onSubmit={event => { event.preventDefault(); void respond(true) }}>
     <h3>Pedido #{request.number}</h3>
-    <p>{request.quantity} × {request.name}</p>
+    <p>{requestLabel(request)}</p>
     <label>Minutos adicionales<input required type="number" min="0" max="120" step="1" value={minutes} onChange={event => setMinutes(Number(event.target.value))}/></label>
     <div className="pickup-addition-actions">
-      <button className="btn btn-primary" disabled={sending}>Aceptar y agregar</button>
+      <button className="btn btn-primary" disabled={sending}>Aceptar cambios</button>
       <button type="button" className="btn btn-ghost" disabled={sending} onClick={() => void respond(false)}>Rechazar</button>
     </div>
     {error && <p role="alert">{error}</p>}

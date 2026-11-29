@@ -36,7 +36,7 @@ export async function compressReceiptImage(file: File): Promise<File> {
   // Small files (< 180 KB) are already fast to upload and view.
   if (file.size <= 180 * 1024) return file
   try {
-    const maxDimension = 1600
+    const maxDimension = 1440
     let width = 0
     let height = 0
     let draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void
@@ -75,7 +75,7 @@ export async function compressReceiptImage(file: File): Promise<File> {
     draw(context, targetWidth, targetHeight)
 
     const targetType = file.type === 'image/png' ? 'image/webp' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg'
-    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, targetType, 0.82))
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, targetType, 0.78))
     if (!blob || blob.size >= file.size * 0.92) return file
     const ext = targetType === 'image/webp' ? 'webp' : 'jpg'
     const nextName = file.name.replace(/\.[^.]+$/, '') + `.${ext}`

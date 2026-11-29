@@ -2927,3 +2927,23 @@ dialog.native-dialog.dialog-large {
 .app-main[data-page='insumos'] .simple-supply-list { gap: 10px; margin-block: 14px; }
 .app-main[data-page='insumos'] .simple-spend-breakdown { margin-top: 16px; }
 .app-main[data-page='notificaciones'] .notification-list { gap: 10px; }
+
+.pickup-permission { justify-items: start; }
+.pickup-permission > svg, .pickup-ticket-heading > svg { color: var(--copper-dark); flex: 0 0 auto; }
+.pickup-permission .btn { width: 100%; }
+.pickup-ticket-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pickup-ticket .detail-total { margin: 0; }
+.pickup-credit { text-align: center; padding: 14px 0; color: var(--muted); }
+.pickup-credit a { color: var(--copper-dark); font-weight: 700; }
+.author-profile { justify-items: start; }
+.author-profile img { border-radius: 50%; object-fit: cover; object-position: center 30%; }
+.author-profile a { max-width: 100%; overflow-wrap: anywhere; }
+
+.reports-simple { display: grid; gap: clamp(14px, 3vw, 22px); }
+.reports-simple > * { margin-block: 0; min-width: 0; }
+.reports-simple .report-range-simple { display: flex; flex-wrap: wrap; gap: 4px; }
+.reports-simple .report-range-simple button { flex: 1 0 auto; }
+.payment-amounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.payment-amounts > div { padding: 10px; background: var(--surface-2); border-radius: 10px; }
+.payment-amounts dt { display: flex; align-items: center; gap: 5px; font-size: .78rem; color: var(--muted); }
+.payment-amounts dd { margin: 4px 0 0; font-weight: 750; font-variant-numeric: tabular-nums; }

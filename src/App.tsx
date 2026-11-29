@@ -833,6 +833,7 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
           </>}
           <div className="detail-total"><span>Total del pedido</span><strong>{money(owed)}</strong></div>
 
+          {order.mixed_payment && orderMovements.length > 0 && <PaymentAmounts movements={orderMovements}/>}
           {payments.length > 0 && <section className="split-summary">
             <div className="section-top"><h3>Cuenta dividida</h3><span className="pill">{displayNumber(payments.length)} {payments.length === 1 ? 'pago' : 'pagos'}</span></div>
             <ul className="split-list">
@@ -981,7 +982,7 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
     </div>
 
     {method === 'combinado' && <>
-      <label>Parte en efectivo ($)<input type="number" inputMode="decimal" min="0.01" max={(amount - 1) / 100} step="0.01" value={cashPart} onChange={event => setCashPart(event.target.value)} placeholder={(amount / 200).toFixed(2)} required/></label>
+      <label>Parte en efectivo ($)<input type="number" inputMode="decimal" min="0.01" max={(amount - 1) / 100} step="0.01" value={cashPart} onChange={event => setCashPart(event.target.value)} placeholder="2.00" required/></label>
       <div className="change-box"><span>Parte en transferencia</span><strong>{money(Math.max(0, amount - (Number.isFinite(cents(cashPart)) ? cents(cashPart) : 0)))}</strong></div>
     </>}
 
@@ -1141,7 +1142,8 @@ function ReceiptUpload({ app, value, onChange, title = 'Subir comprobante', hint
           try { onChange(await app.upload(file)) } catch (caught) { setError((caught as Error).message) } finally { setUploading(false) }
         }}/>
     </label>
-    {uploading && <p className="tiny center">Subiendo imagen…</p>}
+    {uploading && <p className="tiny center" role="status">Subiendo la imagen…</p>}
+    {value && !uploading && <p className="tiny center" role="status">Imagen subida correctamente.</p>}
     {error && <p className="alert alert-error">{error}</p>}
   </div>
 }
@@ -1647,6 +1649,15 @@ function CashMovementForm({ app, business, cashOnly, form, close }: { app: Resta
   </Modal>
 }
 
+function PaymentAmounts({ movements }: { movements: Movement[] }) {
+  const cash = movements.filter(entry => entry.method === 'efectivo').reduce((sum, entry) => sum + entry.amount, 0)
+  const transfer = movements.filter(entry => entry.method === 'transferencia').reduce((sum, entry) => sum + entry.amount, 0)
+  return <dl className="payment-amounts" aria-label="Importes del cobro">
+    <div><dt><Banknote size={16}/>Efectivo</dt><dd>{money(cash)}</dd></div>
+    <div><dt><CreditCard size={16}/>Transferencia</dt><dd>{money(transfer)}</dd></div>
+  </dl>
+}
+
 function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Restaurant; movement: Movement; close: () => void; onOrder: (id: string) => void; onReceipt: (photo: ReceiptPhoto) => void }) {
   const order = movement.order_id ? app.data.orders.find(item => item.id === movement.order_id) : undefined
   const actor = movement.actor ? app.data.profiles.find(person => person.id === movement.actor) : undefined
@@ -1683,6 +1694,7 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
         {order && <div><dt>Pedido</dt><dd>#{number(order.number)} · {order.customer}</dd></div>}
         {order && !showPaidTotal && <div><dt>Total del pedido</dt><dd>{money(orderTotal(order))}</dd></div>}
       </dl>
+      {order?.mixed_payment && orderCharges.length > 0 && <PaymentAmounts movements={orderCharges}/>}
       {orderCharges.length > 1 && <section aria-label="Desglose del cobro" className="stack">
         <h3>Desglose del cobro</h3>
         <dl className="movement-detail-list">
@@ -1867,7 +1879,7 @@ function ProductForm({ app, product, close }: { app: Restaurant; product: Produc
           catch (error) { app.setError(error instanceof Error ? error.message : 'No se pudo subir la foto.') }
           finally { setUploading(false) }
         }}/>
-        {uploading && <span className="tiny">Subiendo foto…</span>}
+        {uploading && <span className="tiny">Subiendo la foto…</span>}
       </label>
       <label>Nombre<input required maxLength={120} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} placeholder="Ej. Hamburguesa Palatto"/></label>
       <label>Precio ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" max="10000" required value={price} onChange={event => setPrice(event.target.value)}/></label>

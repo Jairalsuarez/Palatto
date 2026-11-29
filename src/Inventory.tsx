@@ -40,7 +40,7 @@ function AddSupplyExpense({ app, supplies, onSave, close }: { app: Restaurant; s
             finally { setUploading(false) }
           }}/>
       </label>
-      {uploading && <p className="tiny center">Subiendo factura…</p>}
+      {uploading && <p className="tiny center">Subiendo la foto de la factura…</p>}
       <label className="check-row"><input type="checkbox" checked={paid} onChange={event => setPaid(event.target.checked)}/>Ya está pagado</label>
       <button className="btn btn-primary btn-block" disabled={!name.trim() || value <= 0 || uploading}>Guardar insumo<Check size={18}/></button>
     </form>
@@ -62,7 +62,7 @@ export function Inventory({ app, openPhoto }: { app: Restaurant; openPhoto: (pho
 
   const { prefetchReceipts } = app
   useEffect(() => {
-    const paths = inventory.purchases.map(item => item.receipt).filter((value): value is string => Boolean(value))
+    const paths = inventory.purchases.map(item => item.receipt).filter((value): value is string => Boolean(value)).slice(0, 12)
     if (paths.length) void prefetchReceipts(paths)
   }, [inventory.purchases, prefetchReceipts])
 
@@ -70,6 +70,7 @@ export function Inventory({ app, openPhoto }: { app: Restaurant; openPhoto: (pho
     <div className="page-heading"><div><h1>Insumos</h1><p>Registra cada compra y marca si ya la pagaste. Los insumos no descuentan la caja: si sale dinero, regístralo como gasto o retiro.</p></div>{canEdit && <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={18}/>Agregar insumo</button>}</div>
     {inventory.error && <div className="alert alert-error" role="alert">{inventory.error}</div>}
     {inventory.notice && <div className="alert alert-success" role="status">{inventory.notice}</div>}
+    {inventory.loading ? <p className="page-loading" role="status">Cargando insumos…</p> : <>
     <div className="inventory-summary simple">
       <div className="inventory-stat"><div><small>Pagado</small><strong>{money(paidTotal)}</strong></div></div>
       <div className="inventory-stat"><div><small>Pendiente</small><strong>{money(pendingTotal)}</strong></div></div>
@@ -101,6 +102,7 @@ export function Inventory({ app, openPhoto }: { app: Restaurant; openPhoto: (pho
       })}
     </section>
     {paidBySupply.size > 0 && <section className="simple-spend-breakdown"><h2>Gastado por insumo</h2>{[...paidBySupply.entries()].sort((a,b)=>b[1]-a[1]).map(([id,total])=><div key={id}><span>{supplyById.get(id)?.name || 'Insumo'}</span><strong>{money(total)}</strong></div>)}</section>}
+    </>}
     {adding && <AddSupplyExpense app={app} supplies={inventory.supplies} onSave={inventory.registerPurchase} close={() => setAdding(false)}/>}
     {confirmPending && <Modal title="¿Cambiar a pendiente?" close={() => setConfirmPending(null)}><div className="form-stack"><p>La compra volverá a quedar pendiente. La caja no cambia porque los insumos no generan movimientos automáticos. ¿Estás de acuerdo?</p><div className="form-actions"><button className="btn btn-ghost" onClick={() => setConfirmPending(null)}>Cancelar</button><button className="btn btn-primary" disabled={inventory.busy} onClick={async () => { const ok = await inventory.updatePurchase(confirmPending, 'unpaid'); if (ok) setConfirmPending(null) }}><Check size={17}/>Sí, dejar pendiente</button></div></div></Modal>}
   </>

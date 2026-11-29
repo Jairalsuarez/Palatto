@@ -1,4 +1,4 @@
-import { MapPin } from 'lucide-react'
+import { Bell, CheckCircle2, Clock, MapPin, Package, Receipt } from 'lucide-react'
 import { PickupAdditionForm } from './PickupAdditions'
 import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
@@ -8,6 +8,8 @@ type Snapshot = {
   code: string
   status: 'preparing' | 'ready' | 'delivered'
   readyAt: string | null
+  expiresAt: string
+  takeaway: boolean
   amountDue: number
   paid: boolean
   items: { name: string; quantity: number }[] | null
@@ -36,6 +38,7 @@ export function PickupTracking({ token }: { token: string }) {
     setChoice(next)
   }
   useEffect(() => {
+    if (choice === null) return
     let active = true
     let refreshing = false
     async function refresh() {
@@ -55,7 +58,7 @@ export function PickupTracking({ token }: { token: string }) {
     const poller = window.setInterval(refresh, 15000)
     const clock = window.setInterval(() => setNow(Date.now()), 1000)
     return () => { active = false; window.clearInterval(poller); window.clearInterval(clock) }
-  }, [token])
+  }, [token, choice])
 
   const seconds = snapshot?.readyAt && snapshot.status === 'preparing'
     ? Math.max(0, Math.ceil((Date.parse(snapshot.readyAt) - now) / 1000)) : null
@@ -78,6 +81,30 @@ export function PickupTracking({ token }: { token: string }) {
     ).catch(() => sessionStorage.removeItem(tag))
   }, [choice, estimatedTimeReached, status, token])
 
+  if (choice === null) return <main className="pickup-tracking stack">
+    <section className="settings-card stack pickup-permission">
+      <Bell size={28} aria-hidden="true"/>
+      <h1>Activa las notificaciones</h1>
+      <p>Para una mejor experiencia, activa los avisos y te diremos cuándo está listo tu pedido mientras tengas abierta esta página.</p>
+      <button className="btn btn-primary" onClick={() => void choose(true)}>Activar notificaciones</button>
+      <button className="btn btn-ghost" onClick={() => void choose(false)}>Omitir</button>
+    </section>
+  </main>
+  const author = <footer className="pickup-credit">Creado por <a href="/?autor=jair">Jair Suárez ❤️</a></footer>
+  const expiresIn = snapshot ? Math.max(0, Math.ceil((Date.parse(snapshot.expiresAt) - now) / 60000)) : 0
+  if (snapshot?.status === 'delivered' && expiresIn > 0) return <main className="pickup-tracking stack">
+    <section className="settings-card stack pickup-permission">
+      <CheckCircle2 size={32} aria-hidden="true"/>
+      <h1>Gracias por comprar en My Palatto</h1>
+      <p>El enlace se cierra 10 minutos después de la entrega. Quedan {expiresIn} min.</p>
+    </section>
+    {author}
+  </main>
+  if (snapshot === null || (snapshot && expiresIn === 0)) return <main className="pickup-tracking stack">
+    <h1>El enlace ya no está disponible</h1>
+    <p>Gracias por comprar en My Palatto.</p>
+    {author}
+  </main>
   const amount = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' })
   return <main className="pickup-tracking stack">
     <header className="pickup-brand">
@@ -87,31 +114,26 @@ export function PickupTracking({ token }: { token: string }) {
     <h1>{snapshot ? 'Pedido #' + snapshot.number : 'Seguimiento de pedido'}</h1>
     {error && <p role="status">No pudimos actualizar el pedido. Volveremos a intentarlo.</p>}
     {snapshot === undefined && !error && <p>Cargando pedido…</p>}
-    {snapshot === null && <p>El enlace ya no está disponible. Pide uno nuevo a Palatto.</p>}
     {snapshot && <>
-      {choice === null && 'Notification' in window && snapshot.status !== 'delivered' && <section className="settings-card stack">
-        <h2>¿Quieres recibir avisos del pedido?</h2>
-        <p>Te avisaremos mientras mantengas abierto el seguimiento.</p>
-        <button type="button" className="btn btn-primary" onClick={() => void choose(true)}>Activar avisos</button>
-        <button type="button" className="btn btn-ghost" onClick={() => void choose(false)}>Omitir</button>
-      </section>}
-      <section className="settings-card stack">
-        <h2>{snapshot.status === 'ready' ? 'Listo para retirar' : snapshot.status === 'delivered' ? 'Entregado' : 'En preparación'}</h2>
+      <section className="settings-card stack pickup-ticket">
+        <div className="pickup-ticket-heading"><Package size={21} aria-hidden="true"/><h2>{snapshot.status === 'ready' ? 'Listo para retirar' : snapshot.status === 'delivered' ? 'Entregado' : 'En preparación'}</h2></div>
+        <p className="muted">{snapshot.takeaway ? 'Para llevar' : 'Para servir'}</p>
         {seconds !== null && (seconds > 0
-          ? <p>Tiempo estimado restante <strong>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</strong></p>
+          ? <p className="pickup-ticket-heading"><Clock size={17} aria-hidden="true"/>Tiempo restante <strong>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</strong></p>
           : <p>Se cumplió el tiempo estimado. Estamos esperando la confirmación de cocina.</p>)}
         <div className="detail-total"><span>Código de retiro</span><strong>{snapshot.code}</strong></div>
         <div className="detail-total"><span>{snapshot.paid ? 'Pagado · Saldo pendiente' : 'Total pendiente'}</span><strong>{amount.format(snapshot.amountDue / 100)}</strong></div>
       </section>
       <section className="settings-card stack">
-        <h2>Tu pedido</h2>
+        <div className="pickup-ticket-heading"><Receipt size={20} aria-hidden="true"/><h2>Tu pedido</h2></div>
         <ul>{snapshot.items?.map((item, index) => <li key={index}>{item.quantity} × {item.name}</li>)}</ul>
       </section>
-      <PickupAdditionForm token={token}/>
+      <PickupAdditionForm token={token} takeaway={snapshot.takeaway}/>
     </>}
     <section className="settings-card stack">
       <h2>Retira en My Palatto</h2>
       <a className="btn btn-ghost" href="https://www.google.com/maps/place/My+Palatto/@-0.8983292,-79.4919345,17z/data=!4m6!3m5!1s0x902b490053edb47d:0x188f7127ef0b08f3!8m2!3d-0.8983292!4d-79.4893596!16s%2Fg%2F11lzslgb_v" target="_blank" rel="noopener noreferrer"><MapPin size={18}/>Ver ubicación en Google Maps</a>
     </section>
+    {author}
   </main>
 }
