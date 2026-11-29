@@ -1481,11 +1481,6 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
     }
   }
 
-  function openMovement(movement: Movement) {
-    if (movement.order_id) { onOrder(movement.order_id); return }
-    setSelected(movement)
-  }
-
   return <>
     <div className="subpage-bar">
       <button className="back-button" onClick={back} aria-label="Volver"><ChevronLeft size={22}/><span>Volver</span></button>
@@ -1563,7 +1558,7 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
               return <Fragment key={movement.id}>
                 {(archived || movementSort === 'recientes') && date !== previousDate && <li className="movement-date-separator"><span>{archived ? historyGroupLabel(date, grouping) : movementDayLabel(date)}</span></li>}
                 <li className="movement">
-                  <button type="button" className="movement-open" onClick={() => openMovement(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
+                  <button type="button" className="movement-open" onClick={() => setSelected(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
                     <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowUpRight size={18}/> : <ArrowRight size={18}/>}</span>
                     <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)}{cashOnly ? ' · Efectivo' : ` · ${movement.method === 'efectivo' ? 'Efectivo' : 'Transferencia'}`}</small>{(() => { const actor = app.data.profiles.find(person => person.id === movement.actor); return actor ? <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small> : null })()}</div>
                     {photo && <span className="movement-photo-indicator" title="Tiene foto adjunta" aria-hidden="true"><ImageIcon size={16}/></span>}
@@ -1658,6 +1653,7 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
         <div><dt>Fecha</dt><dd>{dateTime(movement.created_at)}</dd></div>
         {actor && <div><dt>Registrado por</dt><dd>{actor.name}</dd></div>}
         {order && <div><dt>Pedido</dt><dd>#{number(order.number)} · {order.customer}</dd></div>}
+        {order && <div><dt>Total del pedido</dt><dd>{money(orderTotal(order))}</dd></div>}
       </dl>
       {order && <button className="btn btn-primary btn-block" onClick={() => { close(); onOrder(order.id) }}><Receipt size={17}/>Ver pedido #{number(order.number)}</button>}
       {photo && <div className="receipt-attachment-card">
@@ -1725,7 +1721,7 @@ function DailySummary({ app, onCash, onOrder, openPhoto }: { app: Restaurant; on
               }
             : null
           return <div className="movement" key={movement.id}>
-            <button type="button" className="movement-open" onClick={() => movement.order_id ? onOrder(movement.order_id) : setSelected(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
+            <button type="button" className="movement-open" onClick={() => setSelected(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
               <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowDownLeft size={17}/> : <ArrowUpRight size={17}/>}</span>
               <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)} · {movement.method === 'efectivo' ? 'Efectivo' : 'Transferencia'}</small>{(() => { const actor = app.data.profiles.find(person => person.id === movement.actor); return actor ? <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small> : null })()}</div>
               {photo && <span className="movement-photo-indicator" title="Tiene foto adjunta" aria-hidden="true"><ImageIcon size={16}/></span>}
