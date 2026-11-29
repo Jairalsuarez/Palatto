@@ -2808,6 +2808,7 @@ dialog.native-dialog.dialog-large {
 .order-header-clock .prep-clock-group { gap: 4px; color: var(--copper-dark); }
 .order-header-clock .prep-clock { width: 25px; height: 25px; }
 .order-header-clock .prep-clock-icon { width: 11px; height: 11px; }
+.order-header-clock .prep-clock-reading b { font-size: 1.08rem; }
 .order-header-clock .prep-clock-reading small { display: none; }
 .order-card .order-foot-actions { display: flex; width: 100%; flex-wrap: nowrap; gap: 5px; }
 .order-card .order-foot-actions > .btn { flex: 1 1 0; min-width: 0; padding-inline: 4px; gap: 4px; min-height: 44px; white-space: nowrap; font-size: .75rem; }
@@ -2841,7 +2842,7 @@ dialog.native-dialog.dialog-large {
   justify-items: center;
   gap: 4px;
   width: 90px;
-  margin: 0 14px 5px 0;
+  margin: 0 14px 0 0;
 }
 .order-card-pickup .order-pickup-code { white-space: nowrap; }
 .order-card-pickup .pickup-share-action { width: 32px; height: 32px; }
