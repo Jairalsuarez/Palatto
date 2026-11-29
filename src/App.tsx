@@ -559,7 +559,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
       {canTakeOrders(app.role) && <button className="home-new" onClick={onNew} aria-label="Nuevo pedido"><Plus size={20}/></button>}
     </div>
 
-    {canKitchen(app.role) && <KitchenAdditions/>}
+    {canKitchen(app.role) && <KitchenAdditions openOrder={setDetail}/>}
     <SalesHero app={app} onDrinks={onDrinks} onSummary={onSummary} onCash={onCash}/>
     <div className="toolbar">
       <div className="segmented" role="group" aria-label="Filtrar pedidos">
@@ -825,6 +825,7 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
             </li>)}
           </ul>
 
+          {canKitchen(app.role) && <KitchenAdditions orderId={order.id}/>}
           {order.notes && <p className="detail-note">{order.notes}</p>}
 
           {!!order.adjustment && <>

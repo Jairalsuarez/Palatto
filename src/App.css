@@ -2959,3 +2959,8 @@ dialog.native-dialog.dialog-large {
 .pickup-customer-total small { color: var(--muted); }
 .pickup-customer-card > .settings-card { padding: 0; border: 0; background: transparent; }
 .pickup-customer-card > .settings-card > h2 { display: none; }
+
+.pickup-service-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); font-weight: 700; }
+.pickup-product-picker { display: grid; gap: 5px; max-height: min(220px, 32dvh); overflow: auto; }
+.pickup-product-picker > button { min-height: 44px; }
+.pickup-product-picker > button[aria-pressed="true"] { border-color: var(--copper); background: var(--copper-soft); }
