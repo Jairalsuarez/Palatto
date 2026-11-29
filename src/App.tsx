@@ -1393,7 +1393,21 @@ function ProductPicker({ app, selected, add }: { app: Restaurant; selected: Item
 
 /* ----------------------------------------------------------------- Cajas */
 
+function MovementAmount({ movement, order }: { movement: Movement; order?: Order }) {
+  const orderAmount = movement.kind === 'cobro' && order?.paid ? orderTotal(order) : null
+  if (orderAmount !== null && orderAmount !== movement.amount) {
+    return <span className="movement-amount-with-total">
+      <b>{money(orderAmount)}</b>
+      <small>Total cobrado · {money(movement.amount)} en este movimiento</small>
+    </span>
+  }
+  return <b className={movement.amount < 0 ? 'negative' : 'positive'}>
+    {movement.amount < 0 ? '−' : '+'}{money(Math.abs(movement.amount))}
+  </b>
+}
+
 function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Restaurant; back: () => void; business?: Business; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
+  const ordersById = useMemo(() => new Map(app.data.orders.map(order => [order.id, order])), [app.data.orders])
   const [form, setForm] = useState<'ingreso' | 'gasto' | 'retiro' | null>(null)
   const [selected, setSelected] = useState<Movement | null>(null)
   const archiveBefore = shiftDay(dayKey(new Date()), -6)
@@ -1540,7 +1554,7 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
                     <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowUpRight size={18}/> : <ArrowRight size={18}/>}</span>
                     <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)}{cashOnly ? ' · Efectivo' : ` · ${movement.method === 'efectivo' ? 'Efectivo' : 'Transferencia'}`}</small>{(() => { const actor = app.data.profiles.find(person => person.id === movement.actor); return actor ? <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small> : null })()}</div>
                     {photo && <span className="movement-photo-indicator" title="Tiene foto adjunta" aria-hidden="true"><ImageIcon size={16}/></span>}
-                    <b className={movement.amount < 0 ? 'negative' : 'positive'}>{movement.amount > 0 ? '+' : '−'}{money(Math.abs(movement.amount))}</b>
+                    <MovementAmount movement={movement} order={movement.order_id ? ordersById.get(movement.order_id) : undefined}/>
                   </button>
                 </li>
               </Fragment>
@@ -1614,6 +1628,8 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
   const orderCharges = order && movement.kind === 'cobro'
     ? app.data.movements.filter(entry => entry.order_id === order.id && entry.kind === 'cobro')
     : []
+  const paidTotal = movement.kind === 'cobro' && order?.paid ? orderTotal(order) : null
+  const showPaidTotal = paidTotal !== null && paidTotal !== movement.amount
   const recordedTotal = orderCharges.reduce((sum, entry) => sum + entry.amount, 0)
   const photo: ReceiptPhoto | null = movement.receipt
     ? {
@@ -1626,16 +1642,17 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
   return <Modal title={movementKindLabel(movement.kind)} close={close} page>
     <div className="movement-detail">
       <div className={`movement-detail-total ${movement.amount < 0 ? 'negative' : 'positive'}`}>
-        <small>{movement.amount < 0 ? 'Salida de caja' : 'Entrada a caja'}</small>
-        <strong>{movement.amount < 0 ? '−' : '+'}{money(Math.abs(movement.amount))}</strong>
+        <small>{showPaidTotal ? 'Total cobrado del pedido' : movement.amount < 0 ? 'Salida de caja' : 'Entrada a caja'}</small>
+        <strong>{showPaidTotal ? money(paidTotal) : (movement.amount < 0 ? '−' : '+') + money(Math.abs(movement.amount))}</strong>
       </div>
       <dl className="movement-detail-list">
+        {showPaidTotal && <div><dt>Importe de este movimiento</dt><dd>{money(movement.amount)}</dd></div>}
         <div><dt>Motivo</dt><dd>{movement.reason}</dd></div>
         <div><dt>Medio de pago</dt><dd><PaymentMethodTag method={movement.method}/></dd></div>
         <div><dt>Fecha</dt><dd>{dateTime(movement.created_at)}</dd></div>
         {actor && <div><dt>Registrado por</dt><dd>{actor.name}</dd></div>}
         {order && <div><dt>Pedido</dt><dd>#{number(order.number)} · {order.customer}</dd></div>}
-        {order && <div><dt>Total del pedido</dt><dd>{money(orderTotal(order))}</dd></div>}
+        {order && !showPaidTotal && <div><dt>Total del pedido</dt><dd>{money(orderTotal(order))}</dd></div>}
       </dl>
       {orderCharges.length > 1 && <section aria-label="Desglose del cobro" className="stack">
         <h3>Desglose del cobro</h3>
@@ -1664,6 +1681,7 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
 
 const reportDate = (value: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value))
 function DailySummary({ app, onCash, onOrder, openPhoto }: { app: Restaurant; onCash: (business: Business) => void; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
+  const ordersById = useMemo(() => new Map(app.data.orders.map(order => [order.id, order])), [app.data.orders])
   const [selected, setSelected] = useState<Movement | null>(null)
   const now = new Date()
   const summary = analyze(app.data.orders, app.data.products, 'hoy', now, paymentTimes(app.data.movements), app.data.order_payments, app.data.movements)
@@ -1717,7 +1735,7 @@ function DailySummary({ app, onCash, onOrder, openPhoto }: { app: Restaurant; on
               <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowDownLeft size={17}/> : <ArrowUpRight size={17}/>}</span>
               <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)} · {movement.method === 'efectivo' ? 'Efectivo' : 'Transferencia'}</small>{(() => { const actor = app.data.profiles.find(person => person.id === movement.actor); return actor ? <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small> : null })()}</div>
               {photo && <span className="movement-photo-indicator" title="Tiene foto adjunta" aria-hidden="true"><ImageIcon size={16}/></span>}
-              <b className={movement.amount < 0 ? 'negative' : 'positive'}>{movement.amount < 0 ? '−' : '+'}{money(Math.abs(movement.amount))}</b>
+              <MovementAmount movement={movement} order={movement.order_id ? ordersById.get(movement.order_id) : undefined}/>
             </button>
           </div>
         })}
