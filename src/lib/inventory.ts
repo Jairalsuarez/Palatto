@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { canWrite } from './domain'
 import type { Profile, Role } from './domain'
@@ -141,11 +141,13 @@ export function useInventory(profile: Profile | null, role: Role) {
   const [supplies, setSupplies] = useState<Supply[]>([])
   const [movements, setMovements] = useState<SupplyMovement[]>([])
   const [purchases, setPurchases] = useState<SupplyPurchase[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loadedFor, setLoadedFor] = useState<string | null>(null)
+  const loadVersion = useRef(0)
+  const profileId = profile?.id ?? null
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [source, setSource] = useState<'supabase' | 'local'>('local')
+  const [source, setSource] = useState<'supabase' | 'local'>(supabase ? 'supabase' : 'local')
   const [setupNeeded, setSetupNeeded] = useState(false)
   const [purchaseSetupNeeded, setPurchaseSetupNeeded] = useState(false)
 
@@ -154,17 +156,14 @@ export function useInventory(profile: Profile | null, role: Role) {
     setMovements(readLocal<SupplyMovement[]>(MOVEMENT_KEY, []))
     setPurchases(readLocal<SupplyPurchase[]>(PURCHASE_KEY, []))
     setSource('local')
-    setLoading(false)
   }, [])
 
   const load = useCallback(async () => {
-    if (!profile) { setLoading(false); return }
-    if (!supabase) { loadLocal(); return }
-    setLoading(true)
-    const probe = await supabase.from('supplies').select('id').limit(1)
-    if (probe.error) {
-      if (probe.error.code === 'PGRST205' || probe.error.code === '42P01') setSetupNeeded(true)
+    const version = ++loadVersion.current
+    if (!profileId) return
+    if (!supabase) {
       loadLocal()
+      setLoadedFor(profileId)
       return
     }
     const [supplyResult, movementResult, purchaseResult] = await Promise.all([
@@ -172,9 +171,16 @@ export function useInventory(profile: Profile | null, role: Role) {
       supabase.from('supply_movements').select('*').order('created_at', { ascending: false }).limit(300),
       supabase.from('supply_purchases').select('*').order('created_at', { ascending: false }).limit(300),
     ])
+    if (version !== loadVersion.current) return
     if (supplyResult.error || movementResult.error) {
-      setError(supplyResult.error?.message || movementResult.error?.message || 'No se pudo cargar el inventario.')
-      loadLocal()
+      const missing = supplyResult.error?.code === 'PGRST205' || supplyResult.error?.code === '42P01'
+      if (missing) {
+        setSetupNeeded(true)
+        loadLocal()
+      } else {
+        setError(supplyResult.error?.message || movementResult.error?.message || 'No se pudo cargar el inventario.')
+      }
+      setLoadedFor(profileId)
       return
     }
     setSupplies((supplyResult.data as Supply[]).map(row => ({
@@ -190,7 +196,6 @@ export function useInventory(profile: Profile | null, role: Role) {
         setPurchases([])
       } else {
         setError(purchaseResult.error.message)
-        setPurchases([])
       }
     } else {
       setPurchaseSetupNeeded(false)
@@ -198,11 +203,46 @@ export function useInventory(profile: Profile | null, role: Role) {
     }
     setSource('supabase')
     setSetupNeeded(false)
-    setLoading(false)
-  }, [loadLocal, profile])
+    setLoadedFor(profileId)
+  }, [loadLocal, profileId])
 
   // oxlint-disable-next-line react/set-state-in-effect -- inventory is loaded asynchronously from Supabase or local storage
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    if (!profileId) {
+      ++loadVersion.current
+      setLoadedFor(null)
+      setSupplies([])
+      setMovements([])
+      setPurchases([])
+      return
+    }
+    setError('')
+    setNotice('')
+    setSupplies([])
+    setMovements([])
+    setPurchases([])
+    const sync = () => { void load().catch(() => setError('No se pudo actualizar Insumos.')) }
+    sync()
+    if (!supabase) return
+    let timer: number | undefined
+    const schedule = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(sync, 350)
+    }
+    const channel = supabase.channel('inventory:' + profileId)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'supplies' }, schedule)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'supply_purchases' }, schedule)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'supply_movements' }, schedule)
+      .subscribe()
+    const onVisible = () => { if (!document.hidden) sync() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      ++loadVersion.current
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      void supabase?.removeChannel(channel)
+    }
+  }, [load, profileId])
 
   useEffect(() => {
     if (!notice) return
@@ -349,7 +389,7 @@ export function useInventory(profile: Profile | null, role: Role) {
         paid: input.paid, received: input.received, reason: input.supplier.trim() || undefined,
       })
       await load()
-      setNotice(input.paid ? 'Compra registrada como pagada. El pago no afecta la caja.' : 'Compra pendiente registrada.')
+      setNotice(input.paid ? 'Compra registrada como pagada.' : 'Compra pendiente registrada.')
       return true
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'No se pudo registrar la compra.'); return false }
     finally { setBusy(false) }
@@ -381,14 +421,17 @@ export function useInventory(profile: Profile | null, role: Role) {
       const activity = action === 'paid' ? 'supply_purchase_paid' : action === 'unpaid' ? 'supply_purchase_pending' : 'supply_purchase_received'
       void notifyActivity(activity, { actorName: actorName(), paid: action === 'paid' })
       await load()
-      setNotice(action === 'paid' ? 'Compra marcada como pagada. El pago no afecta la caja.' : action === 'unpaid' ? 'Compra devuelta a pendiente.' : 'Compra marcada como recibida y stock actualizado.')
+      setNotice(action === 'paid' ? 'Compra marcada como pagada.' : action === 'unpaid' ? 'Compra devuelta a pendiente.' : 'Compra marcada como recibida y stock actualizado.')
       return true
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'No se pudo actualizar la compra.'); return false }
     finally { setBusy(false) }
   }
 
   return {
-    supplies, movements, purchases, loading, busy, error, notice, source, setupNeeded, purchaseSetupNeeded,
+    supplies: loadedFor === profileId ? supplies : [],
+    movements: loadedFor === profileId ? movements : [],
+    purchases: loadedFor === profileId ? purchases : [],
+    loading: Boolean(profileId && loadedFor !== profileId), busy, error, notice, source, setupNeeded, purchaseSetupNeeded,
     setError, setNotice, saveSupply, registerMovement, registerPurchase, updatePurchase, reload: load,
   }
 }

@@ -2978,3 +2978,14 @@ dialog.native-dialog.dialog-large {
   line-height: 1.2;
 }
 .order-pickup-request svg { flex: 0 0 auto; }
+
+.inventory-purchases { display: grid; gap: 13px; }
+.inventory-purchases > :is(.page-heading, .inventory-summary, .simple-supply-list, .simple-spend-breakdown) { margin-block: 0; }
+.inventory-purchases .inventory-summary { max-width: none; }
+.inventory-purchases .inventory-stat { background: var(--surface); }
+.inventory-purchases .inventory-stat:first-child { border-color: color-mix(in oklab, var(--green) 26%, var(--line)); }
+.inventory-purchases .inventory-stat:nth-child(2) { border-color: color-mix(in oklab, var(--amber) 26%, var(--line)); }
+.inventory-filters > button { flex: 1 1 0; min-height: 42px; }
+.inventory-purchases .simple-supply-row { border-radius: 13px; }
+.inventory-purchases .simple-spend-breakdown > summary { min-height: 44px; padding: 10px 0; font-weight: 750; cursor: pointer; }
+.inventory-purchases .pending-actions select { min-height: 39px; }

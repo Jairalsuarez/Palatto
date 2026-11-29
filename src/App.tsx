@@ -1,3 +1,4 @@
+import { useInventory } from './lib/inventory'
 import { KitchenAdditions, usePendingPickupOrders } from './PickupAdditions'
 import { supabase } from './lib/supabase'
 import { notificationActions, normalizePreferences, type NotificationPreferences } from '../supabase/functions/_shared/notificationPreferences'
@@ -109,6 +110,7 @@ function Login({ app }: { app: Restaurant }) {
 
 export default function App() {
   const app = useRestaurant()
+  const inventory = useInventory(app.profile, app.role)
   const [installPrompt, setInstallPrompt] = useState<Event | null>(null)
   const [installed, setInstalled] = useState(false)
   const [updateAvailable, setUpdateAvailable] = useState(false)
@@ -475,7 +477,7 @@ export default function App() {
       {page === 'bebidas' && <DrinksSalesPage app={app} back={back}/>}
       {page === 'notificaciones' && <Notifications app={app} back={back} onOrder={openOrder}/>}
       {(page === 'reportes' || page === 'insumos') && <Suspense fallback={<p className="page-loading" role="status">Cargando…</p>}>
-        {page === 'reportes' ? <Reports app={app}/> : <Inventory app={app} openPhoto={openPhoto}/>}
+        {page === 'reportes' ? <Reports app={app}/> : <Inventory app={app} inventory={inventory} openPhoto={openPhoto}/>}
       </Suspense>}
       {page === 'nuevo' && canTakeOrders(app.role) && <OrderEditor key={editing?.id || 'new'} app={app} order={editing} back={back} done={finishOrder} pay={paySaved}/>}
       {page === 'cajas' && cashBusiness

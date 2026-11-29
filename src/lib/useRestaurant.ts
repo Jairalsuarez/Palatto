@@ -107,7 +107,11 @@ export function useRestaurant() {
         };
         load();
         const { data: listener } = supabase.auth.onAuthStateChange(() => { setTimeout(load, 0); });
-        const channel = supabase.channel('restaurant').on('postgres_changes', { event: '*', schema: 'public' }, scheduleLoad).subscribe();
+        const channel = supabase.channel('restaurant');
+        for (const table of ['profiles', 'products', 'orders', 'shifts', 'movements', 'order_payments', 'audits', 'app_settings', 'notifications']) {
+            channel.on('postgres_changes', { event: '*', schema: 'public', table }, scheduleLoad);
+        }
+        channel.subscribe();
         const refreshVisible = () => { if (!document.hidden) load(); };
         document.addEventListener('visibilitychange', refreshVisible);
         const timer = setInterval(refreshVisible, 30000);

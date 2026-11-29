@@ -6,10 +6,10 @@ import type { ReceiptPhoto } from './lib/receipts'
 import type { FormEvent } from 'react'
 import type { Restaurant } from './lib/useRestaurant'
 import { canWrite, cents, displayNumber, displayNumericText, money } from './lib/domain'
-import { useInventory } from './lib/inventory'
+import type { useInventory } from './lib/inventory'
 import type { Supply, SupplyPurchaseInput } from './lib/inventory'
 
-function AddSupplyExpense({ app, supplies, onSave, close }: { app: Restaurant; supplies: Supply[]; onSave: (input: SupplyPurchaseInput) => Promise<boolean>; close: () => void }) {
+function AddSupplyExpense({ app, supplies, onSave, close, saving }: { app: Restaurant; supplies: Supply[]; saving: boolean; onSave: (input: SupplyPurchaseInput) => Promise<boolean>; close: () => void }) {
   const [name, setName] = useState('')
   const [amount, setAmount] = useState('')
   const [paid, setPaid] = useState(false)
@@ -21,15 +21,15 @@ function AddSupplyExpense({ app, supplies, onSave, close }: { app: Restaurant; s
   return <Modal title="Agregar insumo" close={close}>
     <form className="form-stack" onSubmit={async (event: FormEvent) => {
       event.preventDefault()
-      if (value <= 0 || !name.trim()) return
+      if (saving || uploading || value <= 0 || !name.trim()) return
       if (await onSave({ supply_id: supply?.id || '', supply_name: name.trim(), quantity: 1, unit_cost: value, supplier: '', paid, payment_method: paid ? method : null, received: false, receipt })) close()
     }}>
-      <label>Título<input autoFocus required maxLength={120} list="supply-name-options" value={name} onChange={event => setName(event.target.value)} placeholder="Ej. Papa"/></label>
+      <label>Insumo<input autoFocus required maxLength={120} list="supply-name-options" value={name} onChange={event => setName(event.target.value)} placeholder="Ej. Papa"/></label>
       <datalist id="supply-name-options">{supplies.filter(item => item.active).map(item => <option key={item.id} value={item.name}/>)}</datalist>
       <label>Valor ($)<input required type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00"/></label>
       {paid && <label>Se pagó con<select value={method} onChange={event => setMethod(event.target.value as 'efectivo' | 'transferencia')}><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option></select></label>}
       <label className={receipt ? 'upload-box done' : 'upload-box'}>
-        {receipt ? <><Check size={20}/><strong>Factura lista</strong><span>Toca para cambiarla</span></> : <><Receipt size={20}/><strong>Subir factura</strong><span>Opcional · foto o archivo</span></>}
+        {receipt ? <><Check size={20}/><strong>Factura cargada</strong><span>Toca para cambiarla</span></> : <><Receipt size={20}/><strong>Subir factura</strong><span>Opcional · foto o archivo</span></>}
         <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} aria-label="Factura de la compra"
           onChange={async event => {
             const file = event.target.files?.[0]
@@ -42,13 +42,18 @@ function AddSupplyExpense({ app, supplies, onSave, close }: { app: Restaurant; s
       </label>
       {uploading && <p className="tiny center">Subiendo la foto de la factura…</p>}
       <label className="check-row"><input type="checkbox" checked={paid} onChange={event => setPaid(event.target.checked)}/>Ya está pagado</label>
-      <button className="btn btn-primary btn-block" disabled={!name.trim() || value <= 0 || uploading}>Guardar insumo<Check size={18}/></button>
+      <button className="btn btn-primary btn-block" disabled={saving || !name.trim() || value <= 0 || uploading}>{saving ? 'Guardando…' : 'Guardar insumo'}<Check size={18}/></button>
     </form>
   </Modal>
 }
 
-export function Inventory({ app, openPhoto }: { app: Restaurant; openPhoto: (photo: ReceiptPhoto) => void }) {
-  const inventory = useInventory(app.profile, app.role)
+export function Inventory({ app, inventory, openPhoto }: {
+  app: Restaurant
+  inventory: ReturnType<typeof useInventory>
+  openPhoto: (photo: ReceiptPhoto) => void
+}) {
+  const [filter, setFilter] = useState<'todos' | 'pendientes' | 'pagados'>('todos')
+  const [limit, setLimit] = useState(30)
   const [adding, setAdding] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState<Record<string, 'efectivo' | 'transferencia'>>({})
   const [confirmPending, setConfirmPending] = useState<string | null>(null)
@@ -60,14 +65,16 @@ export function Inventory({ app, openPhoto }: { app: Restaurant; openPhoto: (pho
   const pendingTotal = pending.reduce((sum, item) => sum + item.total_amount, 0)
   const paidBySupply = paid.reduce((totals, item) => totals.set(item.supply_id, (totals.get(item.supply_id) || 0) + item.total_amount), new Map<string, number>())
 
+  const visible = filter === 'pendientes' ? pending : filter === 'pagados' ? paid : inventory.purchases
+
   const { prefetchReceipts } = app
   useEffect(() => {
     const paths = inventory.purchases.map(item => item.receipt).filter((value): value is string => Boolean(value)).slice(0, 12)
     if (paths.length) void prefetchReceipts(paths)
   }, [inventory.purchases, prefetchReceipts])
 
-  return <>
-    <div className="page-heading"><div><h1>Insumos</h1><p>Registra cada compra y marca si ya la pagaste. Los insumos no descuentan la caja: si sale dinero, regístralo como gasto o retiro.</p></div>{canEdit && <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={18}/>Agregar insumo</button>}</div>
+  return <div className="inventory-purchases">
+    <div className="page-heading"><div><h1>Insumos</h1></div>{canEdit && <button className="btn btn-primary" disabled={inventory.loading || inventory.busy} onClick={() => setAdding(true)}><Plus size={18}/>Agregar insumo</button>}</div>
     {inventory.error && <div className="alert alert-error" role="alert">{inventory.error}</div>}
     {inventory.notice && <div className="alert alert-success" role="status">{inventory.notice}</div>}
     {inventory.loading ? <p className="page-loading" role="status">Cargando insumos…</p> : <>
@@ -76,8 +83,13 @@ export function Inventory({ app, openPhoto }: { app: Restaurant; openPhoto: (pho
       <div className="inventory-stat"><div><small>Pendiente</small><strong>{money(pendingTotal)}</strong></div></div>
       <div className="inventory-stat"><div><small>Compras</small><strong>{displayNumber(inventory.purchases.length)}</strong></div></div>
     </div>
+    <div className="segmented inventory-filters" role="group" aria-label="Estado de las compras">
+      {([['todos', 'Todas'], ['pendientes', 'Pendientes'], ['pagados', 'Pagadas']] as const).map(([key, label]) =>
+        <button type="button" key={key} className={filter === key ? 'active' : ''} aria-pressed={filter === key} onClick={() => { setFilter(key); setLimit(30) }}>{label}</button>
+      )}
+    </div>
     <section className="simple-supply-list" aria-label="Lista de insumos">
-      {!inventory.purchases.length ? <div className="empty"><h3>Aún no hay insumos</h3><p>Agrega uno con su nombre y valor.</p></div> : inventory.purchases.map(item => {
+      {!visible.length ? inventory.error ? null : <div className="empty"><h3>{filter === 'todos' ? 'Aún no hay compras' : filter === 'pendientes' ? 'Sin compras pendientes' : 'Sin compras pagadas'}</h3></div> : visible.slice(0, limit).map(item => {
         const name = supplyById.get(item.supply_id)?.name || 'Insumo'
         const fileName = item.receipt ? receiptName(item.receipt, `factura-${name}`) : ''
         return <article className="simple-supply-row" key={item.id}>
@@ -101,9 +113,10 @@ export function Inventory({ app, openPhoto }: { app: Restaurant; openPhoto: (pho
         </article>
       })}
     </section>
-    {paidBySupply.size > 0 && <section className="simple-spend-breakdown"><h2>Gastado por insumo</h2>{[...paidBySupply.entries()].sort((a,b)=>b[1]-a[1]).map(([id,total])=><div key={id}><span>{supplyById.get(id)?.name || 'Insumo'}</span><strong>{money(total)}</strong></div>)}</section>}
+    {visible.length > limit && <button type="button" className="btn btn-ghost" onClick={() => setLimit(count => count + 30)}>Ver más compras</button>}
+    {paidBySupply.size > 0 && <details className="simple-spend-breakdown"><summary>Total pagado por insumo</summary>{[...paidBySupply.entries()].sort((a,b)=>b[1]-a[1]).map(([id,total])=><div key={id}><span>{supplyById.get(id)?.name || 'Insumo'}</span><strong>{money(total)}</strong></div>)}</details>}
     </>}
-    {adding && <AddSupplyExpense app={app} supplies={inventory.supplies} onSave={inventory.registerPurchase} close={() => setAdding(false)}/>}
-    {confirmPending && <Modal title="¿Cambiar a pendiente?" close={() => setConfirmPending(null)}><div className="form-stack"><p>La compra volverá a quedar pendiente. La caja no cambia porque los insumos no generan movimientos automáticos. ¿Estás de acuerdo?</p><div className="form-actions"><button className="btn btn-ghost" onClick={() => setConfirmPending(null)}>Cancelar</button><button className="btn btn-primary" disabled={inventory.busy} onClick={async () => { const ok = await inventory.updatePurchase(confirmPending, 'unpaid'); if (ok) setConfirmPending(null) }}><Check size={17}/>Sí, dejar pendiente</button></div></div></Modal>}
-  </>
+    {adding && <AddSupplyExpense app={app} supplies={inventory.supplies} saving={inventory.busy} onSave={inventory.registerPurchase} close={() => setAdding(false)}/>}
+    {confirmPending && <Modal title="¿Cambiar a pendiente?" close={() => setConfirmPending(null)}><div className="form-stack"><p>La compra volverá a quedar pendiente.</p><div className="form-actions"><button className="btn btn-ghost" onClick={() => setConfirmPending(null)}>Cancelar</button><button className="btn btn-primary" disabled={inventory.busy} onClick={async () => { const ok = await inventory.updatePurchase(confirmPending, 'unpaid'); if (ok) setConfirmPending(null) }}><Check size={17}/>Sí, dejar pendiente</button></div></div></Modal>}
+  </div>
 }
