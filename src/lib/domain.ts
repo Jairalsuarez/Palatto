@@ -63,16 +63,24 @@ function preparationLines(items: Item[]): Item[] {
 }
 
 export function learnPreparationTimes(orders: Order[], audits: Audit[]): Map<string, number> {
-  const readyTimes = new Map(audits.filter(audit => audit.reason === 'Preparación finalizada').map(audit => [audit.order_id, audit.created_at]))
+  const readyTimes = new Map<string, string>()
+  const edited = new Set<string>()
+  for (const audit of audits) {
+    if (audit.reason.startsWith('Pedido editado')) edited.add(audit.order_id)
+    if (audit.reason !== 'Preparación finalizada') continue
+    const previous = readyTimes.get(audit.order_id)
+    if (!previous || audit.created_at > previous) readyTimes.set(audit.order_id, audit.created_at)
+  }
   const samples = new Map<string, number[]>()
   const recent = [...orders].sort((a, b) => b.created_at.localeCompare(a.created_at))
   for (const order of recent) {
-    const readyAt = readyTimes.get(order.id) ?? (order.auto_ready_at ? null : order.delivered_at)
-    if (!readyAt) continue
+    const readyAt = readyTimes.get(order.id)
+    // A delivery or an automatic completion does not measure kitchen work.
+    if (!readyAt || !order.accepted_at || edited.has(order.id)) continue
     const lines = preparationLines(order.items)
     if (lines.length !== 1) continue
     const [item] = lines
-    const minutes = (Date.parse(readyAt) - Date.parse(order.accepted_at ?? order.created_at)) / 60_000
+    const minutes = (Date.parse(readyAt) - Date.parse(order.accepted_at)) / 60_000
     const base = minutes - (item.quantity - 1) * 3
     if (!Number.isFinite(base) || base < 3 || base > 90) continue
     const values = samples.get(item.product_id) ?? []
@@ -99,9 +107,9 @@ export function orderPrepWorkload(items: Item[], learned: ReadonlyMap<string, nu
   return Math.max(...batches) + 5 * (lines.length - 1)
 }
 
-export function recommendedPrepMinutes(order: Order, orders: Order[], learned: ReadonlyMap<string, number>, products: ReadonlyMap<string, Product>): number {
+export function estimatePreparation(order: Order, orders: Order[], learned: ReadonlyMap<string, number>, products: ReadonlyMap<string, Product>) {
   const own = orderPrepWorkload(order.items, learned, products)
-  if (!own) return 0
+  if (!own) return { minutes: 0, prepMinutes: 0, queueMinutes: 0 }
   const now = Date.now()
   let queueEnd = now
   const active = orders.filter(candidate => !candidate.delivered_at && candidate.status === 'en_proceso' && candidate.id !== order.id && candidate.items.some(item => !itemIsDrink(item)))
@@ -110,7 +118,9 @@ export function recommendedPrepMinutes(order: Order, orders: Order[], learned: R
     const estimate = candidate.ready_at ? Date.parse(candidate.ready_at) : NaN
     const readyAt = candidate.prep_paused_at ? estimate + Math.max(0, now - Date.parse(candidate.prep_paused_at)) : estimate
     if (readyAt > now) queueEnd = Math.max(queueEnd, readyAt)
-    else queueEnd += (candidate.accepted_at && Number.isFinite(readyAt) ? 3 : orderPrepWorkload(candidate.items, learned, products)) * 60_000
+    else if (!Number.isFinite(readyAt)) queueEnd += orderPrepWorkload(candidate.items, learned, products) * 60_000
   }
-  return Math.min(240, Math.ceil((queueEnd - now) / 60_000 + own))
+  const prepMinutes = Math.min(240, Math.round(own))
+  const queueMinutes = Math.min(240 - prepMinutes, Math.ceil((queueEnd - now) / 60_000))
+  return { minutes: prepMinutes + queueMinutes, prepMinutes, queueMinutes }
 }

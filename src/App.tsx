@@ -12,7 +12,7 @@ import {
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
 import type { Restaurant } from './lib/useRestaurant'
-import { itemIsDrink, itemTotal, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, recommendedPrepMinutes, roles, setSensitiveValuesHidden, total } from './lib/domain'
+import { itemIsDrink, itemTotal, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { Business, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { analyze, dayKey, historyGroup, historyGroupLabel, paymentTimes, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
@@ -1124,25 +1124,35 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
   </form>
 }
 
-function ReceiptUpload({ app, value, onChange, title = 'Subir comprobante', hint = 'Foto o archivo JPG, PNG o WebP · máximo 5 MB' }: { app: Restaurant; value: string | null; onChange: (value: string | null) => void; title?: string; hint?: string }) {
+type ReceiptUploadState = 'idle' | 'uploading' | 'failed'
+
+function ReceiptUpload({ app, value, onChange, title = 'Subir comprobante', uploadedLabel = 'Comprobante cargado', onUploadState, hint = 'Foto o archivo JPG, PNG o WebP · máximo 5 MB' }: { app: Restaurant; value: string | null; onChange: (value: string | null) => void; title?: string; uploadedLabel?: string; onUploadState?: (state: ReceiptUploadState) => void; hint?: string }) {
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   return <div className="upload">
     <label className={value ? 'upload-box done' : 'upload-box'}>
-      {value ? <><CheckCheck size={22}/><strong>{title.replace('Subir ', '')} cargado</strong><span>Toca para cambiarlo</span></> : <><CreditCard size={22}/><strong>{title}</strong><span>{hint}</span></>}
+      {value ? <><CheckCheck size={22}/><strong>{uploadedLabel}</strong><span>Toca para cambiar el archivo</span></> : <><CreditCard size={22}/><strong>{title}</strong><span>{hint}</span></>}
       <input aria-label={title} type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading}
         onChange={async event => {
           const file = event.target.files?.[0]
           if (!file) return
           onChange(null)
+          event.currentTarget.value = ''
           setUploading(true)
+          onUploadState?.('uploading')
           setError('')
-          try { onChange(await app.upload(file)) } catch (caught) { setError((caught as Error).message) } finally { setUploading(false) }
+          try {
+            onChange(await app.upload(file))
+            onUploadState?.('idle')
+          } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'No se pudo subir la imagen.')
+            onUploadState?.('failed')
+          } finally { setUploading(false) }
         }}/>
     </label>
     {uploading && <p className="tiny center" role="status">Subiendo la imagen…</p>}
-    {value && !uploading && <p className="tiny center" role="status">Imagen subida correctamente.</p>}
-    {error && <p className="alert alert-error">{error}</p>}
+    {error && <p className="alert alert-error" role="alert">{error}</p>}
+    {error && onUploadState && <button className="link-button" type="button" onClick={() => { setError(''); onUploadState('idle') }}>Continuar sin factura</button>}
   </div>
 }
 
@@ -1167,7 +1177,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const hasKitchenItems = items.some(item => !itemIsDrink(item))
   const learnedTimes = useMemo(() => learnPreparationTimes(app.data.orders, app.data.audits), [app.data.orders, app.data.audits])
   const prepProducts = useMemo(() => new Map(app.data.products.map(product => [product.id, product])), [app.data.products])
-  const queueRecommendation = recommendedPrepMinutes({ id: order?.id || 'new', number: nextNumber, customer: 'Pedido', notes, items, status: 'en_proceso', paid: false, method: null, receipt: null, created_at: new Date().toISOString(), version: 1 }, app.data.orders, learnedTimes, prepProducts)
+  const queueRecommendation = estimatePreparation({ id: order?.id || 'new', number: nextNumber, customer: 'Pedido', notes, items, status: 'en_proceso', paid: false, method: null, receipt: null, created_at: new Date().toISOString(), version: 1 }, app.data.orders, learnedTimes, prepProducts)
 
   function add(product: Product) {
     setPicker(false)
@@ -1234,7 +1244,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   }
   async function continueSubmit(charge: boolean) {
     if (!order && hasKitchenItems) {
-      setQueueMinutes(queueRecommendation)
+      setQueueMinutes(queueRecommendation.minutes)
       setQueueCharge(charge)
       setCustomizeQueueTime(false)
       setQueuePrompt(true)
@@ -1344,7 +1354,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
     {queuePrompt && <Modal title={customizeQueueTime ? 'Personalizar tiempo' : 'Tiempo de preparación'} close={() => setQueuePrompt(false)}>
       {!customizeQueueTime ? <div className="queue-time-prompt">
         <div className="queue-time-recommended"><span>Tiempo recomendado</span><strong>{queueMinutes < 60 ? `${String(queueMinutes).padStart(2,'0')} min` : `${String(Math.floor(queueMinutes / 60)).padStart(2,'0')} h ${String(queueMinutes % 60).padStart(2,'0')} min`}</strong></div>
-        <p className="muted small">Se calcula por cantidad, variedad de comida y pedidos anteriores en cola.</p>
+        <p className="muted small">{queueRecommendation.queueMinutes > 0 ? `Preparación: ${queueRecommendation.prepMinutes} min · Espera en cola: ${queueRecommendation.queueMinutes} min.` : 'Sin espera en cola. Tiempo estimado para preparar este pedido.'}</p>
         {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
         <button type="button" className="btn btn-ghost btn-block queue-time-customize" onClick={() => setCustomizeQueueTime(true)}>Personalizar tiempo</button>
         <button type="button" className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => void save(queueCharge, queueMinutes)}>{app.busy ? 'Enviando…' : 'Poner en cola'}<ArrowRight size={18}/></button>
@@ -1629,10 +1639,12 @@ function CashMovementForm({ app, business, cashOnly, form, close }: { app: Resta
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
   const [receipt, setReceipt] = useState<string | null>(null)
+  const [receiptState, setReceiptState] = useState<ReceiptUploadState>('idle')
   const title = form === 'ingreso' ? 'Ingresar dinero' : form === 'gasto' ? 'Registrar gasto' : 'Retirar de caja'
   return <Modal title={title} close={close} page>
     <form className="form-stack" onSubmit={async event => {
       event.preventDefault()
+      if (app.busy || receiptState !== 'idle') return
       const value = cents(amount)
       const saved = await app.cash(business, form === 'retiro' || form === 'gasto' ? -value : value, method, reason, form, form === 'gasto' ? receipt : null)
       if (saved) close()
@@ -1640,9 +1652,9 @@ function CashMovementForm({ app, business, cashOnly, form, close }: { app: Resta
       <label>Importe ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" max="1000000" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" autoFocus/></label>
       {!cashOnly && <label>Medio<select value={method} onChange={event => setMethod(event.target.value as Method)}><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option></select></label>}
       <label>Motivo<textarea rows={2} required minLength={3} maxLength={450} value={reason} onChange={event => setReason(event.target.value)} placeholder={form === 'ingreso' ? 'Fondo para dar suelto' : form === 'gasto' ? 'Compra de hielo, proveedor…' : 'Retiro del dueño'}/></label>
-      {form === 'gasto' && <ReceiptUpload app={app} value={receipt} onChange={setReceipt} title="Subir factura" hint="Opcional · foto o archivo JPG, PNG o WebP"/>}
+      {form === 'gasto' && <ReceiptUpload app={app} value={receipt} onChange={setReceipt} title="Subir factura" uploadedLabel="Factura cargada" onUploadState={setReceiptState} hint="Opcional · foto o archivo JPG, PNG o WebP"/>}
       {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-      <button className="btn btn-primary btn-lg btn-block" disabled={app.busy}>{app.busy ? 'Guardando…' : title}<Check size={18}/></button>
+      <button className="btn btn-primary btn-lg btn-block" disabled={app.busy || receiptState !== 'idle'}>{app.busy ? 'Guardando…' : receiptState === 'uploading' ? 'Subiendo factura…' : title}<Check size={18}/></button>
     </form>
   </Modal>
 }
