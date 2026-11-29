@@ -2804,11 +2804,11 @@ dialog.native-dialog.dialog-large {
 .order-card .order-foot { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: 7px; padding-block: 3px 10px; }
 .order-foot-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .order-foot-summary .order-total { margin-right: auto; }
-.order-header-clock { margin-left: auto; }
+.order-header-clock { margin-left: auto; position: relative; left: -2px; }
 .order-header-clock .prep-clock-group { gap: 4px; color: var(--copper-dark); }
 .order-header-clock .prep-clock { width: 25px; height: 25px; }
 .order-header-clock .prep-clock-icon { width: 11px; height: 11px; }
-.order-header-clock .prep-clock-reading b { font-size: 1.16rem; }
+.order-header-clock .prep-clock-reading b { font-size: 1.22rem; }
 .order-header-clock .prep-clock-reading small { display: none; }
 .order-card .order-foot-actions { display: flex; width: 100%; flex-wrap: nowrap; gap: 5px; }
 .order-card .order-foot-actions > .btn { flex: 1 1 0; min-width: 0; padding-inline: 4px; gap: 4px; min-height: 44px; white-space: nowrap; font-size: .75rem; }
