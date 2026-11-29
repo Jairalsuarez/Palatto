@@ -95,7 +95,7 @@ export function PickupTracking({ token }: { token: string }) {
       <button className="btn btn-ghost" onClick={() => void choose(false)}>Omitir</button>
     </section>
   </main>
-  const author = <footer className="pickup-credit">Creado por <a href="/?autor=jair">Jair Suárez ❤️</a></footer>
+  const author = <footer className="pickup-credit">Creado por <a href="/jair" target="_blank" rel="noopener noreferrer">Jair Suárez ❤️</a></footer>
   const expiresIn = snapshot ? Math.max(0, Math.ceil((Date.parse(snapshot.expiresAt) - now) / 60000)) : 0
   if (snapshot?.status === 'delivered' && expiresIn > 0) return <main className="pickup-tracking stack">
     <section className="settings-card stack pickup-permission">

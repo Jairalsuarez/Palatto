@@ -26,7 +26,7 @@ function MaterialIcon({ name }: { name: keyof typeof materialPaths }) {
 
 
 function Brand() {
-  return <a className="jair-brand" href="#inicio"><span><CodeXml size={23} aria-hidden="true"/></span><div><strong>Jair Suárez</strong><small>Desarrollador web</small></div></a>
+  return <a className="jair-brand" href="#inicio"><span className="jair-wordmark" aria-hidden="true"><span>JS</span><CodeXml size={14}/></span><div><strong>Jair Suárez</strong><small>Desarrollador web</small></div></a>
 }
 
 function ContactLinks() {
@@ -148,10 +148,16 @@ export function AuthorPage() {
       <nav aria-label="Navegación principal">{links.map(([id, label, icon]) => <a key={id} href={'#' + id} aria-current={current === id ? 'location' : undefined} onClick={() => setCurrent(id)}><MaterialIcon name={icon}/><span>{label}</span></a>)}</nav>
     </div></header>
     <main><Hero/><Services/><About/><Contact/></main>
-    <footer className="jair-footer"><div className="jair-wrap">
-      <Brand/>
-      <p>Buena Fe, Ecuador · Tu idea, mi código.</p>
-      <div><a href={whatsappUrl}>WhatsApp</a><a href={emailUrl}>Correo</a></div>
-    </div></footer>
+    <footer className="jair-footer">
+      <div className="jair-wrap jair-footer-main">
+        <div className="jair-footer-identity"><Brand/><Location/></div>
+        <nav aria-label="Enlaces del pie de página">{links.map(([id, label, icon]) => <a key={id} href={'#' + id}><MaterialIcon name={icon}/>{label}</a>)}</nav>
+        <div className="jair-footer-contact">
+          <a href={whatsappUrl}><WhatsAppIcon aria-hidden={true}/>WhatsApp</a>
+          <a href={emailUrl}><MaterialIcon name="mail"/>Correo</a>
+        </div>
+      </div>
+      <div className="jair-wrap jair-footer-bottom"><p>Tu idea, mi código.</p><a href="#inicio">Volver arriba ↑</a></div>
+    </footer>
   </div>
 }

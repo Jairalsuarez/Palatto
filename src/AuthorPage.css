@@ -132,3 +132,27 @@
   .jair-service h3 { margin: 0; }
   .jair-section { padding-block: 28px; }
 }
+
+.jair-brand > .jair-wordmark {
+  position: relative;
+  border-radius: 13px;
+  background: var(--jair-grad);
+  color: #fff;
+  font-weight: 850;
+  letter-spacing: -.08em;
+  box-shadow: 0 3px 10px #6838ab32;
+}
+.jair-wordmark svg { position: absolute; right: -4px; bottom: -3px; width: 19px; height: 19px; padding: 2px; border: 1px solid #dbe7fb; border-radius: 5px; color: #18588b; background: white; }
+.jair-footer { background: #f6f9ff; }
+.jair-footer .jair-footer-main { padding-block: 28px; align-items: start; }
+.jair-footer .jair-footer-identity { display: grid; gap: 12px; }
+.jair-footer nav, .jair-footer .jair-footer-contact { display: grid; gap: 5px; }
+.jair-footer nav a, .jair-footer-contact a { display: inline-flex; gap: 7px; align-items: center; min-height: 36px; }
+.jair-footer nav svg, .jair-footer-contact svg { color: #28539c; width: 16px; height: 16px; }
+.jair-footer .jair-footer-bottom { border-top: 1px solid var(--jair-line); font-size: .86rem; padding-block: 12px; }
+@media (max-width: 680px) {
+  .jair-header .jair-brand { justify-self: center; text-align: center; }
+  .jair-header .jair-wrap { gap: 9px; }
+  .jair-footer .jair-footer-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+  .jair-footer .jair-footer-identity { grid-column: 1 / -1; justify-items: start; }
+}
