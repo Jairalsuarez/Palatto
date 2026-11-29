@@ -6,7 +6,7 @@ import { Fragment } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   ArrowDownLeft, ArrowDownWideNarrow, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, CalendarDays, Check, CheckCheck,
-  ChevronLeft, ClipboardList, Coffee, CreditCard, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen, Share2,
+  ChevronLeft, ClipboardList, Coffee, CreditCard, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
   Eye, EyeOff, Pencil, Plus, Power, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Trash2, Users, X, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
@@ -816,7 +816,7 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
             <span className={`chip ${order.delivered_at || order.status === 'completado' ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{order.delivered_at ? 'Entregado' : order.status === 'completado' ? 'Listo' : order.paid ? 'Pagado · Pendiente de entrega' : 'En proceso'}</span>
           </div>
           {creator && <div className="actor-line"><span className="actor-avatar">{creator.avatar_path ? <img src={app.profilePhotoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por <strong>{creator.name}</strong></div>}
-          {order.security_code_enabled && order.security_code && <section className="pickup-code pickup-code-detail"><span><b>Código de retiro</b><small>Confírmalo al entregar el pedido.</small></span><strong>{order.security_code}</strong><button className={`pickup-share-action ${order.security_code_shared_at ? 'is-shared' : ''}`} type="button" onClick={sharePickup} aria-label={order.security_code_shared_at ? 'Volver a compartir el código' : 'Compartir código'} title={order.security_code_shared_at ? 'Código compartido' : 'Compartir código'}>{order.security_code_shared_at ? <WhatsAppIcon size={20} aria-hidden={true}/> : <><Share2 size={15}/>Compartir código</>}</button></section>}
+          {order.security_code_enabled && order.security_code && <section className="pickup-code pickup-code-detail"><span><b>Código de retiro</b><small>Confírmalo al entregar el pedido.</small></span><strong>{order.security_code}</strong><button className={`pickup-share-action ${order.security_code_shared_at ? 'is-shared' : ''}`} type="button" onClick={sharePickup} aria-label={order.security_code_shared_at ? 'Volver a compartir el código' : 'Compartir código'} title={order.security_code_shared_at ? 'Código compartido' : 'Compartir código'}><WhatsAppIcon size={20} aria-hidden={true}/></button></section>}
 
           <ul className="detail-items">
             {order.items.map(item => <li key={item.product_id}>
@@ -1341,7 +1341,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
         </> : <>
           <p>Comparte este código con el cliente para que pueda retirar su pedido.</p>
           <strong className="queue-time-picked pickup-followup-code">{pickupFollowup.code}</strong>
-          <button className="btn btn-primary btn-lg btn-block" type="button" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupFollowup.orderNumber, security_code: pickupFollowup.code })}><Share2 size={18}/>Compartir PIN y enlace</button>
+          <button className="btn btn-primary btn-lg btn-block" type="button" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupFollowup.orderNumber, security_code: pickupFollowup.code })}><WhatsAppIcon size={20} aria-hidden={true}/>Compartir PIN y enlace</button>
           <button type="button" className="btn btn-ghost btn-block" onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar</button>
         </>}
       </div>
