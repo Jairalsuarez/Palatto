@@ -53,29 +53,63 @@ export function orderService(order: Order): string {
   return `${takeaway} de ${quantity} para llevar`
 }
 
-export function orderPrepWorkload(items: Item[]): number {
-  const food = new Map<string, number>()
+function preparationLines(items: Item[]): Item[] {
+  const lines = new Map<string, Item>()
   for (const item of items) {
     if (itemIsDrink(item) || item.quantity <= 0) continue
-    food.set(item.product_id, (food.get(item.product_id) || 0) + item.quantity)
+    lines.set(item.product_id, { ...item, quantity: item.quantity + (lines.get(item.product_id)?.quantity ?? 0) })
   }
-  if (!food.size) return 0
-  const units = [...food.values()].reduce((sum, quantity) => sum + quantity, 0)
-  return Math.min(240, 10 + Math.max(0, food.size - 1) * 5 + Math.max(0, units - food.size) * 2)
+  return [...lines.values()]
 }
 
-export function recommendedPrepMinutes(order: Order, orders: Order[]): number {
-  const duration = orderPrepWorkload
+export function learnPreparationTimes(orders: Order[], audits: Audit[]): Map<string, number> {
+  const readyTimes = new Map(audits.filter(audit => audit.reason === 'Preparación finalizada').map(audit => [audit.order_id, audit.created_at]))
+  const samples = new Map<string, number[]>()
+  const recent = [...orders].sort((a, b) => b.created_at.localeCompare(a.created_at))
+  for (const order of recent) {
+    const readyAt = readyTimes.get(order.id) ?? order.delivered_at
+    if (!readyAt) continue
+    const lines = preparationLines(order.items)
+    if (lines.length !== 1) continue
+    const [item] = lines
+    const minutes = (Date.parse(readyAt) - Date.parse(order.accepted_at ?? order.created_at)) / 60_000
+    const base = minutes - (item.quantity - 1) * 3
+    if (!Number.isFinite(base) || base < 3 || base > 90) continue
+    const values = samples.get(item.product_id) ?? []
+    if (values.length >= 15) continue
+    values.push(base)
+    samples.set(item.product_id, values)
+  }
+  return new Map([...samples].flatMap(([id, values]) => {
+    if (values.length < 3) return []
+    values.sort((a, b) => a - b)
+    return [[id, values[Math.floor(values.length / 2)]]] as [string, number][]
+  }))
+}
+
+export function orderPrepWorkload(items: Item[], learned: ReadonlyMap<string, number>, products: ReadonlyMap<string, Product>): number {
+  const lines = preparationLines(items)
+  if (!lines.length) return 0
+  const batches = lines.map(item => {
+    const wings = /\balitas?\b/i.test(item.name)
+    const configured = products.get(item.product_id)?.prep_minutes ?? 10
+    const baseline = learned.get(item.product_id) ?? Math.max(wings ? 15 : 10, configured)
+    return baseline + 3 * (item.quantity - 1)
+  })
+  return Math.max(...batches) + 5 * (lines.length - 1)
+}
+
+export function recommendedPrepMinutes(order: Order, orders: Order[], learned: ReadonlyMap<string, number>, products: ReadonlyMap<string, Product>): number {
+  const own = orderPrepWorkload(order.items, learned, products)
+  if (!own) return 0
   const now = Date.now()
   let queueEnd = now
   const active = orders.filter(candidate => !candidate.delivered_at && candidate.status === 'en_proceso' && candidate.id !== order.id && candidate.items.some(item => !itemIsDrink(item)))
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
   for (const candidate of active) {
-    const readyAt = candidate.ready_at ? new Date(candidate.ready_at).getTime() : 0
+    const readyAt = candidate.ready_at ? Date.parse(candidate.ready_at) : NaN
     if (readyAt > now) queueEnd = Math.max(queueEnd, readyAt)
-    else if (!candidate.accepted_at) queueEnd += duration(candidate.items) * 60_000
+    else queueEnd += (candidate.accepted_at && Number.isFinite(readyAt) ? 3 : orderPrepWorkload(candidate.items, learned, products)) * 60_000
   }
-  const queuedMinutes = Math.ceil(Math.max(0, queueEnd - now) / 60_000)
-  return queuedMinutes + duration(order.items)
+  return Math.min(240, Math.ceil((queueEnd - now) / 60_000 + own))
 }
-

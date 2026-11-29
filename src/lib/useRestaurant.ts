@@ -340,6 +340,13 @@ export function useRestaurant() {
         advanceKitchenOrder: (order: Order) => run(async () => {
             if (role !== 'cocinero') throw new Error('Solo cocina puede finalizar pedidos.');
             await rpc('kitchen_advance_order', { p_id: order.id, p_version: order.version });
+            const readyAt = new Date().toISOString();
+            setData(current => ({
+                ...current,
+                orders: current.orders.map(candidate => candidate.id === order.id && candidate.version === order.version
+                    ? { ...candidate, status: 'completado', ready_at: readyAt, version: candidate.version + 1 }
+                    : candidate),
+            }));
         }, 'Pedido marcado como listo.'),
         saveOrder: async (customer: string, notes: string, items: Item[], order?: Order, takeaway = false, prepMinutes?: number, requirePickupCode = false) => {
             let savedId = order?.id || '';

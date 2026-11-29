@@ -2779,3 +2779,16 @@ dialog.native-dialog.dialog-large {
 .notification-category-toggle svg:last-child,
 .notification-preferences details[open] .notification-category-toggle svg:first-child { display: none; }
 .notification-preferences details[open] .notification-category-toggle svg:last-child { display: block; }
+
+.time-wheel { scroll-behavior: auto; background: var(--surface-2); }
+.time-wheel::after { content: none; }
+.time-wheel-option { color: var(--muted); transition: color 100ms ease; }
+.time-wheel-option.selected { color: var(--ink); transform: none; }
+.time-wheel-field > span, .time-wheel-unit { color: var(--ink-soft); }
+.order-top { flex-wrap: wrap; }
+.order-foot { flex-wrap: wrap; row-gap: 10px; }
+.order-foot-actions { flex: 1 1 230px; gap: 8px; }
+.order-prep-line { flex-wrap: wrap; row-gap: 6px; }
+@media (max-width: 480px) {
+  .order-foot-actions { flex-basis: 100%; justify-content: flex-start; }
+}

@@ -11,7 +11,7 @@ import {
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
 import type { Restaurant } from './lib/useRestaurant'
-import { itemIsDrink, itemTotal, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, recommendedPrepMinutes, roles, setSensitiveValuesHidden, total } from './lib/domain'
+import { itemIsDrink, itemTotal, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, recommendedPrepMinutes, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { Business, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { analyze, dayKey, historyGroup, historyGroupLabel, paymentTimes, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
@@ -618,7 +618,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
 
 function TimeWheel({ label, value, max, onChange }: { label: string; value: number; max: number; onChange: (value: number) => void }) {
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (ref.current) ref.current.scrollTop = value * 48 }, [])
+  useEffect(() => { if (ref.current) ref.current.scrollTop = value * 48 }, [max])
   function readScroll() {
     if (!ref.current) return
     const next = Math.max(0, Math.min(max, Math.round(ref.current.scrollTop / 48)))
@@ -627,14 +627,14 @@ function TimeWheel({ label, value, max, onChange }: { label: string; value: numb
   function move(delta: number) {
     const next = Math.max(0, Math.min(max, value + delta))
     onChange(next)
-    ref.current?.scrollTo({ top: next * 48, behavior: 'smooth' })
+    ref.current?.scrollTo({ top: next * 48, behavior: 'instant' })
   }
   return <div className="time-wheel-field">
     <span>{label}</span>
     <div ref={ref} className="time-wheel" role="spinbutton" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} tabIndex={0}
       onScroll={readScroll} onKeyDown={event => { if(event.key==='ArrowUp'||event.key==='ArrowRight'){event.preventDefault();move(1)} if(event.key==='ArrowDown'||event.key==='ArrowLeft'){event.preventDefault();move(-1)} }}>
       <div className="time-wheel-spacer"/>
-      {Array.from({ length: max + 1 }, (_, index) => <div className={`time-wheel-option ${value === index ? 'selected' : ''}`} key={index} aria-hidden="true">{String(index).padStart(2,'0')}</div>)}
+      {Array.from({ length: max + 1 }, (_, index) => <div className={`time-wheel-option ${value === index ? 'selected' : ''}`} key={index} aria-hidden="true" onClick={() => { ref.current?.scrollTo({ top: index * 48, behavior: 'instant' }); onChange(index) }}>{String(index).padStart(2,'0')}</div>)}
       <div className="time-wheel-spacer"/>
     </div>
   </div>
@@ -1158,7 +1158,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const [items, setItems] = useState<Item[]>(order?.items || [])
   const [notes, setNotes] = useState(order?.notes || '')
   const [queuePrompt, setQueuePrompt] = useState(false)
-  const [pickupFollowup, setPickupFollowup] = useState<{ orderId: string; orderNumber: number; next: () => void; code?: string } | null>(null)
+  const [pickupFollowup, setPickupFollowup] = useState<{ orderId: string; orderNumber: number; next: () => void; code?: string; edited?: boolean } | null>(null)
   const [customizeQueueTime, setCustomizeQueueTime] = useState(false)
   const [queueMinutes, setQueueMinutes] = useState(10)
   const [queueCharge, setQueueCharge] = useState(false)
@@ -1169,7 +1169,9 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const quantityTotal = items.reduce((sum, item) => sum + item.quantity, 0)
   const nextNumber = order?.number ?? Math.max(0, ...app.data.orders.filter(item => dayKey(item.created_at) === dayKey(new Date())).map(item => item.number)) + 1
   const hasKitchenItems = items.some(item => !itemIsDrink(item))
-  const queueRecommendation = recommendedPrepMinutes({ id: order?.id || 'new', number: nextNumber, customer: 'Pedido', notes, items, status: 'en_proceso', paid: false, method: null, receipt: null, created_at: new Date().toISOString(), version: 1 }, app.data.orders)
+  const learnedTimes = useMemo(() => learnPreparationTimes(app.data.orders, app.data.audits), [app.data.orders, app.data.audits])
+  const prepProducts = useMemo(() => new Map(app.data.products.map(product => [product.id, product])), [app.data.products])
+  const queueRecommendation = recommendedPrepMinutes({ id: order?.id || 'new', number: nextNumber, customer: 'Pedido', notes, items, status: 'en_proceso', paid: false, method: null, receipt: null, created_at: new Date().toISOString(), version: 1 }, app.data.orders, learnedTimes, prepProducts)
 
   function add(product: Product) {
     setPicker(false)
@@ -1217,8 +1219,15 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
       if (charge) pay(saved)
       else done()
     }
-    if (!order && items.some(item => (item.takeaway_quantity || 0) > 0)) {
-      setPickupFollowup({ orderId: String(saved), orderNumber: nextNumber, next: continueFlow })
+    if (allTakeaway || items.some(item => (item.takeaway_quantity || 0) > 0)) {
+      const updated = typeof saved === 'string' ? order : saved
+      setPickupFollowup({
+        orderId: updated?.id ?? String(saved),
+        orderNumber: updated?.number ?? nextNumber,
+        next: continueFlow,
+        code: updated?.security_code_enabled ? updated.security_code ?? undefined : undefined,
+        edited: Boolean(order),
+      })
       return
     }
     continueFlow()
@@ -1320,17 +1329,17 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
       <ProductPicker app={app} selected={items} add={add}/>
     </Modal>}
 
-    {pickupFollowup && <Modal title={pickupFollowup.code ? 'Compartir código de retiro' : 'Pedido en cola'} close={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>
+    {pickupFollowup && <Modal title={pickupFollowup.code ? 'Compartir PIN y enlace' : pickupFollowup.edited ? 'Pedido actualizado' : 'Pedido en cola'} close={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>
       <div className="queue-time-prompt">
         {!pickupFollowup.code ? <>
-          <p>El pedido <strong>#{number(pickupFollowup.orderNumber)}</strong> ya está en cola. ¿Quieres asignarle un código de retiro?</p>
+          <p>El pedido <strong>#{number(pickupFollowup.orderNumber)}</strong> {pickupFollowup.edited ? 'se actualizó.' : 'ya está en cola.'} ¿Quieres crear un PIN y compartir el enlace de seguimiento?</p>
           {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
           <button type="button" className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={async () => { const code = await app.enablePickupCode(pickupFollowup.orderId); if (code) setPickupFollowup(current => current ? { ...current, code } : current) }}>{app.busy ? 'Creando código…' : 'Crear y compartir código'}</button>
           <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar sin código</button>
         </> : <>
           <p>Comparte este código con el cliente para que pueda retirar su pedido.</p>
           <strong className="queue-time-picked pickup-followup-code">{pickupFollowup.code}</strong>
-          <button className="btn btn-primary btn-lg btn-block" type="button" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupFollowup.orderNumber, security_code: pickupFollowup.code })}><Share2 size={18}/>Compartir código</button>
+          <button className="btn btn-primary btn-lg btn-block" type="button" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupFollowup.orderNumber, security_code: pickupFollowup.code })}><Share2 size={18}/>Compartir PIN y enlace</button>
           <button type="button" className="btn btn-ghost btn-block" onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar</button>
         </>}
       </div>
