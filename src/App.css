@@ -2472,13 +2472,13 @@ dialog.native-dialog.dialog-large {
 .receipt-mini:hover { border-color: var(--copper); background: var(--copper-soft); color: var(--copper-dark); }
 
 /* Palatto appearance preferences */
-:root[data-accent="green"] { --copper: #267755; --copper-dark: #175438; --copper-soft: #dceee3; }
-:root[data-accent="blue"] { --copper: #376eaa; --copper-dark: #28517f; --copper-soft: #dfe9f3; }
-:root[data-accent="plum"] { --copper: #76518d; --copper-dark: #593a6e; --copper-soft: #eee6f5; }
-:root[data-accent="rose"] { --copper: #c24f70; --copper-dark: #963753; --copper-soft: #f8e4eb; }
-:root[data-accent="teal"] { --copper: #168b87; --copper-dark: #116662; --copper-soft: #d9efed; }
-:root[data-accent="slate"] { --copper: #53657d; --copper-dark: #3d4c60; --copper-soft: #e3e9f0; }
-:root[data-accent="gold"] { --copper: #b18a24; --copper-dark: #84671b; --copper-soft: #f4edcf; }
+:root[data-accent="green"] { --selected-accent: #267755; --copper: var(--selected-accent); --copper-dark: #175438; --copper-soft: #dceee3; }
+:root[data-accent="blue"] { --selected-accent: #376eaa; --copper: var(--selected-accent); --copper-dark: #28517f; --copper-soft: #dfe9f3; }
+:root[data-accent="plum"] { --selected-accent: #76518d; --copper: var(--selected-accent); --copper-dark: #593a6e; --copper-soft: #eee6f5; }
+:root[data-accent="rose"] { --selected-accent: #c24f70; --copper: var(--selected-accent); --copper-dark: #963753; --copper-soft: #f8e4eb; }
+:root[data-accent="teal"] { --selected-accent: #168b87; --copper: var(--selected-accent); --copper-dark: #116662; --copper-soft: #d9efed; }
+:root[data-accent="slate"] { --selected-accent: #53657d; --copper: var(--selected-accent); --copper-dark: #3d4c60; --copper-soft: #e3e9f0; }
+:root[data-accent="gold"] { --selected-accent: #b18a24; --copper: var(--selected-accent); --copper-dark: #84671b; --copper-soft: #f4edcf; }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #171512;
@@ -2830,4 +2830,19 @@ dialog.native-dialog.dialog-large {
   flex-grow: 1.65;
   min-height: 48px;
   font-size: .86rem;
+}
+
+.notification-preferences {
+  --notification-accent: var(--selected-accent, var(--copper));
+  --notification-accent-text: color-mix(in oklab, var(--notification-accent) 57%, var(--ink));
+  --notification-accent-surface: color-mix(in oklab, var(--notification-accent) 15%, var(--surface));
+}
+.notification-preferences .notification-category-summary > svg,
+.notification-preferences .notification-category-toggle { color: var(--notification-accent-text); }
+.notification-preferences .notification-category-toggle,
+.notification-preferences details[open] > .notification-category-summary { background: var(--notification-accent-surface); }
+.notification-preferences .app-switch.is-on { background: var(--notification-accent); }
+.notification-preferences :is(.app-switch, .notification-category-summary):focus-visible {
+  outline: 2px solid var(--notification-accent-text);
+  outline-offset: 3px;
 }
