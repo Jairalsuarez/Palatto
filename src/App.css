@@ -2352,11 +2352,6 @@ dialog.native-dialog.dialog-large {
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
-.hero-method-emoji {
-  font-family: var(--font-sans);
-  font-size: .92em;
-  line-height: 1;
-}
 .pichincha-mark {
   width: 17px;
   height: 17px;
@@ -3041,5 +3036,21 @@ dialog.native-dialog.dialog-large {
 }
 
 .sales-hero-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
-.sales-hero-methods > span { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 5px; font-size: .74rem; }
-.sales-hero-methods strong { font-variant-numeric: tabular-nums; }
+.sales-hero-methods > span { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 3px 7px; }
+.sales-hero-methods :is(.method-emoji, .pichincha-mark) {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+}
+.sales-hero-methods .method-emoji {
+  display: grid;
+  place-items: center;
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  font-size: 24px;
+}
+.sales-hero-methods strong {
+  font-size: clamp(1rem, 4.5vw, 1.25rem);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
