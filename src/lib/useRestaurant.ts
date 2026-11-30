@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase';
 import { canCash, canEdit, canMenu, canTakeOrders, total, validatePayment } from './domain';
-import type { Business, Data, Item, Method, MovementKind, Order, Product, Profile, Role } from './domain';
+import type { Business, CashAccount, Data, Item, Method, MovementKind, Order, Product, Profile, Role } from './domain';
 import { notifyActivity } from './push';
 import type { PushActivity, PushDetails } from './push';
 import { compressReceiptImage, triggerBlobDownload } from './receipts';
@@ -16,7 +16,7 @@ function applyOrderChanges(orders: Order[], changes: Iterable<OrderChange>): Ord
     return [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.number - b.number);
 }
 
-const empty: Data = { products: [], orders: [], shifts: [], movements: [], order_payments: [], profiles: [], audits: [], settings: [], notifications: [] };
+const empty: Data = { products: [], orders: [], shifts: [], movements: [], order_payments: [], profiles: [], audits: [], settings: [], notifications: [], accountTransfers: [] };
 export function useRestaurant() {
     const [profile, setProfile] = useState<Profile | null>(null);
     const [data, setData] = useState<Data>(empty);
@@ -93,14 +93,14 @@ export function useRestaurant() {
         }
         const [results, optionalRows] = await Promise.all([
             Promise.all(['profiles', 'products', 'orders', 'shifts', 'movements', 'order_payments', 'audits'].map(table => loadRows(table))),
-            Promise.all([loadRows('app_settings', true, 'key'), loadRecentNotifications()]),
+            Promise.all([loadRows('app_settings', true, 'key'), loadRecentNotifications(), loadRows('account_transfers', true)]),
         ]);
         if (version !== refreshVersion.current)
             return;
         const [profiles, products, orderRows, shifts, movements, orderPayments, audits] = results;
         const orders = applyOrderChanges(orderRows as unknown as Order[], concurrentChanges.values());
         refreshOrders.current = null;
-        const [settings, notifications] = optionalRows;
+        const [settings, notifications, accountTransfers] = optionalRows;
         products.sort((a, b) => String(a.name).localeCompare(String(b.name)));
         notifications.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
         const me = profiles.find(p => p.id === user.id) as Profile | undefined;
@@ -110,7 +110,7 @@ export function useRestaurant() {
             throw new Error('Tu usuario no tiene un perfil activo. Solicita acceso al superadmin.');
         }
         setProfile(me);
-        setData({ profiles, products, orders, shifts, movements, order_payments: orderPayments, audits, settings, notifications: notifications.slice(0, 300) } as unknown as Data);
+        setData({ profiles, products, orders, shifts, movements, order_payments: orderPayments, audits, settings, notifications: notifications.slice(0, 300), accountTransfers } as unknown as Data);
         setLoading(false);
     }, []);
     useEffect(() => {
@@ -125,7 +125,7 @@ export function useRestaurant() {
         load();
         const { data: listener } = supabase.auth.onAuthStateChange(() => { setTimeout(load, 0); });
         const channel = supabase.channel('restaurant');
-        for (const table of ['profiles', 'products', 'shifts', 'movements', 'order_payments', 'audits', 'app_settings', 'notifications']) {
+        for (const table of ['profiles', 'products', 'shifts', 'movements', 'order_payments', 'audits', 'app_settings', 'notifications', 'account_transfers']) {
             channel.on('postgres_changes', { event: '*', schema: 'public', table }, scheduleLoad);
         }
         channel.subscribe();
@@ -573,6 +573,9 @@ export function useRestaurant() {
                 details: { actorName: profile?.name, movementId: movementId || undefined, amount, method, kind, reason: reason.trim() },
             }));
         },
+        transferFunds: (reference: string, from: CashAccount, to: CashAccount, amount: number) => run(async () => {
+            await rpc('move_palatto_funds', { p_id: reference, p_from: from, p_to: to, p_amount: amount });
+        }, 'Transferencia registrada.', undefined, true),
         reconcileCash: (business: Business, countedCash: number, countedTransfer: number) => {
             let reconciliation: { id: string; cash_balance: number; transfer_balance: number } | null = null;
             return run(async () => {

@@ -6,16 +6,16 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Fragment } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
-  ArrowDownLeft, ArrowDownWideNarrow, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, CalendarDays, Check, CheckCheck,
+  ArrowLeftRight, ArrowDownLeft, ArrowDownWideNarrow, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, CalendarDays, Check, CheckCheck,
   ChevronLeft, ClipboardList, Coffee, CreditCard, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
   Eye, EyeOff, Pencil, Plus, Power, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Trash2, Users, X, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
 import type { Restaurant } from './lib/useRestaurant'
-import { itemIsDrink, itemTotal, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
-import type { Business, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
-import { analyze, dayKey, historyGroup, historyGroupLabel, paymentTimes, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
+import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
+import type { Business, CashAccount, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
+import { dayKey, historyGroup, historyGroupLabel, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { receiptName } from './lib/receipts'
@@ -1469,9 +1469,8 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
   const [movementDate, setMovementDate] = useState('')
   const [dateSearchOpen, setDateSearchOpen] = useState(false)
   const [movementSort, setMovementSort] = useState<'recientes' | 'mayor_menor'>('recientes')
-  const [confirmReconcile, setConfirmReconcile] = useState(false)
-  const [countedCash, setCountedCash] = useState('')
-  const [countedTransfer, setCountedTransfer] = useState('')
+  const [showTransfers, setShowTransfers] = useState(false)
+  const reservedGain = gainBalance(app.data.accountTransfers)
 
   const cashOnly = business === 'carreta'
   const movements = useMemo(() => app.data.movements.filter(movement => movement.business === business && (!cashOnly || movement.method === 'efectivo')).sort((a, b) => b.created_at.localeCompare(a.created_at)), [app.data.movements, business, cashOnly])
@@ -1538,16 +1537,17 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
       </div>
     </section>
 
+    {!cashOnly && <div className="gain-reserve-card">
+      <span><WalletCards size={19} aria-hidden="true"/><span><strong>Ganancia</strong><small>Dinero apartado</small></span></span>
+      <b>{money(reservedGain)}</b>
+    </div>}
+
     {canCash(app.role, business)
       ? <div className="cash-actions">
           <button className="cash-action in" onClick={() => openForm('ingreso')}><Plus size={20}/>Ingresar</button>
           <button className="cash-action expense" onClick={() => openForm('gasto')}><ShoppingBag size={20}/>Gasto</button>
           <button className="cash-action out" onClick={() => openForm('retiro')}><ArrowDownLeft size={20}/>Retirar</button>
-          {!cashOnly && <button className="cash-action reconcile" onClick={() => {
-            setCountedCash('')
-            setCountedTransfer('')
-            setConfirmReconcile(true)
-          }}><WalletCards size={20}/>Cuadrar caja</button>}
+          {!cashOnly && <button className="cash-action reconcile" onClick={() => { app.setError(''); setShowTransfers(true) }}><ArrowLeftRight size={20}/>Transferencias</button>}
         </div>
       : <p className="alert alert-info"><ShieldCheck size={17}/>Solo administración puede ajustar la caja. Los cobros entran automáticamente.</p>}
 
@@ -1615,34 +1615,66 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
 
     {form && <CashMovementForm key={form} app={app} business={business} cashOnly={cashOnly} form={form} close={closeForm}/>}
 
-    {confirmReconcile && <Modal title="Cuadrar caja" close={() => setConfirmReconcile(false)}>
-      <div className="cash-reconcile-dialog">
-        <p className="cash-reconcile-note">Escribe lo que contaste en Caja Palatto. El efectivo de aguas y colas se cuenta aparte.</p>
-        <div className="cash-reconcile-table">
-          <div className="cash-reconcile-head"><span>Medio</span><span>Registrado</span><span>Contado</span></div>
-          <label className="cash-reconcile-row"><span><Banknote size={17}/>Efectivo</span><b>{money(balance('efectivo'))}</b><input aria-label="Efectivo contado" type="number" inputMode="decimal" min="0" step="0.01" value={countedCash} onChange={event => setCountedCash(event.target.value)} /></label>
-          <label className="cash-reconcile-row"><span><CreditCard size={17}/>Transferencias</span><b>{money(balance('transferencia'))}</b><input aria-label="Transferencias contadas" type="number" inputMode="decimal" min="0" step="0.01" value={countedTransfer} onChange={event => setCountedTransfer(event.target.value)} /></label>
-        </div>
-        {countedCash !== '' && countedTransfer !== '' && (() => {
-          const cashDiff = cents(countedCash || '0') - balance('efectivo')
-          const transferDiff = cents(countedTransfer || '0') - balance('transferencia')
-          const differs = cashDiff !== 0 || transferDiff !== 0
-          return <div className={`cash-reconcile-result ${differs ? 'has-difference' : 'is-balanced'}`}>
-            <span>{differs ? 'Diferencia por revisar' : 'Caja cuadrada'}</span>
-            {!differs && <strong>Sin diferencias</strong>}
-            {differs && <small>Efectivo {cashDiff > 0 ? '+' : ''}{money(cashDiff)} · Transferencias {transferDiff > 0 ? '+' : ''}{money(transferDiff)}</small>}
-          </div>
-        })()}
-        {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-        <div className="cash-reconcile-actions"><button className="btn btn-ghost" disabled={app.busy} onClick={() => setConfirmReconcile(false)}>Cancelar</button><button className="btn btn-primary" disabled={app.busy || countedCash === '' || countedTransfer === ''} onClick={async () => {
-          const done = await app.reconcileCash(business, cents(countedCash), cents(countedTransfer))
-          if (done) setConfirmReconcile(false)
-        }}>{app.busy ? 'Guardando…' : 'Confirmar cuadre'}<Check size={18}/></button></div>
-      </div>
-    </Modal>}
+    {showTransfers && <CashTransfers app={app} balances={{ efectivo: balance('efectivo'), transferencia: balance('transferencia'), ganancia: reservedGain }} close={() => setShowTransfers(false)}/>}
 
     {selected && <MovementDetail app={app} movement={selected} close={() => setSelected(null)} onOrder={onOrder} onReceipt={photo => { setSelected(null); openPhoto(photo) }}/>}
   </>
+}
+
+const cashAccounts = ['efectivo', 'transferencia', 'ganancia'] as const
+function CashTransfers({ app, balances, close }: { app: Restaurant; balances: Record<CashAccount, number>; close: () => void }) {
+  const [from, setFrom] = useState<CashAccount>('efectivo')
+  const [to, setTo] = useState<CashAccount>('ganancia')
+  const [amount, setAmount] = useState('')
+  const [confirm, setConfirm] = useState(false)
+  const [reference, setReference] = useState(() => crypto.randomUUID())
+  const value = cents(amount)
+  const valid = Number.isSafeInteger(value) && value > 0 && value <= balances[from] && from !== to
+  const todayKey = dayKey(new Date())
+  const savedToday = app.data.accountTransfers.reduce((sum, entry) =>
+    entry.target_account === 'ganancia' && dayKey(entry.created_at) === todayKey ? sum + entry.amount : sum, 0)
+  const recent = [...app.data.accountTransfers].sort((a,b) => b.created_at.localeCompare(a.created_at)).slice(0, 6)
+
+  return <Modal title="Transferencias entre cuentas" close={() => { if (!app.busy) close() }} page>
+    <div className="form-stack">
+      <div className="account-transfer-balances" aria-label="Saldo por cuenta">
+        {cashAccounts.map(account => <div key={account}><small>{cashAccountLabels[account]}</small><strong>{money(balances[account])}</strong></div>)}
+      </div>
+      <p className="muted small">Apartado en Ganancia hoy: <strong>{money(savedToday)}</strong></p>
+      {confirm ? <div className="form-stack">
+        <p>¿Transferir <strong>{money(value)}</strong> de <strong>{cashAccountLabels[from]}</strong> a <strong>{cashAccountLabels[to]}</strong>?</p>
+        {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" disabled={app.busy} onClick={() => { app.setError(''); setConfirm(false) }}>Volver</button>
+          <button type="button" className="btn btn-primary" disabled={app.busy || !valid} onClick={async () => {
+            if (await app.transferFunds(reference, from, to, value)) {
+              setReference(crypto.randomUUID())
+              setAmount('')
+              setConfirm(false)
+            }
+          }}>{app.busy ? 'Registrando…' : 'Confirmar transferencia'}</button>
+        </div>
+      </div> : <form className="form-stack" onSubmit={event => { event.preventDefault(); if (valid) setConfirm(true) }}>
+        <label>Desde<select value={from} onChange={event => {
+          const account = event.target.value as CashAccount
+          setFrom(account)
+          if (account === to) setTo(cashAccounts.find(option => option !== account)!)
+        }}>{cashAccounts.map(account => <option key={account} value={account}>{cashAccountLabels[account]}</option>)}</select></label>
+        <label>Hacia<select value={to} onChange={event => setTo(event.target.value as CashAccount)}>
+          {cashAccounts.filter(account => account !== from).map(account => <option key={account} value={account}>{cashAccountLabels[account]}</option>)}
+        </select></label>
+        <label>Importe ($)<input type="number" min="0.01" max="1000000" step="0.01" inputMode="decimal" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00"/></label>
+        {value > balances[from] && value > 0 && <p className="alert alert-error">El importe supera el saldo de origen.</p>}
+        <button className="btn btn-primary btn-block" disabled={!valid || app.busy}><ArrowLeftRight size={18}/>Revisar transferencia</button>
+      </form>}
+      {recent.length > 0 && <section className="account-transfer-history">
+        <h2>Últimas transferencias</h2>
+        <ul>{recent.map(entry => <li key={entry.id}>
+          <span><strong>{cashAccountLabels[entry.source_account]} → {cashAccountLabels[entry.target_account]}</strong><small>{dateTime(entry.created_at)}</small></span><b>{money(entry.amount)}</b>
+        </li>)}</ul>
+      </section>}
+    </div>
+  </Modal>
 }
 
 function CashMovementForm({ app, business, cashOnly, form, close }: { app: Restaurant; business: Business; cashOnly: boolean; form: 'ingreso' | 'gasto' | 'retiro'; close: () => void }) {
@@ -1745,9 +1777,7 @@ const reportDate = (value: string) => new Intl.DateTimeFormat('en-CA', { timeZon
 function DailySummary({ app, onCash, onOrder, openPhoto }: { app: Restaurant; onCash: (business: Business) => void; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
   const ordersById = useMemo(() => new Map(app.data.orders.map(order => [order.id, order])), [app.data.orders])
   const [selected, setSelected] = useState<Movement | null>(null)
-  const now = new Date()
-  const summary = analyze(app.data.orders, app.data.products, 'hoy', now, paymentTimes(app.data.movements), app.data.order_payments, app.data.movements)
-  const todayKey = reportDate(now.toISOString())
+  const todayKey = dayKey(new Date())
   const cashMovements = app.data.movements.filter(movement => movement.business === 'palatto')
   const movements = cashMovements.filter(movement => reportDate(movement.created_at) === todayKey).sort((a, b) => b.created_at.localeCompare(a.created_at))
   const { prefetchReceipts } = app
@@ -1757,29 +1787,14 @@ function DailySummary({ app, onCash, onOrder, openPhoto }: { app: Restaurant; on
   }, [movements, prefetchReceipts])
   const sum = (kind: MovementKind) => movements.filter(movement => movement.kind === kind).reduce((value, movement) => value + movement.amount, 0)
   const expenses = Math.max(0, -sum('gasto'))
-  const cashBalance = cashMovements.reduce((value, movement) => value + movement.amount, 0)
-  const balanceByMethod = (method: Method) => cashMovements.filter(movement => movement.method === method).reduce((value, movement) => value + movement.amount, 0)
-  const cashOrders = summary.byMethod.efectivo.orders
-  const transferOrders = summary.byMethod.transferencia.orders
-  const chartMax = Math.max(summary.revenue, expenses, cashBalance, 1)
+  const sales = sum('cobro')
+  const net = sales - expenses
   return <div className="daily-summary-page">
     <div className="page-heading"><div><p className="eyebrow">Palatto · {displayNumericText(new Date(todayKey + 'T12:00:00').toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h1>Resumen del día</h1></div></div>
-    <div className="daily-summary-grid">
-      <article className="daily-summary-stat sales"><small>Vendido hoy</small><strong>{money(summary.revenue)}</strong><span>Confirmado al cobrar</span></article>
-      <article className="daily-summary-stat orders"><small>Pedidos cobrados</small><strong>{displayNumber(summary.orders)}</strong><span>{displayNumber(cashOrders)} efectivo · {displayNumber(transferOrders)} transf.</span></article>
-      <article className="daily-summary-stat cash"><small>Saldo en caja</small><strong>{money(cashBalance)}</strong><span>Efectivo y transferencias</span></article>
+    <div className="daily-money-summary">
+      <article className="daily-summary-stat expenses"><small><ShoppingBag size={17}/>Gastado hoy</small><strong>{money(expenses)}</strong></article>
+      <article className="daily-summary-stat sales"><small><Banknote size={17}/>Ganancia del día</small><strong>{money(net)}</strong><span>{money(sales)} en cobros menos {money(expenses)} en gastos.</span></article>
     </div>
-    <section className="summary-payment-breakdown" aria-label="Desglose de efectivo y transferencias">
-      <div><h2>Cobros de hoy</h2>
-        <p><span className="summary-method-label"><PaymentMethodTag method="efectivo"/><small>{displayNumber(cashOrders)} {cashOrders === 1 ? 'pedido' : 'pedidos'}</small></span><b>{money(summary.byMethod.efectivo.revenue)}</b></p>
-        <p><span className="summary-method-label"><PaymentMethodTag method="transferencia"/><small>{displayNumber(transferOrders)} {transferOrders === 1 ? 'pedido' : 'pedidos'}</small></span><b>{money(summary.byMethod.transferencia.revenue)}</b></p>
-        <small>{displayNumber(cashOrders)} {cashOrders === 1 ? 'pedido' : 'pedidos'} en efectivo y {displayNumber(transferOrders)} {transferOrders === 1 ? 'pedido' : 'pedidos'} por transferencia.</small>
-      </div>
-      <div><h2>Saldo disponible</h2><p><PaymentMethodTag method="efectivo"/><b>{money(balanceByMethod('efectivo'))}</b></p><p><PaymentMethodTag method="transferencia"/><b>{money(balanceByMethod('transferencia'))}</b></p></div>
-    </section>
-    <section className="summary-figure" aria-label="Gráfica de ventas, saldo en caja y gastos"><div className="summary-figure-heading"><div><span className="eyebrow">Vista rápida</span><h2>Así va el día</h2></div><span className="summary-figure-mark"><BarChart3 size={19}/></span></div>
-      {[['Vendido', summary.revenue, 'sales'], ['En caja', cashBalance, 'cash'], ['Gastado', expenses, 'expenses']].map(([label, value, style]) => <div className="summary-bar-row" key={String(label)}><div><span>{label}</span><b>{money(Number(value))}</b></div><span className="summary-bar-track"><i className={String(style)} style={{ width: `${Math.max(2, Number(value) / chartMax * 100)}%` }}/></span></div>)}
-    </section>
     <button className="daily-register-card summary-cash-link" onClick={() => onCash('palatto')}><span><small>Detalle</small><strong>Abrir movimientos de caja</strong></span><ArrowRight size={18}/></button>
     <section className="daily-summary-log">
       <div className="section-heading"><h2>Movimientos de hoy</h2><span className="pill">{displayNumber(movements.length)}</span></div>
@@ -2263,7 +2278,7 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
       <div className="notification-preferences">
         {([
           ['orders', 'Pedidos', 'Pedidos nuevos, cobros y entregas', ClipboardList],
-          ['cash', 'Caja', 'Ingresos, gastos, retiros y cuadres', WalletCards],
+          ['cash', 'Caja', 'Ingresos, gastos y retiros', WalletCards],
           ['menu', 'Menú', 'Cambios en productos y fotos', ShoppingBag],
           ['supplies', 'Insumos', 'Compras, pagos y movimientos', PackageOpen],
           ['account', 'Cuenta y equipo', 'Cambios de cuentas y seguridad', Users],

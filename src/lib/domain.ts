@@ -1,6 +1,18 @@
 export type Role = 'superadmin' | 'administrador' | 'cocinero' | 'mesera' | 'mesero' | 'visualizador'
 export type Business = 'palatto' | 'carreta'
 export type Method = 'efectivo' | 'transferencia'
+export type CashAccount = Method | 'ganancia'
+export const cashAccountLabels: Record<CashAccount, string> = { efectivo: 'Efectivo', transferencia: 'Transferencias', ganancia: 'Ganancia' }
+export interface AccountTransfer {
+  id: string
+  source_account: CashAccount
+  target_account: CashAccount
+  amount: number
+  created_at: string
+}
+export function gainBalance(transfers: AccountTransfer[]) {
+  return transfers.reduce((balance, entry) => balance + (entry.target_account === 'ganancia' ? entry.amount : entry.source_account === 'ganancia' ? -entry.amount : 0), 0)
+}
 export type MovementKind = 'ingreso' | 'gasto' | 'retiro' | 'cobro' | 'correccion' | 'transferencia'
 export interface Profile { id: string; name: string; role: Role; active: boolean; email?: string; avatar_path?: string | null; must_change_password?: boolean }
 export interface Product { takeaway_fee?: number; prep_minutes?: number; image_path?: string | null; id: string; name: string; price: number; business: Business; category: string; active: boolean; is_drink?: boolean }
@@ -12,7 +24,7 @@ export interface OrderPayment { id: string; order_id: string; label: string; ite
 export interface Audit { id: string; order_id: string; reason: string; created_at: string; actor: string }
 export interface AppSetting { key: string; value: string; updated_at?: string }
 export interface AppNotification { id: string; event: string; title: string; body: string; order_id: string | null; movement_id: string | null; actor: string | null; actor_name: string | null; created_at: string }
-export interface Data { products: Product[]; orders: Order[]; shifts: Shift[]; movements: Movement[]; order_payments: OrderPayment[]; profiles: Profile[]; audits: Audit[]; settings: AppSetting[]; notifications: AppNotification[] }
+export interface Data { products: Product[]; orders: Order[]; shifts: Shift[]; movements: Movement[]; order_payments: OrderPayment[]; profiles: Profile[]; audits: Audit[]; settings: AppSetting[]; notifications: AppNotification[]; accountTransfers: AccountTransfer[] }
 export const roles: Role[] = ['superadmin', 'administrador', 'cocinero', 'mesera', 'mesero', 'visualizador']
 export const labels: Record<Role, string> = { superadmin: 'Superadmin', administrador: 'Administrador', cocinero: 'Cocinero', mesera: 'Mesera', mesero: 'Mesero', visualizador: 'Visualizador' }
 let sensitiveValuesHidden = false
