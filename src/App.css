@@ -2389,11 +2389,8 @@ dialog.native-dialog.dialog-large {
 @media (max-width: 480px) {
   .payment-options:has(> button:nth-child(3)) > button { flex-direction: column; gap: 4px; min-height: 60px; padding: 6px 4px; font-size: .78rem; line-height: 1.2; }
 }
-.cash-mark {
-  background: #1f6b4a;
-  color: #f4fff8;
-}
-.payment-mark.cash-mark > svg { display: block; width: 76%; height: 76%; color: inherit; }
+.cash-mark { background: #e3f1d4; }
+.payment-mark.cash-mark > img { display: block; width: 92%; height: 92%; object-fit: contain; }
 .detail-paid .method-tag { color: var(--ink-soft); }
 .order-payment-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
 .order-photo-flag { display: inline-flex; align-items: center; gap: 4px; color: var(--copper-dark); font-size: .68rem; font-weight: 750; }
