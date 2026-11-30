@@ -1,9 +1,10 @@
+import { Banknote } from 'lucide-react'
 import type { Method } from './lib/domain'
 import { PichinchaMark } from './PichinchaMark'
 
 export function PaymentMethodIcon({ method }: { method: Method }) {
   return method === 'efectivo'
-    ? <span className="method-emoji" aria-hidden="true">💵</span>
+    ? <span className="cash-mark" aria-hidden="true"><Banknote strokeWidth={2}/></span>
     : <PichinchaMark/>
 }
 

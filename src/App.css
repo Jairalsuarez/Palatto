@@ -2352,7 +2352,7 @@ dialog.native-dialog.dialog-large {
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
-.pichincha-mark {
+:is(.cash-mark, .pichincha-mark) {
   width: 17px;
   height: 17px;
   flex: 0 0 auto;
@@ -2373,18 +2373,15 @@ dialog.native-dialog.dialog-large {
   line-height: 1.4;
   white-space: nowrap;
 }
-.method-tag .pichincha-mark { width: 14px; height: 14px; border-radius: 3px; }
-.method-emoji { font-size: .92em; line-height: 1; }
-.expense-payment-methods :is(.method-emoji, .pichincha-mark) { width: 18px; height: 18px; flex: 0 0 18px; }
-.expense-payment-methods .method-emoji, .sales-hero-methods .method-emoji {
+.method-tag :is(.cash-mark, .pichincha-mark) { width: 14px; height: 14px; border-radius: 3px; }
+.expense-payment-methods :is(.cash-mark, .pichincha-mark) { width: 18px; height: 18px; flex: 0 0 18px; }
+.cash-mark {
   display: grid;
   place-items: center;
-  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
-  line-height: 1;
-  border-radius: 4px;
-  background: var(--green-soft);
+  background: #1f6b4a;
+  color: #f4fff8;
 }
-.expense-payment-methods .method-emoji { font-size: 14px; }
+.cash-mark svg { width: 76%; height: 76%; color: inherit; }
 .detail-paid .method-tag { color: var(--ink-soft); }
 .order-payment-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
 .order-photo-flag { display: inline-flex; align-items: center; gap: 4px; color: var(--copper-dark); font-size: .68rem; font-weight: 750; }
@@ -3083,12 +3080,9 @@ dialog.native-dialog.dialog-large {
   align-items: center;
   gap: 8px;
 }
-.sales-hero-methods :is(.method-emoji, .pichincha-mark) {
+.sales-hero-methods :is(.cash-mark, .pichincha-mark) {
   width: 26px;
   height: 26px;
-}
-.sales-hero-methods .method-emoji {
-  font-size: 20px;
 }
 .sales-hero-methods strong {
   font: 750 18px/26px var(--font-sans);
