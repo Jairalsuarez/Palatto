@@ -480,7 +480,7 @@ export default function App() {
       </Suspense>}
       {page === 'nuevo' && canTakeOrders(app.role) && <OrderEditor key={editing?.id || 'new'} app={app} order={editing} back={back} done={finishOrder} pay={paySaved}/>}
       {page === 'cajas' && cashBusiness
-        ? cashBusiness === 'carreta' ? <DrinksSalesPage app={app} back={back}/> : <Cash app={app} back={back} onOrder={openOrder} openPhoto={openPhoto}/>
+        ? cashBusiness === 'carreta' ? <DrinksSalesPage app={app} back={back}/> : <Cash app={app} back={back} onSummary={() => navigate('resumen')} onOrder={openOrder} openPhoto={openPhoto}/>
         : null}
       {page === 'foto' && activePhoto && <ReceiptPage key={activePhoto.path} app={app} photo={activePhoto} back={back}/>}
       {page === 'menu' && <Menu app={app}/>}
@@ -1452,7 +1452,7 @@ function MovementAmount({ movement, order }: { movement: Movement; order?: Order
   </b>
 }
 
-function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Restaurant; back: () => void; business?: Business; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
+function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }: { app: Restaurant; back: () => void; business?: Business; onSummary: () => void; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
   const ordersById = useMemo(() => new Map(app.data.orders.map(order => [order.id, order])), [app.data.orders])
   const [form, setForm] = useState<'ingreso' | 'gasto' | 'retiro' | null>(null)
   const [selected, setSelected] = useState<Movement | null>(null)
@@ -1522,6 +1522,7 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
     <div className="subpage-bar">
       <button className="back-button" onClick={back} aria-label="Volver"><ChevronLeft size={22}/><span>Volver</span></button>
       <div><p className="eyebrow">{business === 'carreta' ? 'Aguas y colas' : 'Palatto'}</p><h1>{business === 'carreta' ? 'Caja de colas' : 'Caja'}</h1></div>
+      <button type="button" className="back-button" onClick={onSummary}><BarChart3 size={18} aria-hidden="true"/>Resumen del día</button>
     </div>
 
     <section className="balance-card">
