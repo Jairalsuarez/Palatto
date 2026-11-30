@@ -3061,10 +3061,8 @@ dialog.native-dialog.dialog-large {
 .daily-sheet-totals > div > strong { font-size: 1.9rem; line-height: 1.15; overflow-wrap: anywhere; }
 .daily-sheet-result { margin: 0; }
 .daily-sheet-result > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 12px; padding: 12px 16px; }
-.daily-sheet-result > div + div { border-top: 1px solid var(--line); }
 .daily-sheet-result dt { font-weight: 650; }
 .daily-sheet-result dd { margin: 0; font-weight: 750; }
-.daily-sheet-result .daily-sheet-note { grid-column: 1 / -1; color: var(--muted); font-size: .78rem; font-weight: 400; }
 .daily-sheet-activity header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; background: var(--surface-2); }
 .daily-sheet-activity h2 { margin: 0; font-size: 1rem; }
 .daily-sheet-activity header span { color: var(--muted); font-size: .85rem; }

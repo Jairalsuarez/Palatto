@@ -1869,7 +1869,6 @@ function DailySummary({ app }: { app: Restaurant }) {
     </section>
     <dl className="daily-sheet-result">
       <div><dt>Gastado hoy</dt><dd>{money(expenses)}</dd></div>
-      <div><dt>Ganancia del día</dt><dd>{money(sales - expenses)}</dd><dd className="daily-sheet-note">Cobros menos gastos registrados</dd></div>
     </dl>
     <section className="daily-sheet-activity" aria-labelledby="daily-activity-title">
       <header><h2 id="daily-activity-title">Movimientos del día</h2><span>{displayNumber(movements.length)}</span></header>
