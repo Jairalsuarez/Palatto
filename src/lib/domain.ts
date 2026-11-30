@@ -62,7 +62,7 @@ function preparationLines(items: Item[]): Item[] {
   return [...lines.values()]
 }
 
-export function learnPreparationTimes(orders: Order[], audits: Audit[]): Map<string, number> {
+export function learnPreparationTimes(orders: Order[], audits: Audit[]): Map<string, { median: number; samples: number }> {
   const readyTimes = new Map<string, string>()
   const edited = new Set<string>()
   for (const audit of audits) {
@@ -91,23 +91,27 @@ export function learnPreparationTimes(orders: Order[], audits: Audit[]): Map<str
   return new Map([...samples].flatMap(([id, values]) => {
     if (values.length < 3) return []
     values.sort((a, b) => a - b)
-    return [[id, values[Math.floor(values.length / 2)]]] as [string, number][]
+    return [[id, { median: values[Math.floor(values.length / 2)], samples: values.length }]] as const
   }))
 }
 
-export function orderPrepWorkload(items: Item[], learned: ReadonlyMap<string, number>, products: ReadonlyMap<string, Product>): number {
+export function orderPrepWorkload(items: Item[], learned: ReadonlyMap<string, { median: number; samples: number }>, products: ReadonlyMap<string, Product>): number {
   const lines = preparationLines(items)
   if (!lines.length) return 0
   const batches = lines.map(item => {
     const wings = /\balitas?\b/i.test(item.name)
     const configured = products.get(item.product_id)?.prep_minutes ?? 10
-    const baseline = learned.get(item.product_id) ?? Math.max(wings ? 15 : 10, configured)
+    const standard = Math.max(wings ? 15 : 10, configured)
+    const observed = learned.get(item.product_id)
+    const baseline = observed
+      ? (standard * 4 + observed.median * observed.samples) / (4 + observed.samples)
+      : standard
     return baseline + 3 * (item.quantity - 1)
   })
   return Math.max(...batches) + 5 * (lines.length - 1)
 }
 
-export function estimatePreparation(order: Order, orders: Order[], learned: ReadonlyMap<string, number>, products: ReadonlyMap<string, Product>) {
+export function estimatePreparation(order: Order, orders: Order[], learned: ReadonlyMap<string, { median: number; samples: number }>, products: ReadonlyMap<string, Product>) {
   const own = orderPrepWorkload(order.items, learned, products)
   if (!own) return { minutes: 0, prepMinutes: 0, queueMinutes: 0 }
   const now = Date.now()
@@ -118,7 +122,6 @@ export function estimatePreparation(order: Order, orders: Order[], learned: Read
     const estimate = candidate.ready_at ? Date.parse(candidate.ready_at) : NaN
     const readyAt = candidate.prep_paused_at ? estimate + Math.max(0, now - Date.parse(candidate.prep_paused_at)) : estimate
     if (readyAt > now) queueEnd = Math.max(queueEnd, readyAt)
-    else if (!Number.isFinite(readyAt)) queueEnd += orderPrepWorkload(candidate.items, learned, products) * 60_000
   }
   const prepMinutes = Math.min(240, Math.round(own))
   const queueMinutes = Math.min(240 - prepMinutes, Math.ceil((queueEnd - now) / 60_000))
