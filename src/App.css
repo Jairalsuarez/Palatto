@@ -2375,7 +2375,16 @@ dialog.native-dialog.dialog-large {
 }
 .method-tag .pichincha-mark { width: 14px; height: 14px; border-radius: 3px; }
 .method-emoji { font-size: .92em; line-height: 1; }
-.expense-payment-methods .pichincha-mark { width: 15px; height: 15px; }
+.expense-payment-methods :is(.method-emoji, .pichincha-mark) { width: 18px; height: 18px; flex: 0 0 18px; }
+.expense-payment-methods .method-emoji, .sales-hero-methods .method-emoji {
+  display: grid;
+  place-items: center;
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  line-height: 1;
+  border-radius: 4px;
+  background: var(--green-soft);
+}
+.expense-payment-methods .method-emoji { font-size: 14px; }
 .detail-paid .method-tag { color: var(--ink-soft); }
 .order-payment-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
 .order-photo-flag { display: inline-flex; align-items: center; gap: 4px; color: var(--copper-dark); font-size: .68rem; font-weight: 750; }
@@ -3079,15 +3088,10 @@ dialog.native-dialog.dialog-large {
   height: 26px;
 }
 .sales-hero-methods .method-emoji {
-  display: grid;
-  place-items: center;
-  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
-  font-size: 26px;
-  line-height: 26px;
-  transform: translateY(-1px);
+  font-size: 20px;
 }
 .sales-hero-methods strong {
-  font: 750 1.125rem/26px var(--font-sans);
+  font: 750 18px/26px var(--font-sans);
   font-variant-numeric: lining-nums tabular-nums;
   min-width: 0;
   overflow-wrap: anywhere;
