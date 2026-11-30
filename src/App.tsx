@@ -472,7 +472,7 @@ export default function App() {
         <Home app={app} detail={detail} setDetail={setDetail} payRequest={payRequest} payHandled={() => setPayRequest(null)} onNew={() => navigate('nuevo')} onDrinks={() => navigate('bebidas')} onSummary={() => navigate('resumen')} onCash={business => go('cajas', business)} onEdit={edit} openPhoto={openPhoto}/>
 
       </>}
-      {page === 'resumen' && <DailySummary app={app}/>}
+      {page === 'resumen' && <DailySummary app={app} onOrder={openOrder} openPhoto={openPhoto}/>}
       {page === 'bebidas' && <DrinksSalesPage app={app} back={back}/>}
       {page === 'notificaciones' && <Notifications app={app} back={back} onOrder={openOrder}/>}
       {(page === 'reportes' || page === 'insumos') && <Suspense fallback={<p className="page-loading" role="status">Cargando…</p>}>
@@ -1821,7 +1821,9 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
   </Modal>
 }
 
-function DailySummary({ app }: { app: Restaurant }) {
+function DailySummary({ app, onOrder, openPhoto }: { app: Restaurant; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
+  const [selectedMovement, setSelectedMovement] = useState<string | null>(null)
+  const selected = app.data.movements.find(movement => movement.id === selectedMovement)
   const todayKey = dayKey(new Date())
   const balances = { efectivo: 0, transferencia: 0 }
   const collected = { efectivo: 0, transferencia: 0 }
@@ -1864,21 +1866,22 @@ function DailySummary({ app }: { app: Restaurant }) {
         {movements.map(movement => {
           const Direction = movement.amount < 0 ? ArrowUpRight : ArrowDownLeft
           const actor = movement.actor ? profiles.get(movement.actor) : undefined
-          return <li key={movement.id}>
+          return <li key={movement.id}><button type="button" className="daily-sheet-movement-open" onClick={() => setSelectedMovement(movement.id)}>
             <span className="daily-sheet-direction"><Direction size={18} aria-hidden="true"/></span>
-            <div className="daily-sheet-movement-info">
+            <span className="daily-sheet-movement-info">
               <strong>{movement.reason || movementKindLabel(movement.kind)}</strong>
               <small>{movementKindLabel(movement.kind)} · <time dateTime={movement.created_at}>{displayNumericText(new Date(movement.created_at).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', timeZone: TZ }))}</time>{actor && (' · ' + actor)}</small>
-            </div>
-            <div className="daily-sheet-movement-value">
+            </span>
+            <span className="daily-sheet-movement-value">
               <strong>{movement.amount > 0 && '+'}{money(movement.amount)}</strong>
               <PaymentMethodTag method={movement.method} label={false}/>
               <span className="sr-only">{movement.method === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</span>
-            </div>
-          </li>
+            </span>
+          </button></li>
         })}
       </ul> : <p className="daily-sheet-empty">Todavía no hay movimientos registrados hoy.</p>}
     </section>
+    {selected && <MovementDetail app={app} movement={selected} close={() => setSelectedMovement(null)} onOrder={onOrder} onReceipt={photo => { setSelectedMovement(null); openPhoto(photo) }}/>}
   </div>
 }
 
