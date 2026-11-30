@@ -1630,7 +1630,8 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
 
     {form && <CashMovementForm key={form} app={app} business={business} cashOnly={cashOnly} form={form} close={closeForm}/>}
 
-    {transferMode && <CashTransfers app={app} withdrawing={transferMode === 'retirar'} balances={{ efectivo: balance('efectivo'), transferencia: balance('transferencia'), ganancia: reservedGain }} close={() => setTransferMode(null)}/>}
+    {transferMode === 'transferir' && <CashTransfers app={app} balances={{ efectivo: balance('efectivo'), transferencia: balance('transferencia'), ganancia: reservedGain }} close={() => setTransferMode(null)}/>}
+    {transferMode === 'retirar' && <GainWithdrawal app={app} available={reservedGain} close={() => setTransferMode(null)}/>}
 
     {selected && <MovementDetail app={app} movement={selected} close={() => setSelected(null)} onOrder={onOrder} onReceipt={photo => { setSelected(null); openPhoto(photo) }}/>}
   </>
@@ -1656,9 +1657,49 @@ function CashMethodOptions({ method, onChange, label, disabled }: {
   </div>
 }
 
-function CashTransfers({ app, balances, close, withdrawing }: { app: Restaurant; withdrawing: boolean; balances: Record<CashAccount, number>; close: () => void }) {
+function GainWithdrawal({ app, available, close }: { app: Restaurant; available: number; close: () => void }) {
+  const [amount, setAmount] = useState('')
+  const [review, setReview] = useState(false)
+  const request = useRef<{ amount: number; id: string } | null>(null)
+  const value = cents(amount)
+  const valid = Number.isSafeInteger(value) && value > 0 && value <= available && value <= 100_000_000
+  const withdrawals = app.data.accountTransfers.filter(entry => entry.source_account === 'ganancia' && entry.target_account === 'retiro')
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+
+  return <Modal title="Retirar ganancias" close={() => { if (!app.busy) close() }} page>
+    <div className="form-stack">
+      <div className="gain-withdrawal-total"><span>Disponible en Ganancia</span><strong>{money(available)}</strong></div>
+      <form className="form-stack" onSubmit={async event => {
+        event.preventDefault()
+        if (!valid || app.busy) return
+        if (!review) { setReview(true); return }
+        if (request.current?.amount !== value) request.current = { amount: value, id: crypto.randomUUID() }
+        if (await app.transferFunds(request.current.id, 'ganancia', 'retiro', value)) {
+          request.current = null
+          setAmount('')
+          setReview(false)
+        }
+      }}>
+        {review ? <p>¿Confirmas el retiro de <strong>{money(value)}</strong> de Ganancia?</p> : <div className="gain-withdrawal-fields">
+          <label>Importe ($)<input type="number" inputMode="decimal" min="0.01" max={Math.min(available, 100_000_000) / 100} step="0.01" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" disabled={available <= 0}/></label>
+          <button type="button" className="btn btn-ghost" disabled={available <= 0 || available > 100_000_000} onClick={() => setAmount((available / 100).toFixed(2))}>Retirar todo</button>
+        </div>}
+        {value > available && <p className="alert alert-error" role="alert">El importe supera la ganancia disponible.</p>}
+        {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
+        <button className="btn btn-primary btn-block" disabled={!valid || app.busy}>{app.busy ? 'Registrando…' : review ? 'Confirmar retiro' : 'Revisar retiro'}</button>
+        {review && <button type="button" className="btn btn-ghost" disabled={app.busy} onClick={() => { app.setError(''); setReview(false) }}>Cambiar importe</button>}
+      </form>
+      <section className="gain-withdrawal-history">
+        <h2>Retiros de ganancias</h2>
+        {withdrawals.length ? <ul>{withdrawals.map(entry => <li key={entry.id}><time dateTime={entry.created_at}>{dateTime(entry.created_at)}</time><strong>{money(entry.amount)}</strong></li>)}</ul> : <p className="muted">Todavía no hay retiros registrados.</p>}
+      </section>
+    </div>
+  </Modal>
+}
+
+function CashTransfers({ app, balances, close }: { app: Restaurant; balances: Record<CashAccount, number>; close: () => void }) {
   const [method, setMethod] = useState<Method>('efectivo')
-  const [fromGain, setFromGain] = useState(withdrawing)
+  const [fromGain, setFromGain] = useState(false)
   const [amount, setAmount] = useState('')
   const references = useRef(new Map<string, string>())
   const from = fromGain ? 'ganancia' : method

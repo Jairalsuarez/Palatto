@@ -239,7 +239,7 @@
   max-width: 860px;
   min-width: 0;
   margin: 0 auto;
-  padding: 16px 16px calc(112px + var(--safe-bottom));
+  padding: 16px clamp(12px, 4vw, 24px) calc(112px + var(--safe-bottom));
   flex: 1;
 }
 .app-main-flush { padding: 0; max-width: none; }
@@ -1671,7 +1671,10 @@ dialog.native-dialog.dialog-large {
 .cash-jump small { color: var(--muted); font-size: .72rem; }
 .cash-jump > svg { flex: 0 0 auto; color: var(--muted); }
 
-.cash-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 8px; margin: 12px 0; }
+.cash-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+@media (min-width: 480px) {
+  .cash-actions { grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); }
+}
 .cash-actions:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, 1fr); }
 .cash-reconcile-dialog { display: grid; gap: 14px; }
 .cash-reconcile-table { overflow: hidden; border: 1px solid var(--line); border-radius: 14px; }
@@ -1692,7 +1695,6 @@ dialog.native-dialog.dialog-large {
 .cash-reconcile-actions .btn { min-height: 48px; }
 .cash-action.reconcile { color: var(--brand); background: color-mix(in oklab, var(--brand) 9%, white); }
 @media (max-width: 380px) {
-  .cash-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cash-reconcile-head, .cash-reconcile-row { grid-template-columns: minmax(90px, 1fr) minmax(66px, auto) minmax(80px, 96px); gap: 5px; padding-inline: 8px; }
   .cash-reconcile-row > span { gap: 4px; font-size: .78rem; }
   .cash-reconcile-row > b { font-size: .78rem; }
@@ -2145,7 +2147,8 @@ dialog.native-dialog.dialog-large {
 .reports-simple { width: 100%; max-width: 820px; margin: 0 auto; min-width: 0; }
 .reports-simple .page-heading { align-items: center; }
 .report-range-simple { width: 100%; margin: 12px 0; }
-.report-range-simple button { min-height: 44px; flex: 1; }
+.report-range-simple { flex-wrap: wrap; overflow: visible; touch-action: auto; }
+.report-range-simple button { min-height: 44px; flex: 1 0 auto; padding-inline: 10px; }
 .report-total-card { display: grid; gap: 3px; padding: 18px; border-radius: 20px; background: var(--ink); color: var(--surface); }
 .report-total-card small { color: color-mix(in oklab, var(--surface) 70%, transparent); font-size: .76rem; font-weight: 750; }
 .report-total-card strong { font-family: var(--font-display); font-size: clamp(2.2rem, 9vw, 3.25rem); letter-spacing: -.05em; font-variant-numeric: tabular-nums; line-height: 1.05; }
@@ -2170,8 +2173,8 @@ dialog.native-dialog.dialog-large {
 .chart-no-sales strong { color: var(--ink); font-size: .88rem; }
 
 @media (min-width: 700px) {
-  .report-kpis { grid-template-columns: repeat(4, 1fr); }
-  .report-columns { grid-template-columns: 1fr 1fr; }
+  .report-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .report-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .report-columns .report-card { margin-bottom: 0; }
   .daily-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .daily-summary-stat.net { grid-column: auto; }
@@ -3032,6 +3035,22 @@ dialog.native-dialog.dialog-large {
   font-weight: 750;
 }
 .account-transfer-direction { margin: 0; text-align: center; font-size: .85rem; color: var(--ink-soft); }
+.gain-withdrawal-total { display: grid; gap: 4px; padding: 16px; border-radius: 16px; background: var(--green-soft); color: var(--ink); }
+.gain-withdrawal-total strong { font-size: 1.7rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.gain-withdrawal-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.gain-withdrawal-fields > label { flex: 1 1 9rem; min-width: 0; }
+.gain-withdrawal-fields > button { min-height: 44px; }
+.gain-withdrawal-history { padding-top: 14px; border-top: 1px solid var(--line); }
+.gain-withdrawal-history h2 { font-size: 1rem; margin-bottom: 8px; }
+.gain-withdrawal-history ul { margin: 0; padding: 0; list-style: none; }
+.gain-withdrawal-history li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.gain-withdrawal-history time { color: var(--muted); }
+.report-weekly-gain dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 8px; margin: 0; }
+.report-weekly-gain dl > div { min-width: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
+.report-weekly-gain dt { color: var(--ink-soft); font-size: .82rem; }
+.report-weekly-gain dd { margin: 3px 0 0; font-size: 1.15rem; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.report-kpi > div { min-width: 0; overflow-wrap: anywhere; }
+.report-card, .report-chart-card, .rank-content { min-width: 0; }
 .daily-summary-page { display: grid; gap: 20px; }
 .daily-sheet-heading h1 { margin: 0; }
 .daily-sheet-heading p { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; color: var(--muted); text-transform: capitalize; }
@@ -3071,7 +3090,8 @@ dialog.native-dialog.dialog-large {
 }
 
 .gain-reserve-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--green-soft); }
-.gain-reserve-card > span { display: flex; align-items: center; gap: 8px; }
+.gain-reserve-card > span { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gain-reserve-card > span > svg, .gain-reserve-button > b > svg { flex-shrink: 0; }
 .gain-reserve-card > span > span { display: grid; }
 .gain-reserve-card small { color: var(--muted); font-size: .74rem; }
 .gain-reserve-card > b { font-variant-numeric: tabular-nums; }

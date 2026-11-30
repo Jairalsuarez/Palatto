@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { Coffee, Download, ShoppingBag, TrendingUp, Wallet } from 'lucide-react'
 import type { Restaurant } from './lib/useRestaurant'
 import type { RangeKey } from './lib/analytics'
-import { analyze, dailyTrend, dayKey, paymentTimes, rangeDays, rangeLabels, salesCsv } from './lib/analytics'
+import { analyze, dailyTrend, dayKey, historyGroup, paymentTimes, rangeDays, rangeLabels, salesCsv } from './lib/analytics'
 import { displayNumber, displayNumericText, money } from './lib/domain'
 
 const ranges: RangeKey[] = ['hoy', 'ayer', '7d', 'quincena', 'mes']
@@ -25,6 +25,20 @@ export function Reports({ app }: { app: Restaurant }) {
   const movements = useMemo(() => app.data.movements.filter(movement => days.includes(dayKey(movement.created_at))), [app.data.movements, days])
   const expenses = Math.max(0, -movements.filter(movement => movement.kind === 'gasto').reduce((sum, movement) => sum + movement.amount, 0))
   const profit = data.revenue - expenses
+  const weekStart = historyGroup(today, 'week')
+  const weekly = useMemo(() => {
+    const includes = (date: string) => {
+      const day = dayKey(date)
+      return day >= weekStart && day <= today
+    }
+    let profit = 0
+    for (const movement of app.data.movements) {
+      if (movement.business === 'palatto' && (movement.kind === 'cobro' || movement.kind === 'gasto') && includes(movement.created_at)) profit += movement.amount
+    }
+    const withdrawn = app.data.accountTransfers.reduce((sum, entry) =>
+      entry.source_account === 'ganancia' && entry.target_account === 'retiro' && includes(entry.created_at) ? sum + entry.amount : sum, 0)
+    return { profit, withdrawn }
+  }, [app.data.movements, app.data.accountTransfers, today, weekStart])
   const cashBalance = app.data.movements.reduce((sum, movement) => movement.business === 'palatto' ? sum + movement.amount : sum, 0)
   const drinksUnits = data.byProduct.filter(product => product.business === 'carreta').reduce((sum, product) => sum + product.quantity, 0)
   const drinksShare = data.revenue ? Math.round(data.drinksRevenue / data.revenue * 100) : 0
@@ -94,6 +108,14 @@ export function Reports({ app }: { app: Restaurant }) {
         <div><small>Aguas y colas</small><strong>{money(data.drinksRevenue)}</strong><span>{displayNumber(drinksUnits)} unidades · {displayNumber(drinksShare)}%</span></div>
       </article>
     </div>
+
+    <section className="report-card report-weekly-gain" aria-labelledby="report-weekly-gain-heading">
+      <div className="report-card-heading"><div><h2 id="report-weekly-gain-heading">Ganancia de esta semana</h2><p>Desde el lunes · Cobros menos gastos de la caja principal</p></div><TrendingUp size={21} aria-hidden="true"/></div>
+      <dl>
+        <div><dt>Ganancia</dt><dd>{money(weekly.profit)}</dd></div>
+        <div><dt>Retirado de Ganancia</dt><dd>{money(weekly.withdrawn)}</dd></div>
+      </dl>
+    </section>
 
     <section className="report-card">
       <div className="report-card-heading"><div><h2>Medios de pago</h2><p>Total cobrado por cada medio.</p></div></div>
