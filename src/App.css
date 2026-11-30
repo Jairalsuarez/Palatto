@@ -3039,3 +3039,7 @@ dialog.native-dialog.dialog-large {
   :root[data-theme="system"] .sales-hero .sales-hero-links,
   :root[data-theme="system"] .sales-hero .sales-hero-links .hero-link + .hero-link { border-color: var(--line-strong); }
 }
+
+.sales-hero-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
+.sales-hero-methods > span { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 5px; font-size: .74rem; }
+.sales-hero-methods strong { font-variant-numeric: tabular-nums; }

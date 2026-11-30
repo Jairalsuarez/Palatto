@@ -744,14 +744,21 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
 }
 
 function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDrinks: () => void; onSummary: () => void; onCash: (business: Business) => void }) {
-  const balance = app.data.movements.reduce((sum, movement) =>
-    movement.business === 'palatto' ? sum + movement.amount : sum, 0)
+  const balances = app.data.movements.reduce((totals, movement) => {
+    if (movement.business === 'palatto') totals[movement.method] += movement.amount
+    return totals
+  }, { efectivo: 0, transferencia: 0 })
+  const balance = balances.efectivo + balances.transferencia
 
   return <section className="sales-hero" aria-label="Saldo de caja">
     <button className="hero-balance" onClick={() => onCash('palatto')} aria-label={'Abrir la caja. Saldo total: ' + money(balance)}>
       <span className="hero-caption">Saldo total</span>
       <strong className="hero-amount">{money(balance)}</strong>
     </button>
+    <div className="sales-hero-methods" aria-label="Desglose del saldo">
+      <span><Banknote size={15} aria-hidden="true"/><span>Efectivo</span><strong>{money(balances.efectivo)}</strong></span>
+      <span><CreditCard size={15} aria-hidden="true"/><span>Transferencia</span><strong>{money(balances.transferencia)}</strong></span>
+    </div>
     <div className="sales-hero-links">
       <button type="button" className="hero-link" onClick={onSummary}><BarChart3 size={17} aria-hidden="true"/>Resumen del día</button>
       <button type="button" className="hero-link" onClick={onDrinks}><Coffee size={17} aria-hidden="true"/>Colas</button>
