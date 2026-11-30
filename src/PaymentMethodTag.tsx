@@ -10,6 +10,6 @@ export function PaymentMethodIcon({ method }: { method: Method }) {
 export function PaymentMethodTag({ method, label = true, className = '' }: { method: Method; label?: boolean; className?: string }) {
   return <span className={`method-tag ${method} ${className}`.trim()}>
     <PaymentMethodIcon method={method}/>
-    {label && <span>{method === 'efectivo' ? 'Efectivo' : 'Transferencia'}</span>}
+    {label && <span>{method === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</span>}
   </span>
 }

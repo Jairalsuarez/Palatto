@@ -1,5 +1,6 @@
+import { PaymentMethodIcon } from './PaymentMethodTag'
 import { useMemo, useState } from 'react'
-import { Banknote, Coffee, CreditCard, Download, ShoppingBag, TrendingUp, Wallet } from 'lucide-react'
+import { Coffee, Download, ShoppingBag, TrendingUp, Wallet } from 'lucide-react'
 import type { Restaurant } from './lib/useRestaurant'
 import type { RangeKey } from './lib/analytics'
 import { analyze, dailyTrend, dayKey, paymentTimes, rangeDays, rangeLabels, salesCsv } from './lib/analytics'
@@ -30,8 +31,8 @@ export function Reports({ app }: { app: Restaurant }) {
   const topProducts = data.byProduct.slice(0, 6)
   const allTimeTop = [...history.byProduct].sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue).slice(0, 10)
   const methods = [
-    { key: 'efectivo' as const, label: 'Efectivo', icon: Banknote, fill: 'green', value: data.byMethod.efectivo.revenue, count: data.byMethod.efectivo.orders },
-    { key: 'transferencia' as const, label: 'Transferencia', icon: CreditCard, fill: 'blue', value: data.byMethod.transferencia.revenue, count: data.byMethod.transferencia.orders },
+    { key: 'efectivo' as const, label: 'Efectivo', fill: 'green', value: data.byMethod.efectivo.revenue, count: data.byMethod.efectivo.orders },
+    { key: 'transferencia' as const, label: 'Banco Pichincha', fill: 'blue', value: data.byMethod.transferencia.revenue, count: data.byMethod.transferencia.orders },
   ]
   const maxValue = Math.max(...series.map(point => point.value), 1)
   const peakIndex = series.reduce((best, point, index) => point.value > series[best].value ? index : best, 0)
@@ -99,7 +100,7 @@ export function Reports({ app }: { app: Restaurant }) {
       {methods.map(method => {
         const share = data.revenue ? Math.round(method.value / data.revenue * 100) : 0
         return <div className="split-row" key={method.key}>
-          <div className="split-label"><span><span><method.icon size={15}/>{method.label}</span><small>{displayNumber(method.count)} pedidos · {displayNumber(share)}%</small></span><b>{money(method.value)}</b></div>
+          <div className="split-label"><span><span><PaymentMethodIcon method={method.key}/>{method.label}</span><small>{displayNumber(method.count)} pedidos · {displayNumber(share)}%</small></span><b>{money(method.value)}</b></div>
           <span className="split-track"><i className={`split-fill ${method.fill}`} style={{ width: `${Math.max(method.value > 0 ? 3 : 0, share)}%` }}/></span>
         </div>
       })}

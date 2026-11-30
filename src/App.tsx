@@ -1,4 +1,3 @@
-import { PichinchaMark } from './PichinchaMark'
 import { useInventory } from './lib/inventory'
 import { KitchenAdditions, usePendingPickupOrders } from './PickupAdditions'
 import { supabase } from './lib/supabase'
@@ -21,7 +20,7 @@ import { OrderList } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
-import { PaymentMethodTag } from './PaymentMethodTag'
+import { PaymentMethodIcon, PaymentMethodTag } from './PaymentMethodTag'
 import { WhatsAppIcon } from './WhatsAppIcon'
 
 const Reports = lazy(() => import('./Reports').then(module => ({ default: module.Reports })))
@@ -473,7 +472,7 @@ export default function App() {
         <Home app={app} detail={detail} setDetail={setDetail} payRequest={payRequest} payHandled={() => setPayRequest(null)} onNew={() => navigate('nuevo')} onDrinks={() => navigate('bebidas')} onSummary={() => navigate('resumen')} onCash={business => go('cajas', business)} onEdit={edit} openPhoto={openPhoto}/>
 
       </>}
-      {page === 'resumen' && <DailySummary app={app} onCash={business => go('cajas', business)} onOrder={openOrder} openPhoto={openPhoto}/>}
+      {page === 'resumen' && <DailySummary app={app}/>}
       {page === 'bebidas' && <DrinksSalesPage app={app} back={back}/>}
       {page === 'notificaciones' && <Notifications app={app} back={back} onOrder={openOrder}/>}
       {(page === 'reportes' || page === 'insumos') && <Suspense fallback={<p className="page-loading" role="status">Cargando…</p>}>
@@ -703,15 +702,15 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
     <section className="drinks-sales-page-card" aria-label="Ventas acumuladas de aguas y colas">
       <div className="drinks-sales-heading"><div><span className="eyebrow">Ventas acumuladas</span><h2>Total vendido</h2></div><strong>{money(salesTotal)}</strong></div>
       <div className="drinks-sales-methods">
-        <p><span><Banknote size={16}/>Efectivo</span><b>{money(sales.cash)}</b></p>
-        <p><span><CreditCard size={16}/>Transferencia</span><b>{money(sales.transfer)}</b></p>
+        <p><span><PaymentMethodIcon method="efectivo"/>Efectivo</span><b>{money(sales.cash)}</b></p>
+        <p><span><PaymentMethodIcon method="transferencia"/>Banco Pichincha</span><b>{money(sales.transfer)}</b></p>
       </div>
     </section>
     <section className="drinks-sales-page-card" aria-label="Saldo de aguas y colas">
       <div className="drinks-sales-heading"><h2>Saldo de bebidas</h2><strong>{money(balance)}</strong></div>
       <div className="drinks-sales-methods">
-        <p><span><Banknote size={16}/>Efectivo</span><b>{money(drinkBalances.efectivo)}</b></p>
-        <p><span><CreditCard size={16}/>Transferencias</span><b>{money(drinkBalances.transferencia)}</b></p>
+        <p><span><PaymentMethodIcon method="efectivo"/>Efectivo</span><b>{money(drinkBalances.efectivo)}</b></p>
+        <p><span><PaymentMethodIcon method="transferencia"/>Banco Pichincha</span><b>{money(drinkBalances.transferencia)}</b></p>
       </div>
       {adjustment !== 0 && <p className="tiny">Ajuste manual del saldo: {adjustment > 0 ? '+' : ''}{money(adjustment)}</p>}
       {canReset && <button className="btn btn-ghost btn-block" onClick={() => { app.setError(''); setBalanceDraft((balance / 100).toFixed(2)) }}><Pencil size={17}/>Editar saldo</button>}
@@ -757,8 +756,8 @@ function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDr
       <strong className="hero-amount">{money(balance)}</strong>
     </button>
     <div className="sales-hero-methods" aria-label="Desglose del saldo">
-      <span><span className="hero-method-emoji" aria-hidden="true">💵</span><span>Efectivo</span><strong>{money(balances.efectivo)}</strong></span>
-      <span><PichinchaMark/><span>Transferencia</span><strong>{money(balances.transferencia)}</strong></span>
+      <span aria-label={'Efectivo: ' + money(balances.efectivo)}><PaymentMethodIcon method="efectivo"/><strong>{money(balances.efectivo)}</strong></span>
+      <span aria-label={'Banco Pichincha: ' + money(balances.transferencia)}><PaymentMethodIcon method="transferencia"/><strong>{money(balances.transferencia)}</strong></span>
     </div>
     <div className="sales-hero-links">
       <button type="button" className="hero-link" onClick={onSummary}><BarChart3 size={17} aria-hidden="true"/>Resumen del día</button>
@@ -976,7 +975,7 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
 
     <div className="segmented segmented-lg" role="group" aria-label="Forma de pago">
       {(['efectivo', 'transferencia', 'combinado'] as const).map(option => <button type="button" key={option} className={method === option ? 'active' : ''} aria-pressed={method === option} onClick={() => setMethod(option)}>
-        {option === 'efectivo' ? <Banknote size={19}/> : <CreditCard size={19}/>}{option === 'efectivo' ? 'Efectivo' : option === 'transferencia' ? 'Transferencia' : 'Combinado'}
+        {option === 'combinado' ? <><PaymentMethodIcon method="efectivo"/><PaymentMethodIcon method="transferencia"/></> : <PaymentMethodIcon method={option}/>} {option === 'efectivo' ? 'Efectivo' : option === 'transferencia' ? 'Banco Pichincha' : 'Combinado'}
       </button>)}
     </div>
 
@@ -1103,7 +1102,7 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
 
     <div className="segmented segmented-lg" role="group" aria-label="Forma de pago de esta persona">
       {(['efectivo', 'transferencia'] as Method[]).map(option => <button type="button" key={option} className={method === option ? 'active' : ''} aria-pressed={method === option} onClick={() => setMethod(option)}>
-        {option === 'efectivo' ? <Banknote size={19}/> : <CreditCard size={19}/>}{option === 'efectivo' ? 'Efectivo' : 'Transferencia'}
+        <PaymentMethodIcon method={option}/>{option === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}
       </button>)}
     </div>
 
@@ -1529,8 +1528,8 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
       <div className="balance-top"><span>Saldo total</span><span className="balance-state">Disponible</span></div>
       <strong>{money(cashOnly ? balance('efectivo') : balance('efectivo') + balance('transferencia'))}</strong>
       <div className={`balance-split ${cashOnly ? 'balance-split-cash-only' : ''}`}>
-        <span><Banknote size={16}/>Efectivo<b>{money(balance('efectivo'))}</b></span>
-        {!cashOnly && <span><CreditCard size={16}/>Transferencias<b>{money(balance('transferencia'))}</b></span>}
+        <span><PaymentMethodIcon method="efectivo"/>Efectivo<b>{money(balance('efectivo'))}</b></span>
+        {!cashOnly && <span><PaymentMethodIcon method="transferencia"/>Banco Pichincha<b>{money(balance('transferencia'))}</b></span>}
       </div>
     </section>
 
@@ -1582,7 +1581,7 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
           {movementFilterOptions.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={kinds.includes(id) ? 'movement-category active' : 'movement-category'} aria-pressed={kinds.includes(id)} onClick={() => { setMovementLimit(50); setKinds(values => values.includes(id) ? values.filter(value => value !== id) : [...values, id]) }}><Icon size={18}/>{label}</button>)}
         </div>
         {!cashOnly && <div className="segmented" role="group" aria-label="Métodos de pago">
-          {(['efectivo', 'transferencia'] as const).map(method => <button type="button" key={method} className={methods.includes(method) ? 'active' : ''} aria-pressed={methods.includes(method)} onClick={() => { setMovementLimit(50); setMethods(values => values.includes(method) ? values.filter(value => value !== method) : [...values, method]) }}>{method === 'efectivo' ? 'Efectivo' : 'Transferencia'}</button>)}
+          {(['efectivo', 'transferencia'] as const).map(method => <button type="button" key={method} className={methods.includes(method) ? 'active' : ''} aria-pressed={methods.includes(method)} onClick={() => { setMovementLimit(50); setMethods(values => values.includes(method) ? values.filter(value => value !== method) : [...values, method]) }}><PaymentMethodIcon method={method}/> {method === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</button>)}
         </div>}
         <div className="movement-refine">
           <label className="movement-sort-field"><span><ArrowDownWideNarrow size={14}/>Ordenar</span><select value={movementSort} onChange={event => setMovementSort(event.target.value as 'recientes' | 'mayor_menor')}><option value="recientes">Más recientes</option><option value="mayor_menor">Mayor a menor</option></select></label>
@@ -1602,7 +1601,7 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
                 <li className="movement">
                   <button type="button" className="movement-open" onClick={() => setSelected(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
                     <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowUpRight size={18}/> : <ArrowRight size={18}/>}</span>
-                    <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)}{cashOnly ? ' · Efectivo' : ` · ${movement.method === 'efectivo' ? 'Efectivo' : 'Transferencia'}`}</small>{(() => { const actor = app.data.profiles.find(person => person.id === movement.actor); return actor ? <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small> : null })()}</div>
+                    <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)}{cashOnly ? ' · Efectivo' : ` · ${movement.method === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}`}</small>{(() => { const actor = app.data.profiles.find(person => person.id === movement.actor); return actor ? <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small> : null })()}</div>
                     {photo && <span className="movement-photo-indicator" title="Tiene foto adjunta" aria-hidden="true"><ImageIcon size={16}/></span>}
                     <MovementAmount movement={movement} order={movement.order_id ? ordersById.get(movement.order_id) : undefined}/>
                   </button>
@@ -1639,7 +1638,7 @@ function CashTransfers({ app, balances, close, withdrawing }: { app: Restaurant;
     <div className="form-stack">
       {withdrawing ? <p>Disponible en Ganancia: <strong>{money(balances.ganancia)}</strong></p> : <>
       <div className="account-transfer-balances" aria-label="Saldo por cuenta">
-        {cashAccounts.map(account => <div key={account}><small>{cashAccountLabels[account]}</small><strong>{money(balances[account])}</strong></div>)}
+        {cashAccounts.map(account => <div key={account}><small>{account !== 'ganancia' && <PaymentMethodIcon method={account}/>} {cashAccountLabels[account]}</small><strong>{money(balances[account])}</strong></div>)}
       </div>
       <p className="muted small">Apartado en Ganancia hoy: <strong>{money(savedToday)}</strong></p>
       </>}
@@ -1697,7 +1696,7 @@ function CashMovementForm({ app, business, cashOnly, form, close }: { app: Resta
       if (saved) close()
     }}>
       <label>Importe ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" max="1000000" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" autoFocus/></label>
-      {!cashOnly && <label>Medio<select value={method} onChange={event => setMethod(event.target.value as Method)}><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option></select></label>}
+      {!cashOnly && <label>Medio<select value={method} onChange={event => setMethod(event.target.value as Method)}><option value="efectivo">💵 Efectivo</option><option value="transferencia">Banco Pichincha · Transferencia</option></select></label>}
       <label>Motivo<textarea rows={2} required minLength={3} maxLength={450} value={reason} onChange={event => setReason(event.target.value)} placeholder={form === 'ingreso' ? 'Fondo para dar suelto' : form === 'gasto' ? 'Compra de hielo, proveedor…' : 'Retiro del dueño'}/></label>
       {form === 'gasto' && <ReceiptUpload app={app} value={receipt} onChange={setReceipt} title="Subir factura" uploadedLabel="Factura cargada" onUploadState={setReceiptState} hint="Opcional · foto o archivo JPG, PNG o WebP"/>}
       {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
@@ -1710,8 +1709,8 @@ function PaymentAmounts({ movements }: { movements: Movement[] }) {
   const cash = movements.filter(entry => entry.method === 'efectivo').reduce((sum, entry) => sum + entry.amount, 0)
   const transfer = movements.filter(entry => entry.method === 'transferencia').reduce((sum, entry) => sum + entry.amount, 0)
   return <dl className="payment-amounts" aria-label="Importes del cobro">
-    <div><dt><Banknote size={16}/>Efectivo</dt><dd>{money(cash)}</dd></div>
-    <div><dt><CreditCard size={16}/>Transferencia</dt><dd>{money(transfer)}</dd></div>
+    <div><dt><PaymentMethodIcon method="efectivo"/>Efectivo</dt><dd>{money(cash)}</dd></div>
+    <div><dt><PaymentMethodIcon method="transferencia"/>Banco Pichincha</dt><dd>{money(transfer)}</dd></div>
   </dl>
 }
 
@@ -1756,7 +1755,7 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
         <h3>Desglose del cobro</h3>
         <dl className="movement-detail-list">
           {orderCharges.map(entry => <div key={entry.id}>
-            <dt>{entry.business === 'carreta' ? 'Ventas de bebidas' : 'Caja Palatto'} · {entry.method === 'efectivo' ? 'Efectivo' : 'Transferencia'}</dt>
+            <dt>{entry.business === 'carreta' ? 'Ventas de bebidas' : 'Caja Palatto'} · <PaymentMethodIcon method={entry.method}/> {entry.method === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</dt>
             <dd>{money(entry.amount)}</dd>
           </div>)}
           <div><dt>Total registrado en caja</dt><dd>{money(recordedTotal)}</dd></div>
@@ -1777,67 +1776,43 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
   </Modal>
 }
 
-const reportDate = (value: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value))
-function DailySummary({ app, onCash, onOrder, openPhoto }: { app: Restaurant; onCash: (business: Business) => void; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
-  const ordersById = useMemo(() => new Map(app.data.orders.map(order => [order.id, order])), [app.data.orders])
-  const [selected, setSelected] = useState<Movement | null>(null)
+function DailySummary({ app }: { app: Restaurant }) {
   const todayKey = dayKey(new Date())
-  const cashMovements = app.data.movements.filter(movement => movement.business === 'palatto')
-  const movements = cashMovements.filter(movement => reportDate(movement.created_at) === todayKey).sort((a, b) => b.created_at.localeCompare(a.created_at))
-  const { prefetchReceipts } = app
-  useEffect(() => {
-    const paths = movements.map(movement => movement.receipt).filter((value): value is string => Boolean(value)).slice(0, 20)
-    if (paths.length) void prefetchReceipts(paths)
-  }, [movements, prefetchReceipts])
-  const sum = (kind: MovementKind) => movements.filter(movement => movement.kind === kind).reduce((value, movement) => value + movement.amount, 0)
-  const expenses = Math.max(0, -sum('gasto'))
-  const sales = sum('cobro')
-  const net = sales - expenses
-  const balances = cashMovements.reduce((totals, movement) => {
-    totals[movement.method] += movement.amount
-    return totals
-  }, { efectivo: 0, transferencia: 0 })
+  const balances = { efectivo: 0, transferencia: 0 }
+  const collected = { efectivo: 0, transferencia: 0 }
+  let expenses = 0
+  for (const movement of app.data.movements) {
+    if (movement.business !== 'palatto') continue
+    balances[movement.method] += movement.amount
+    if (dayKey(movement.created_at) !== todayKey) continue
+    if (movement.kind === 'cobro') collected[movement.method] += movement.amount
+    if (movement.kind === 'gasto') expenses -= movement.amount
+  }
+  const sales = collected.efectivo + collected.transferencia
   const available = balances.efectivo + balances.transferencia
+
   return <div className="daily-summary-page">
     <div className="page-heading"><div><p className="eyebrow">Palatto · {displayNumericText(new Date(todayKey + 'T12:00:00').toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h1>Resumen del día</h1></div></div>
     <div className="daily-money-summary">
-      <article className="daily-summary-stat sales"><small><Receipt size={17} aria-hidden="true"/>Vendido hoy</small><strong>{money(sales)}</strong></article>
-      <article className="daily-summary-stat cash">
-        <small>Saldo total disponible</small>
-        <strong>{money(available)}</strong>
-        <div className="daily-available-methods">
-          <span aria-label={'Efectivo: ' + money(balances.efectivo)}><Banknote size={16} aria-hidden="true"/>{money(balances.efectivo)}</span>
-          <span aria-label={'Transferencias: ' + money(balances.transferencia)}><CreditCard size={16} aria-hidden="true"/>{money(balances.transferencia)}</span>
-        </div>
+      <article className="daily-summary-stat sales">
+        <small>Vendido hoy</small><strong>{money(sales)}</strong>
+        <SummaryMethodAmounts amounts={collected}/>
       </article>
-      <article className="daily-summary-stat expenses"><small><ShoppingBag size={17}/>Gastado hoy</small><strong>{money(expenses)}</strong></article>
-      <article className="daily-summary-stat sales"><small><Banknote size={17}/>Ganancia del día</small><strong>{money(net)}</strong><span>{money(sales)} en cobros menos {money(expenses)} en gastos.</span></article>
+      <article className="daily-summary-stat cash">
+        <small>Saldo total disponible</small><strong>{money(available)}</strong>
+        <SummaryMethodAmounts amounts={balances}/>
+      </article>
+      <article className="daily-summary-stat expenses"><small><ShoppingBag size={17} aria-hidden="true"/>Gastado hoy</small><strong>{money(expenses)}</strong></article>
+      <article className="daily-summary-stat sales"><small>Ganancia del día</small><strong>{money(sales - expenses)}</strong><span>Cobros menos gastos registrados</span></article>
     </div>
-    <button className="daily-register-card summary-cash-link" onClick={() => onCash('palatto')}><span><small>Detalle</small><strong>Abrir movimientos de caja</strong></span><ArrowRight size={18}/></button>
-    <section className="daily-summary-log">
-      <div className="section-heading"><h2>Movimientos de hoy</h2><span className="pill">{displayNumber(movements.length)}</span></div>
-      {!movements.length ? <div className="empty"><div className="empty-icon"><Receipt size={26}/></div><h3>Aún no hay movimientos</h3><p>Los cobros y gastos aparecerán aquí en cuanto se registren.</p></div> : <div className="movement-list">
-        {movements.map(movement => {
-          const photo: ReceiptPhoto | null = movement.receipt
-            ? {
-                path: movement.receipt,
-                title: movement.reason,
-                subtitle: `${movementKindLabel(movement.kind)} · ${money(Math.abs(movement.amount))}`,
-                name: receiptName(movement.receipt, `factura-${movement.reason}`),
-              }
-            : null
-          return <div className="movement" key={movement.id}>
-            <button type="button" className="movement-open" onClick={() => setSelected(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
-              <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowDownLeft size={17}/> : <ArrowUpRight size={17}/>}</span>
-              <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)} · {movement.method === 'efectivo' ? 'Efectivo' : 'Transferencia'}</small>{(() => { const actor = app.data.profiles.find(person => person.id === movement.actor); return actor ? <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small> : null })()}</div>
-              {photo && <span className="movement-photo-indicator" title="Tiene foto adjunta" aria-hidden="true"><ImageIcon size={16}/></span>}
-              <MovementAmount movement={movement} order={movement.order_id ? ordersById.get(movement.order_id) : undefined}/>
-            </button>
-          </div>
-        })}
-      </div>}
-    </section>
-    {selected && <MovementDetail app={app} movement={selected} close={() => setSelected(null)} onOrder={onOrder} onReceipt={photo => { setSelected(null); openPhoto(photo) }}/>}
+  </div>
+}
+
+function SummaryMethodAmounts({ amounts }: { amounts: Record<Method, number> }) {
+  return <div className="daily-available-methods">
+    {(['efectivo', 'transferencia'] as const).map(method => <span key={method} aria-label={(method === 'efectivo' ? 'Efectivo: ' : 'Banco Pichincha: ') + money(amounts[method])}>
+      <PaymentMethodIcon method={method}/>{money(amounts[method])}
+    </span>)}
   </div>
 }
 

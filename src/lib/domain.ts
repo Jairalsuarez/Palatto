@@ -2,7 +2,7 @@ export type Role = 'superadmin' | 'administrador' | 'cocinero' | 'mesera' | 'mes
 export type Business = 'palatto' | 'carreta'
 export type Method = 'efectivo' | 'transferencia'
 export type CashAccount = Method | 'ganancia'
-export const cashAccountLabels: Record<CashAccount, string> = { efectivo: 'Efectivo', transferencia: 'Transferencias', ganancia: 'Ganancia' }
+export const cashAccountLabels: Record<CashAccount, string> = { efectivo: 'Efectivo', transferencia: 'Banco Pichincha', ganancia: 'Ganancia' }
 export interface AccountTransfer {
   id: string
   source_account: CashAccount

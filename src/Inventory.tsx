@@ -27,7 +27,7 @@ function AddSupplyExpense({ app, supplies, onSave, close, saving }: { app: Resta
       <label>Insumo<input autoFocus required maxLength={120} list="supply-name-options" value={name} onChange={event => setName(event.target.value)} placeholder="Ej. Papa"/></label>
       <datalist id="supply-name-options">{supplies.filter(item => item.active).map(item => <option key={item.id} value={item.name}/>)}</datalist>
       <label>Valor ($)<input required type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00"/></label>
-      {paid && <label>Se pagó con<select value={method} onChange={event => setMethod(event.target.value as 'efectivo' | 'transferencia')}><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option></select></label>}
+      {paid && <label>Se pagó con<select value={method} onChange={event => setMethod(event.target.value as 'efectivo' | 'transferencia')}><option value="efectivo">💵 Efectivo</option><option value="transferencia">Banco Pichincha · Transferencia</option></select></label>}
       <label className={receipt ? 'upload-box done' : 'upload-box'}>
         {receipt ? <><Check size={20}/><strong>Factura cargada</strong><span>Toca para cambiarla</span></> : <><Receipt size={20}/><strong>Subir factura</strong><span>Opcional · foto o archivo</span></>}
         <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} aria-label="Factura de la compra"
@@ -122,7 +122,7 @@ export function Inventory({ app, inventory, openPhoto }: {
           <div className="simple-supply-status"><span className={item.paid ? 'purchase-paid' : 'purchase-pending'}>{item.paid ? 'Pagado' : 'Pendiente'}</span>
             {canEdit && (item.paid
               ? <button className="app-switch is-on" type="button" disabled={inventory.busy} role="switch" aria-checked="true" aria-label={`Cambiar ${name} a pendiente`} onClick={() => setConfirmPending(item.id)}><span/></button>
-              : <div className="pending-actions"><select aria-label={`Medio de pago de ${name}`} value={paymentMethod[item.id] || 'efectivo'} onChange={event => setPaymentMethod(current => ({ ...current, [item.id]: event.target.value as 'efectivo' | 'transferencia' }))}><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option></select><button className="app-switch" type="button" disabled={inventory.busy} role="switch" aria-checked="false" aria-label={`Marcar ${name} como pagado`} onClick={() => void inventory.updatePurchase(item.id, 'paid', paymentMethod[item.id] || 'efectivo')}><span/></button></div>
+              : <div className="pending-actions"><select aria-label={`Medio de pago de ${name}`} value={paymentMethod[item.id] || 'efectivo'} onChange={event => setPaymentMethod(current => ({ ...current, [item.id]: event.target.value as 'efectivo' | 'transferencia' }))}><option value="efectivo">💵 Efectivo</option><option value="transferencia">Banco Pichincha · Transferencia</option></select><button className="app-switch" type="button" disabled={inventory.busy} role="switch" aria-checked="false" aria-label={`Marcar ${name} como pagado`} onClick={() => void inventory.updatePurchase(item.id, 'paid', paymentMethod[item.id] || 'efectivo')}><span/></button></div>
             )}
           </div>
         </article>
