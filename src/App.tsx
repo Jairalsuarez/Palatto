@@ -1,3 +1,4 @@
+import { PichinchaMark } from './PichinchaMark'
 import { useInventory } from './lib/inventory'
 import { KitchenAdditions, usePendingPickupOrders } from './PickupAdditions'
 import { supabase } from './lib/supabase'
@@ -756,8 +757,8 @@ function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDr
       <strong className="hero-amount">{money(balance)}</strong>
     </button>
     <div className="sales-hero-methods" aria-label="Desglose del saldo">
-      <span><Banknote size={15} aria-hidden="true"/><span>Efectivo</span><strong>{money(balances.efectivo)}</strong></span>
-      <span><CreditCard size={15} aria-hidden="true"/><span>Transferencia</span><strong>{money(balances.transferencia)}</strong></span>
+      <span><span className="hero-method-emoji" aria-hidden="true">💵</span><span>Efectivo</span><strong>{money(balances.efectivo)}</strong></span>
+      <span><PichinchaMark/><span>Transferencia</span><strong>{money(balances.transferencia)}</strong></span>
     </div>
     <div className="sales-hero-links">
       <button type="button" className="hero-link" onClick={onSummary}><BarChart3 size={17} aria-hidden="true"/>Resumen del día</button>
