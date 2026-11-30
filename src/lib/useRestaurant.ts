@@ -5,6 +5,17 @@ import type { Business, Data, Item, Method, MovementKind, Order, Product, Profil
 import { notifyActivity } from './push';
 import type { PushActivity, PushDetails } from './push';
 import { compressReceiptImage, triggerBlobDownload } from './receipts';
+type OrderChange = { id: string; order: Order | null };
+
+function applyOrderChanges(orders: Order[], changes: Iterable<OrderChange>): Order[] {
+    const byId = new Map(orders.map(order => [order.id, order]));
+    for (const change of changes) {
+        if (!change.order) byId.delete(change.id);
+        else if ((byId.get(change.id)?.version ?? -1) <= change.order.version) byId.set(change.id, change.order);
+    }
+    return [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.number - b.number);
+}
+
 const empty: Data = { products: [], orders: [], shifts: [], movements: [], order_payments: [], profiles: [], audits: [], settings: [], notifications: [] };
 export function useRestaurant() {
     const [profile, setProfile] = useState<Profile | null>(null);
@@ -13,6 +24,8 @@ export function useRestaurant() {
     const [busy, setBusy] = useState(false);
     const lock = useRef(false);
     const refreshVersion = useRef(0);
+    const refreshOrders = useRef<Map<string, OrderChange> | null>(null);
+    const profileId = profile?.id;
     const receiptCache = useRef(new Map<string, { url: string; expires: number }>());
     const receiptUrlInflight = useRef(new Map<string, Promise<string>>());
     const receiptBlobCache = useRef(new Map<string, { blob: Blob; objectUrl: string }>());
@@ -36,11 +49,14 @@ export function useRestaurant() {
         if (!supabase)
             return;
         const version = ++refreshVersion.current;
+        const concurrentChanges = new Map<string, OrderChange>();
+        refreshOrders.current = concurrentChanges;
         const { data: { session } } = await supabase.auth.getSession();
         const user = session?.user;
         if (version !== refreshVersion.current)
             return;
         if (!user) {
+            refreshOrders.current = null;
             setProfile(null);
             setData(empty);
             setLoading(false);
@@ -81,9 +97,10 @@ export function useRestaurant() {
         ]);
         if (version !== refreshVersion.current)
             return;
-        const [profiles, products, orders, shifts, movements, orderPayments, audits] = results;
+        const [profiles, products, orderRows, shifts, movements, orderPayments, audits] = results;
+        const orders = applyOrderChanges(orderRows as unknown as Order[], concurrentChanges.values());
+        refreshOrders.current = null;
         const [settings, notifications] = optionalRows;
-        orders.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || Number(a.number) - Number(b.number));
         products.sort((a, b) => String(a.name).localeCompare(String(b.name)));
         notifications.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
         const me = profiles.find(p => p.id === user.id) as Profile | undefined;
@@ -108,7 +125,7 @@ export function useRestaurant() {
         load();
         const { data: listener } = supabase.auth.onAuthStateChange(() => { setTimeout(load, 0); });
         const channel = supabase.channel('restaurant');
-        for (const table of ['profiles', 'products', 'orders', 'shifts', 'movements', 'order_payments', 'audits', 'app_settings', 'notifications']) {
+        for (const table of ['profiles', 'products', 'shifts', 'movements', 'order_payments', 'audits', 'app_settings', 'notifications']) {
             channel.on('postgres_changes', { event: '*', schema: 'public', table }, scheduleLoad);
         }
         channel.subscribe();
@@ -117,6 +134,43 @@ export function useRestaurant() {
         const timer = setInterval(refreshVisible, 30000);
         return () => { document.removeEventListener('visibilitychange', refreshVisible); listener.subscription.unsubscribe(); void supabase!.removeChannel(channel); clearInterval(timer); window.clearTimeout(realtimeTimer); };
     }, [refresh]);
+    useEffect(() => {
+        if (!supabase || !profileId) return;
+        let active = true;
+        let connected = false;
+        const reconcile = () => {
+            if (active) void refresh().catch(() => { /* the periodic sync will retry */ });
+        };
+        const channel = supabase.channel('restaurant-orders:' + profileId)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, payload => {
+                if (!active) return;
+                const row = (payload.eventType === 'DELETE' ? payload.old : payload.new) as Partial<Order>;
+                if (!row.id || (payload.eventType !== 'DELETE' && (!Array.isArray(row.items) ||
+                    typeof row.version !== 'number' || typeof row.created_at !== 'string'))) {
+                    reconcile();
+                    return;
+                }
+                const change: OrderChange = { id: row.id, order: payload.eventType === 'DELETE' ? null : row as Order };
+                const previous = refreshOrders.current?.get(change.id);
+                if (!previous || !change.order || !previous.order || previous.order.version <= change.order.version) {
+                    refreshOrders.current?.set(change.id, change);
+                }
+                setData(current => ({ ...current, orders: applyOrderChanges(current.orders, [change]) }));
+            })
+            .subscribe(status => {
+                if (!active) return;
+                connected = status === 'SUBSCRIBED';
+                if (connected) reconcile();
+            });
+        const fallback = window.setInterval(() => {
+            if (!connected && !document.hidden) reconcile();
+        }, 8000);
+        return () => {
+            active = false;
+            window.clearInterval(fallback);
+            void supabase?.removeChannel(channel);
+        };
+    }, [profileId, refresh]);
     async function run(action: () => Promise<void> | void, message: string | (() => string), activity?: PushActivity | (() => { event: PushActivity; details?: PushDetails }), waitForRefresh = false) {
         if (lock.current)
             return false;
