@@ -1780,39 +1780,69 @@ function DailySummary({ app }: { app: Restaurant }) {
   const todayKey = dayKey(new Date())
   const balances = { efectivo: 0, transferencia: 0 }
   const collected = { efectivo: 0, transferencia: 0 }
+  const movements: Movement[] = []
   let expenses = 0
   for (const movement of app.data.movements) {
     if (movement.business !== 'palatto') continue
     balances[movement.method] += movement.amount
     if (dayKey(movement.created_at) !== todayKey) continue
+    movements.push(movement)
     if (movement.kind === 'cobro') collected[movement.method] += movement.amount
     if (movement.kind === 'gasto') expenses -= movement.amount
   }
+  movements.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
   const sales = collected.efectivo + collected.transferencia
   const available = balances.efectivo + balances.transferencia
+  const profiles = new Map(app.data.profiles.map(profile => [profile.id, profile.name]))
 
   return <div className="daily-summary-page">
-    <div className="page-heading"><div><p className="eyebrow">Palatto · {displayNumericText(new Date(todayKey + 'T12:00:00').toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h1>Resumen del día</h1></div></div>
-    <div className="daily-money-summary">
-      <article className="daily-summary-stat sales">
-        <small>Vendido hoy</small><strong>{money(sales)}</strong>
+    <header className="daily-sheet-heading">
+      <h1>Resumen del día</h1>
+      <p><CalendarDays size={16} aria-hidden="true"/>{displayNumericText(new Date(todayKey + 'T12:00:00').toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
+    </header>
+    <section className="daily-sheet-totals" aria-label="Ventas y caja">
+      <div>
+        <h2>Vendido hoy</h2><strong>{money(sales)}</strong>
         <SummaryMethodAmounts amounts={collected}/>
-      </article>
-      <article className="daily-summary-stat cash">
-        <small>Saldo total disponible</small><strong>{money(available)}</strong>
+      </div>
+      <div>
+        <h2>Saldo total disponible</h2><strong>{money(available)}</strong>
         <SummaryMethodAmounts amounts={balances}/>
-      </article>
-      <article className="daily-summary-stat expenses"><small><ShoppingBag size={17} aria-hidden="true"/>Gastado hoy</small><strong>{money(expenses)}</strong></article>
-      <article className="daily-summary-stat sales"><small>Ganancia del día</small><strong>{money(sales - expenses)}</strong><span>Cobros menos gastos registrados</span></article>
-    </div>
+      </div>
+    </section>
+    <dl className="daily-sheet-result">
+      <div><dt>Gastado hoy</dt><dd>{money(expenses)}</dd></div>
+      <div><dt>Ganancia del día</dt><dd>{money(sales - expenses)}</dd><dd className="daily-sheet-note">Cobros menos gastos registrados</dd></div>
+    </dl>
+    <section className="daily-sheet-activity" aria-labelledby="daily-activity-title">
+      <header><h2 id="daily-activity-title">Movimientos del día</h2><span>{displayNumber(movements.length)}</span></header>
+      {movements.length ? <ul>
+        {movements.map(movement => {
+          const Direction = movement.amount < 0 ? ArrowUpRight : ArrowDownLeft
+          const actor = movement.actor ? profiles.get(movement.actor) : undefined
+          return <li key={movement.id}>
+            <span className="daily-sheet-direction"><Direction size={18} aria-hidden="true"/></span>
+            <div className="daily-sheet-movement-info">
+              <strong>{movement.reason || movementKindLabel(movement.kind)}</strong>
+              <small>{movementKindLabel(movement.kind)} · <time dateTime={movement.created_at}>{displayNumericText(new Date(movement.created_at).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', timeZone: TZ }))}</time>{actor && (' · ' + actor)}</small>
+            </div>
+            <div className="daily-sheet-movement-value">
+              <strong>{movement.amount > 0 && '+'}{money(movement.amount)}</strong>
+              <PaymentMethodTag method={movement.method} label={false}/>
+              <span className="sr-only">{movement.method === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</span>
+            </div>
+          </li>
+        })}
+      </ul> : <p className="daily-sheet-empty">Todavía no hay movimientos registrados hoy.</p>}
+    </section>
   </div>
 }
 
 function SummaryMethodAmounts({ amounts }: { amounts: Record<Method, number> }) {
   return <div className="daily-available-methods">
-    {(['efectivo', 'transferencia'] as const).map(method => <span key={method} aria-label={(method === 'efectivo' ? 'Efectivo: ' : 'Banco Pichincha: ') + money(amounts[method])}>
-      <PaymentMethodIcon method={method}/>{money(amounts[method])}
-    </span>)}
+    {(['efectivo', 'transferencia'] as const).map(method => <div key={method}>
+      <PaymentMethodTag method={method}/><b>{money(amounts[method])}</b>
+    </div>)}
   </div>
 }
 
