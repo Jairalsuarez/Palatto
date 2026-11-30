@@ -1622,62 +1622,63 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
   </>
 }
 
-const cashAccounts = ['efectivo', 'transferencia', 'ganancia'] as const
-function CashTransfers({ app, balances, close, withdrawing }: { app: Restaurant; withdrawing: boolean; balances: Record<CashAccount, number>; close: () => void }) {
-  const [from, setFrom] = useState<CashAccount>(withdrawing ? 'ganancia' : 'efectivo')
-  const [to, setTo] = useState<CashAccount>('ganancia')
-  const [amount, setAmount] = useState('')
-  const [confirm, setConfirm] = useState(false)
-  const [reference, setReference] = useState(() => crypto.randomUUID())
-  const value = cents(amount)
-  const valid = Number.isSafeInteger(value) && value > 0 && value <= balances[from] && (withdrawing || from !== to)
-  const recent = withdrawing ? app.data.accountTransfers.filter(entry => entry.target_account === 'retiro').sort((a,b) => b.created_at.localeCompare(a.created_at)).slice(0, 6) : []
+function CashMethodOptions({ method, onChange, label, disabled }: {
+  method: Method
+  onChange: (method: Method) => void
+  label: string
+  disabled?: boolean
+}) {
+  return <div className="segmented segmented-lg payment-options" role="group" aria-label={label}>
+    {(['efectivo', 'transferencia'] as const).map(option => <button
+      type="button"
+      key={option}
+      className={method === option ? 'active' : undefined}
+      aria-pressed={method === option}
+      disabled={disabled}
+      onClick={() => onChange(option)}
+    >
+      <PaymentMethodIcon method={option}/><span>{cashAccountLabels[option]}</span>
+    </button>)}
+  </div>
+}
 
-  return <Modal title={withdrawing ? 'Retirar ganancias' : 'Transferencias entre cuentas'} close={() => { if (!app.busy) close() }} page>
-    <div className="form-stack">
-      {withdrawing && <p>Disponible en Ganancia: <strong>{money(balances.ganancia)}</strong></p>}
-      {confirm ? <div className="form-stack">
-        <p>¿Confirmas el retiro de <strong>{money(value)}</strong> de Ganancia?</p>
-        {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-        <div className="form-actions">
-          <button type="button" className="btn btn-ghost" disabled={app.busy} onClick={() => { app.setError(''); setConfirm(false) }}>Volver</button>
-          <button type="button" className="btn btn-primary" disabled={app.busy || !valid} onClick={async () => {
-            if (await app.transferFunds(reference, from, 'retiro', value)) {
-              setReference(crypto.randomUUID())
-              setAmount('')
-              setConfirm(false)
-            }
-          }}>{app.busy ? 'Registrando…' : 'Confirmar retiro'}</button>
+function CashTransfers({ app, balances, close, withdrawing }: { app: Restaurant; withdrawing: boolean; balances: Record<CashAccount, number>; close: () => void }) {
+  const [method, setMethod] = useState<Method>('efectivo')
+  const [fromGain, setFromGain] = useState(withdrawing)
+  const [amount, setAmount] = useState('')
+  const references = useRef(new Map<string, string>())
+  const from = fromGain ? 'ganancia' : method
+  const to = fromGain ? method : 'ganancia'
+  const value = cents(amount)
+  const valid = Number.isSafeInteger(value) && value > 0 && value <= 100_000_000 && value <= balances[from]
+  const direction = cashAccountLabels[from] + ' → ' + cashAccountLabels[to]
+
+  return <Modal title="Transferencias entre cuentas" close={() => { if (!app.busy) close() }} page>
+    <form className="form-stack" onSubmit={async event => {
+      event.preventDefault()
+      if (!valid || app.busy) return
+      const key = [from, to, value].join(':')
+      const reference = references.current.get(key) ?? crypto.randomUUID()
+      references.current.set(key, reference)
+      if (await app.transferFunds(reference, from, to, value)) close()
+    }}>
+      <div className="account-transfer-route">
+        <div className="account-transfer-leg">
+          <small>{fromGain ? 'Destino' : 'Origen'}</small>
+          <CashMethodOptions method={method} onChange={setMethod} label={fromGain ? 'Cuenta de destino' : 'Cuenta de origen'} disabled={app.busy}/>
         </div>
-      </div> : <form className="form-stack" onSubmit={async event => {
-        event.preventDefault()
-        if (!valid || app.busy) return
-        if (withdrawing) setConfirm(true)
-        else if (await app.transferFunds(reference, from, to, value)) close()
-      }}>
-        {!withdrawing && <div className="account-transfer-route">
-        <label><span>{from === 'ganancia' ? <WalletCards size={18} aria-hidden="true"/> : <PaymentMethodIcon method={from}/>} Desde</span><select disabled={app.busy} value={from} onChange={event => {
-          const account = event.target.value as CashAccount
-          setFrom(account)
-          if (account === to) setTo(from)
-        }}>{cashAccounts.map(account => <option key={account} value={account}>{cashAccountLabels[account]}</option>)}</select></label>
-        <button type="button" className="icon-button account-transfer-swap" aria-label="Intercambiar cuentas" disabled={app.busy} onClick={() => { setFrom(to); setTo(from) }}><ArrowLeftRight size={21} aria-hidden="true"/></button>
-        <label><span>{to === 'ganancia' ? <WalletCards size={18} aria-hidden="true"/> : <PaymentMethodIcon method={to}/>} Hacia</span><select disabled={app.busy} value={to} onChange={event => setTo(event.target.value as CashAccount)}>
-          {cashAccounts.filter(account => account !== from).map(account => <option key={account} value={account}>{cashAccountLabels[account]}</option>)}
-        </select></label>
-        </div>}
-        <label>Importe ($)<input type="number" disabled={app.busy} min="0.01" max="1000000" step="0.01" inputMode="decimal" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00"/></label>
-        {value > balances[from] && value > 0 && <p className="alert alert-error">El importe supera el saldo disponible de {cashAccountLabels[from]} ({money(balances[from])}).</p>}
-        {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-        <button className="btn btn-primary btn-block" disabled={!valid || app.busy}>{app.busy ? 'Registrando…' : withdrawing ? 'Revisar retiro' : 'Transferir'}</button>
-      </form>}
-      {recent.length > 0 && <section className="account-transfer-history">
-        <h2>Últimos retiros</h2>
-        <ul>{recent.map(entry => <li key={entry.id}>
-          <span><strong>Retiro de Ganancia</strong><small>{dateTime(entry.created_at)}</small></span><b>{money(entry.amount)}</b>
-        </li>)}</ul>
-      </section>}
-    </div>
+        <button type="button" className="icon-button account-transfer-swap" aria-label="Invertir el sentido de la transferencia" disabled={app.busy} onClick={() => setFromGain(previous => !previous)}><ArrowLeftRight size={21} aria-hidden="true"/></button>
+        <div className="account-transfer-leg">
+          <small>{fromGain ? 'Origen' : 'Destino'}</small>
+          <div className="account-transfer-gain"><WalletCards size={19} aria-hidden="true"/>Ganancia</div>
+        </div>
+        <p className="account-transfer-direction" role="status">{direction}</p>
+      </div>
+      <label>Importe ($)<input type="number" disabled={app.busy} min="0.01" max="1000000" step="0.01" inputMode="decimal" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00"/></label>
+      {value > balances[from] && value > 0 && <p className="alert alert-error">El importe supera el saldo disponible de {cashAccountLabels[from]} ({money(balances[from])}).</p>}
+      {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
+      <button className="btn btn-primary btn-block" disabled={!valid || app.busy}>{app.busy ? 'Registrando…' : 'Transferir'}</button>
+    </form>
   </Modal>
 }
 
@@ -1698,18 +1699,8 @@ function CashMovementForm({ app, business, cashOnly, form, close }: { app: Resta
     }}>
       <label>Importe ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" max="1000000" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" autoFocus/></label>
       {!cashOnly && <div className="form-stack">
-        <span id="cash-movement-method-label">Medio de pago</span>
-        <div className="segmented segmented-lg payment-options" role="group" aria-labelledby="cash-movement-method-label">
-          {(['efectivo', 'transferencia'] as const).map(option => <button
-            type="button"
-            key={option}
-            className={method === option ? 'active' : undefined}
-            aria-pressed={method === option}
-            onClick={() => setMethod(option)}
-          >
-            <PaymentMethodIcon method={option}/><span>{option === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</span>
-          </button>)}
-        </div>
+        <span>Medio de pago</span>
+        <CashMethodOptions method={method} onChange={setMethod} label="Medio de pago"/>
       </div>}
       <label>Motivo<textarea rows={2} required minLength={3} maxLength={450} value={reason} onChange={event => setReason(event.target.value)} placeholder={form === 'ingreso' ? 'Fondo para dar suelto' : form === 'gasto' ? 'Compra de hielo, proveedor…' : 'Retiro del dueño'}/></label>
       {form === 'gasto' && <ReceiptUpload app={app} value={receipt} onChange={setReceipt} title="Subir factura" uploadedLabel="Factura cargada" onUploadState={setReceiptState} hint="Opcional · foto o archivo JPG, PNG o WebP"/>}
