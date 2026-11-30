@@ -2739,12 +2739,13 @@ dialog.native-dialog.dialog-large {
 
 .daily-summary-stat.orders { border-color: color-mix(in oklab, var(--blue) 30%, var(--line)); }
 
-.movement-filter-summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; padding: 8px 10px; color: var(--ink); font-weight: 700; list-style: none; }
+.movement-filter-summary { display: flex; align-items: center; gap: 7px; min-height: 44px; cursor: pointer; padding: 6px 12px; color: var(--ink); font-weight: 700; list-style: none; }
 .movement-filter-summary::-webkit-details-marker { display: none; }
 .movement-filter-summary > svg { flex-shrink: 0; color: var(--copper-dark); }
 .movement-filter-indicator { margin-inline-start: auto; transition: transform .16s ease; }
 .movement-controls[open] .movement-filter-indicator { transform: rotate(45deg); }
-.movement-controls[open] > :not(summary) { margin-top: 10px; }
+.movement-controls[open] > :not(summary) { margin: 8px 10px 0; }
+.movement-controls[open] > :last-child { margin-bottom: 10px; }
 .movement-date-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 
 .movement-open .movement-amount-with-total { display: grid; justify-items: end; gap: 3px; text-align: right; }
@@ -2924,7 +2925,7 @@ dialog.native-dialog.dialog-large {
 }
 
 .app-main[data-page='cajas'] > :is(.balance-card, .cash-actions) { margin-bottom: 16px; }
-.app-main[data-page='cajas'] .movement-controls { padding: 4px 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.app-main[data-page='cajas'] .movement-controls { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .app-main[data-page='cajas'] .cash-reconcile-head { background: var(--surface-2); }
 .app-main[data-page='cajas'] .cash-reconcile-result { background: var(--green-soft); color: var(--ink); }
 .app-main[data-page='cajas'] .cash-reconcile-result.has-difference { background: var(--amber-soft); }
