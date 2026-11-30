@@ -3019,3 +3019,23 @@ dialog.native-dialog.dialog-large {
   .daily-money-summary article { padding: 11px; }
   .daily-money-summary article > strong { font-size: 1.18rem; overflow-wrap: anywhere; }
 }
+
+.sales-hero .hero-balance { display: grid; justify-items: center; gap: 4px; padding-block: 8px 13px; }
+.sales-hero .hero-caption { margin: 0; }
+.sales-hero .sales-hero-links {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0;
+  margin-top: 0; padding-top: 8px; border-top: 1px solid rgb(255 248 238 / 17%);
+}
+.sales-hero .sales-hero-links .hero-link {
+  justify-content: center; min-height: 42px; padding: 6px;
+  border: 0; border-radius: 0; background: transparent; font-size: .78rem;
+}
+.sales-hero .sales-hero-links .hero-link + .hero-link { border-left: 1px solid rgb(255 248 238 / 17%); }
+.sales-hero .sales-hero-links .hero-link:hover { background: rgb(255 248 238 / 9%); }
+.sales-hero .sales-hero-links .hero-link svg { flex: 0 0 auto; }
+:root[data-theme="dark"] .sales-hero .sales-hero-links,
+:root[data-theme="dark"] .sales-hero .sales-hero-links .hero-link + .hero-link { border-color: var(--line-strong); }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .sales-hero .sales-hero-links,
+  :root[data-theme="system"] .sales-hero .sales-hero-links .hero-link + .hero-link { border-color: var(--line-strong); }
+}

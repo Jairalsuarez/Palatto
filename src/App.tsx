@@ -20,7 +20,6 @@ import { OrderList } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
-import { PichinchaMark } from './PichinchaMark'
 import { PaymentMethodTag } from './PaymentMethodTag'
 import { WhatsAppIcon } from './WhatsAppIcon'
 
@@ -745,25 +744,18 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
 }
 
 function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDrinks: () => void; onSummary: () => void; onCash: (business: Business) => void }) {
-  const mainCashMovements = app.data.movements.filter(movement => movement.business === 'palatto')
-  const balance = mainCashMovements.reduce((sum, movement) => sum + movement.amount, 0)
-  const cash = mainCashMovements.filter(movement => movement.method === 'efectivo').reduce((sum, movement) => sum + movement.amount, 0)
-  const transfer = mainCashMovements.filter(movement => movement.method === 'transferencia').reduce((sum, movement) => sum + movement.amount, 0)
+  const balance = app.data.movements.reduce((sum, movement) =>
+    movement.business === 'palatto' ? sum + movement.amount : sum, 0)
 
-  return <section className="sales-hero" aria-label="Saldo de caja por medio de pago">
-    <button className="hero-balance" onClick={() => onCash('palatto')} aria-label="Abrir la caja">
-      <strong className="hero-amount">{money(balance)}</strong>
+  return <section className="sales-hero" aria-label="Saldo de caja">
+    <button className="hero-balance" onClick={() => onCash('palatto')} aria-label={'Abrir la caja. Saldo total: ' + money(balance)}>
       <span className="hero-caption">Saldo total</span>
+      <strong className="hero-amount">{money(balance)}</strong>
     </button>
-    <div className="hero-day hero-day-methods">
-      <button className="hero-method" onClick={() => onCash('palatto')} aria-label="Ver saldo total en efectivo">
-        <span className="hero-method-copy"><small>Efectivo</small><strong><span className="hero-method-emoji" aria-hidden="true">💵</span>{money(cash)}</strong></span>
-      </button>
-      <button className="hero-method" onClick={() => onCash('palatto')} aria-label="Ver saldo total por transferencia">
-        <span className="hero-method-copy"><small>Transferencia</small><strong><PichinchaMark/>{money(transfer)}</strong></span>
-      </button>
+    <div className="sales-hero-links">
+      <button type="button" className="hero-link" onClick={onSummary}><BarChart3 size={17} aria-hidden="true"/>Resumen del día</button>
+      <button type="button" className="hero-link" onClick={onDrinks}><Coffee size={17} aria-hidden="true"/>Colas</button>
     </div>
-    <div className="sales-hero-links"><button className="hero-link" onClick={onSummary}>Resumen del día<ArrowRight size={15}/></button><button className="hero-link" onClick={onDrinks}>Colas<ArrowUpRight size={15}/></button></div>
   </section>
 }
 
