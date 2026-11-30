@@ -2999,7 +2999,7 @@ dialog.native-dialog.dialog-large {
 .account-transfer-history ul { list-style: none; padding: 0; margin: 8px 0 0; }
 .account-transfer-history li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .account-transfer-history li > span { display: grid; gap: 4px; }
-.daily-money-summary { display: grid; gap: 10px; margin-bottom: 14px; }
+.daily-money-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
 .daily-money-summary article { min-height: auto; padding: 15px; }
 .daily-money-summary small { display: flex; align-items: center; gap: 6px; }
 .daily-money-summary article > strong { font-size: 1.45rem; }
@@ -3013,3 +3013,11 @@ dialog.native-dialog.dialog-large {
 .sales-hero-top { justify-content: flex-start; }
 .gain-reserve-button { width: 100%; color: var(--ink); text-align: left; cursor: pointer; }
 .gain-reserve-button > b { display: flex; align-items: center; gap: 8px; }
+
+.daily-available-methods { display: flex; flex-wrap: wrap; gap: 5px 10px; margin-top: 5px; }
+.daily-available-methods > span { display: inline-flex; align-items: center; gap: 4px; font-size: .75rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.daily-available-methods svg { flex-shrink: 0; color: var(--copper-dark); }
+@media (max-width: 390px) {
+  .daily-money-summary article { padding: 11px; }
+  .daily-money-summary article > strong { font-size: 1.18rem; overflow-wrap: anywhere; }
+}

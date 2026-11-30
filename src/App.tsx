@@ -1795,9 +1795,23 @@ function DailySummary({ app, onCash, onOrder, openPhoto }: { app: Restaurant; on
   const expenses = Math.max(0, -sum('gasto'))
   const sales = sum('cobro')
   const net = sales - expenses
+  const balances = cashMovements.reduce((totals, movement) => {
+    totals[movement.method] += movement.amount
+    return totals
+  }, { efectivo: 0, transferencia: 0 })
+  const available = balances.efectivo + balances.transferencia
   return <div className="daily-summary-page">
     <div className="page-heading"><div><p className="eyebrow">Palatto · {displayNumericText(new Date(todayKey + 'T12:00:00').toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h1>Resumen del día</h1></div></div>
     <div className="daily-money-summary">
+      <article className="daily-summary-stat sales"><small><Receipt size={17} aria-hidden="true"/>Vendido hoy</small><strong>{money(sales)}</strong></article>
+      <article className="daily-summary-stat cash">
+        <small>Saldo total disponible</small>
+        <strong>{money(available)}</strong>
+        <div className="daily-available-methods">
+          <span aria-label={'Efectivo: ' + money(balances.efectivo)}><Banknote size={16} aria-hidden="true"/>{money(balances.efectivo)}</span>
+          <span aria-label={'Transferencias: ' + money(balances.transferencia)}><CreditCard size={16} aria-hidden="true"/>{money(balances.transferencia)}</span>
+        </div>
+      </article>
       <article className="daily-summary-stat expenses"><small><ShoppingBag size={17}/>Gastado hoy</small><strong>{money(expenses)}</strong></article>
       <article className="daily-summary-stat sales"><small><Banknote size={17}/>Ganancia del día</small><strong>{money(net)}</strong><span>{money(sales)} en cobros menos {money(expenses)} en gastos.</span></article>
     </div>
