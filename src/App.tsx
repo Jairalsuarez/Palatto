@@ -1696,7 +1696,20 @@ function CashMovementForm({ app, business, cashOnly, form, close }: { app: Resta
       if (saved) close()
     }}>
       <label>Importe ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" max="1000000" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" autoFocus/></label>
-      {!cashOnly && <label>Medio<select value={method} onChange={event => setMethod(event.target.value as Method)}><option value="efectivo">💵 Efectivo</option><option value="transferencia">Banco Pichincha · Transferencia</option></select></label>}
+      {!cashOnly && (form === 'gasto' ? <div className="form-stack">
+        <span id="expense-payment-label">Medio de pago</span>
+        <div className="segmented segmented-lg expense-payment-methods" role="group" aria-labelledby="expense-payment-label">
+          {(['efectivo', 'transferencia'] as const).map(option => <button
+            type="button"
+            key={option}
+            className={method === option ? 'active' : undefined}
+            aria-pressed={method === option}
+            onClick={() => setMethod(option)}
+          >
+            <PaymentMethodIcon method={option}/>{option === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}
+          </button>)}
+        </div>
+      </div> : <label>Medio<select value={method} onChange={event => setMethod(event.target.value as Method)}><option value="efectivo">💵 Efectivo</option><option value="transferencia">Banco Pichincha · Transferencia</option></select></label>)}
       <label>Motivo<textarea rows={2} required minLength={3} maxLength={450} value={reason} onChange={event => setReason(event.target.value)} placeholder={form === 'ingreso' ? 'Fondo para dar suelto' : form === 'gasto' ? 'Compra de hielo, proveedor…' : 'Retiro del dueño'}/></label>
       {form === 'gasto' && <ReceiptUpload app={app} value={receipt} onChange={setReceipt} title="Subir factura" uploadedLabel="Factura cargada" onUploadState={setReceiptState} hint="Opcional · foto o archivo JPG, PNG o WebP"/>}
       {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}

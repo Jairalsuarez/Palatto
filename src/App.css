@@ -2375,6 +2375,7 @@ dialog.native-dialog.dialog-large {
 }
 .method-tag .pichincha-mark { width: 14px; height: 14px; border-radius: 3px; }
 .method-emoji { font-size: .92em; line-height: 1; }
+.expense-payment-methods .pichincha-mark { width: 15px; height: 15px; }
 .detail-paid .method-tag { color: var(--ink-soft); }
 .order-payment-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
 .order-photo-flag { display: inline-flex; align-items: center; gap: 4px; color: var(--copper-dark); font-size: .68rem; font-weight: 750; }
