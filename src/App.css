@@ -687,8 +687,7 @@ input::placeholder, textarea::placeholder { color: color-mix(in oklab, var(--mut
 .drinks-sales-methods p span { color: var(--muted); min-width: 0; }
 .drinks-sales-methods p b { font-variant-numeric: tabular-nums; }
 .drinks-movement-card { display: grid; gap: 10px; max-width: 700px; margin: 14px auto; padding: 16px 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
-.sales-hero-top { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; }
-.sales-hero-links { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px 8px; }
+.sales-hero-links { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 12px; }
 .sales-hero .eyebrow { color: rgb(255 248 238 / 62%); }
 .hero-balance {
   display: block;
@@ -697,7 +696,7 @@ input::placeholder, textarea::placeholder { color: color-mix(in oklab, var(--mut
   border: 0;
   background: none;
   color: inherit;
-  text-align: left;
+  text-align: center;
 }
 .hero-caption {
   display: inline-flex;

@@ -751,9 +751,6 @@ function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDr
   const transfer = mainCashMovements.filter(movement => movement.method === 'transferencia').reduce((sum, movement) => sum + movement.amount, 0)
 
   return <section className="sales-hero" aria-label="Saldo de caja por medio de pago">
-    <div className="sales-hero-top">
-      <div className="sales-hero-links"><button className="hero-link" onClick={onSummary}>Resumen del día<ArrowRight size={15}/></button><button className="hero-link" onClick={onDrinks}>Colas<ArrowUpRight size={15}/></button></div>
-    </div>
     <button className="hero-balance" onClick={() => onCash('palatto')} aria-label="Abrir la caja">
       <strong className="hero-amount">{money(balance)}</strong>
       <span className="hero-caption">Saldo total</span>
@@ -766,6 +763,7 @@ function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDr
         <span className="hero-method-copy"><small>Transferencia</small><strong><PichinchaMark/>{money(transfer)}</strong></span>
       </button>
     </div>
+    <div className="sales-hero-links"><button className="hero-link" onClick={onSummary}>Resumen del día<ArrowRight size={15}/></button><button className="hero-link" onClick={onDrinks}>Colas<ArrowUpRight size={15}/></button></div>
   </section>
 }
 
