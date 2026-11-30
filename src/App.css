@@ -1798,10 +1798,6 @@ dialog.native-dialog.dialog-large {
 .movement-refine { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
 .movement-filter-heading { display: inline-flex; align-items: center; gap: 7px; align-self: center; margin-right: 4px; color: var(--ink-soft); font-size: .78rem; }
 .movement-filter-heading svg { color: var(--copper-dark); }
-.movement-date-field, .movement-sort-field { display: grid; gap: 4px; min-width: 0; }
-.movement-date-field span, .movement-sort-field span { color: var(--muted); font-size: .68rem; font-weight: 750; }
-.movement-sort-field span { display: inline-flex; align-items: center; gap: 4px; }
-.movement-date-field input, .movement-sort-field select { min-height: 40px; min-width: 0; padding: 6px 9px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface); color: var(--ink); font-size: .78rem; }
 .movement-clear-dates { min-height: 40px; padding: 6px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--copper-dark); font-size: .76rem; font-weight: 750; }
 .movement-clear-dates:hover { background: var(--copper-soft); }
 .payment-choice, .delivery-confirm { display: grid; gap: 12px; }
@@ -2589,8 +2585,6 @@ dialog.native-dialog.dialog-large {
   .movement-category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .movement-refine { align-items: end; }
   .movement-filter-heading { width: 100%; }
-  .movement-date-field, .movement-sort-field { flex: 1 1 130px; }
-  .movement-date-field input, .movement-sort-field select { width: 100%; }
   .delivery-confirm-actions { grid-template-columns: 1fr; }
 }
 .photo-stage {

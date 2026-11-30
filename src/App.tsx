@@ -1475,20 +1475,23 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
   const [historyGrouping, setHistoryGrouping] = useState<HistoryGrouping>('day')
   const [archived, setArchived] = useState(false)
   const [movementLimit, setMovementLimit] = useState(50)
-  const [movementDate, setMovementDate] = useState('')
-  const [dateSearchOpen, setDateSearchOpen] = useState(false)
+  const [movementSearch, setMovementSearch] = useState('')
+  const [movementSearchOpen, setMovementSearchOpen] = useState(false)
   const [movementSort, setMovementSort] = useState<'recientes' | 'mayor_menor'>('recientes')
   const [transferMode, setTransferMode] = useState<'transferir' | 'retirar' | null>(null)
   const reservedGain = gainBalance(app.data.accountTransfers)
 
   const cashOnly = business === 'carreta'
   const movements = useMemo(() => app.data.movements.filter(movement => movement.business === business && (!cashOnly || movement.method === 'efectivo')).sort((a, b) => b.created_at.localeCompare(a.created_at)), [app.data.movements, business, cashOnly])
+  const query = movementSearch.trim().toLocaleLowerCase('es').normalize('NFD').replace(/\p{M}/gu, '')
   const visibleMovements = useMemo(() => movements
     .filter(movement => {
       const date = dayKey(movement.created_at)
       return (date < archiveBefore) === archived
         && (!kinds.length || kinds.includes(movement.kind))
-        && (!methods.length || methods.includes(movement.method)) && (!movementDate || date === movementDate)
+        && (!methods.length || methods.includes(movement.method))
+        && (!query || [movement.reason, movementKindLabel(movement.kind), movement.method, cashAccountLabels[movement.method]]
+          .join(' ').toLocaleLowerCase('es').normalize('NFD').replace(/\p{M}/gu, '').includes(query))
     })
     .sort((a, b) => {
       if (archived && movementSort === 'mayor_menor') {
@@ -1497,7 +1500,7 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
       }
       if (movementSort === 'mayor_menor') return Math.abs(b.amount) - Math.abs(a.amount) || b.created_at.localeCompare(a.created_at)
       return b.created_at.localeCompare(a.created_at)
-    }), [movements, kinds, methods, movementDate, movementSort, archived, archiveBefore, historyGrouping])
+    }), [movements, kinds, methods, query, movementSort, archived, archiveBefore, historyGrouping])
   const movementFilterOptions = [
     { id: 'cobro', label: 'Cobros', icon: Banknote },
     { id: 'ingreso', label: 'Ingresos', icon: ArrowRight },
@@ -1571,24 +1574,18 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
           <h2>Movimientos</h2>
           <div className="movement-date-tools">
             <span className="pill">{displayNumber(visibleMovements.length)}</span>
-            <button type="button" className="icon-button" aria-label="Buscar movimientos por fecha" aria-expanded={dateSearchOpen} aria-controls="movement-day-search" title="Buscar por fecha" onClick={() => setDateSearchOpen(open => !open)}><Search size={19} aria-hidden="true"/></button>
+            <button type="button" className="icon-button" aria-label={movementSearchOpen ? 'Cerrar buscador' : 'Buscar movimientos'} aria-expanded={movementSearchOpen} aria-controls="movement-text-search" onClick={() => {
+              setMovementSearchOpen(!movementSearchOpen)
+              if (movementSearchOpen) { setMovementSearch(''); setMovementLimit(50) }
+            }}><Search size={19} aria-hidden="true"/></button>
           </div>
         </div>
-      <div id="movement-day-search" hidden={!dateSearchOpen && !movementDate}>
-        <div className="movement-date-tools">
-          {dateSearchOpen && <label className="movement-date-field"><span>Buscar día</span><input type="date" value={movementDate} max={dayKey(new Date())} onChange={event => {
-            const date = event.target.value
-            setMovementDate(date)
-            if (date) setArchived(date < archiveBefore)
-            setMovementLimit(50)
-          }}/></label>}
-          {!dateSearchOpen && movementDate && <span className="pill">{movementDayLabel(movementDate)}</span>}
-          {movementDate && <button type="button" className="link-button" onClick={() => { setMovementDate(''); setMovementLimit(50) }}>Quitar fecha</button>}
-        </div>
+      <div id="movement-text-search" hidden={!movementSearchOpen}>
+        {movementSearchOpen && <label className="search"><Search size={18} aria-hidden="true"/><input type="search" autoFocus value={movementSearch} onChange={event => { setMovementSearch(event.target.value); setMovementLimit(50) }} placeholder="Buscar por motivo o medio de pago" aria-label="Buscar movimientos por texto"/></label>}
       </div>
       <div className="segmented" role="group" aria-label="Periodo de movimientos">
-        <button type="button" className={!archived ? 'active' : ''} aria-pressed={!archived} onClick={() => { setArchived(false); if (movementDate && movementDate < archiveBefore) setMovementDate(''); setMovementLimit(50) }}>Últimos 7 días</button>
-        <button type="button" className={archived ? 'active' : ''} aria-pressed={archived} onClick={() => { setArchived(true); if (movementDate && movementDate >= archiveBefore) setMovementDate(''); setMovementLimit(50) }}>Historial</button>
+        <button type="button" className={!archived ? 'active' : ''} aria-pressed={!archived} onClick={() => { setArchived(false); setMovementLimit(50) }}>Últimos 7 días</button>
+        <button type="button" className={archived ? 'active' : ''} aria-pressed={archived} onClick={() => { setArchived(true); setMovementLimit(50) }}>Historial</button>
       </div>
       {archived && <HistoryGroupPicker value={historyGrouping} change={value => { setHistoryGrouping(value); setMovementLimit(50) }}/>}
       <details className="movement-controls">
@@ -1600,7 +1597,7 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
           {(['efectivo', 'transferencia'] as const).map(method => <button type="button" key={method} className={methods.includes(method) ? 'active' : ''} aria-pressed={methods.includes(method)} onClick={() => { setMovementLimit(50); setMethods(values => values.includes(method) ? values.filter(value => value !== method) : [...values, method]) }}><PaymentMethodIcon method={method}/> {method === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</button>)}
         </div>}
         <div className="movement-refine">
-          <label className="movement-sort-field"><span><ArrowDownWideNarrow size={14}/>Ordenar</span><select value={movementSort} onChange={event => setMovementSort(event.target.value as 'recientes' | 'mayor_menor')}><option value="recientes">Más recientes</option><option value="mayor_menor">Mayor a menor</option></select></label>
+          <button type="button" className={movementSort === 'mayor_menor' ? 'movement-category active' : 'movement-category'} aria-pressed={movementSort === 'mayor_menor'} onClick={() => { setMovementSort(current => current === 'mayor_menor' ? 'recientes' : 'mayor_menor'); setMovementLimit(50) }}><ArrowDownWideNarrow size={18} aria-hidden="true"/>Mayor a menor</button>
         </div>
         <button type="button" className="link-button" onClick={() => { setKinds([]); setMethods([]); setMovementSort('recientes'); setMovementLimit(50) }}>Restablecer filtros</button>
       </details>
