@@ -14,7 +14,7 @@ import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
 import type { Restaurant } from './lib/useRestaurant'
 import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
-import type { Business, CashAccount, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
+import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { dayKey, historyGroup, historyGroupLabel, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
@@ -1452,7 +1452,17 @@ function ProductPicker({ app, selected, add }: { app: Restaurant; selected: Item
 
 /* ----------------------------------------------------------------- Cajas */
 
-function MovementAmount({ movement, order }: { movement: Movement; order?: Order }) {
+type RegisterMovement = Omit<Movement, 'method'> & { method: CashAccount }
+
+function gainWithdrawalMovements(transfers: AccountTransfer[]): RegisterMovement[] {
+  return transfers.filter(entry => entry.source_account === 'ganancia' && entry.target_account === 'retiro')
+    .map(entry => ({
+      id: 'gain-withdrawal:' + entry.id, business: 'palatto', amount: -entry.amount, method: 'ganancia',
+      reason: 'Retiro de ganancias', kind: 'retiro', order_id: null, created_at: entry.created_at, actor: entry.actor,
+    }))
+}
+
+function MovementAmount({ movement, order }: { movement: RegisterMovement; order?: Order }) {
   const orderAmount = movement.kind === 'cobro' && order?.paid ? orderTotal(order) : null
   if (orderAmount !== null && orderAmount !== movement.amount) {
     return <span className="movement-amount-with-total">
@@ -1468,7 +1478,7 @@ function MovementAmount({ movement, order }: { movement: Movement; order?: Order
 function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }: { app: Restaurant; back: () => void; business?: Business; onSummary: () => void; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
   const ordersById = useMemo(() => new Map(app.data.orders.map(order => [order.id, order])), [app.data.orders])
   const [form, setForm] = useState<'ingreso' | 'gasto' | 'retiro' | null>(null)
-  const [selected, setSelected] = useState<Movement | null>(null)
+  const [selected, setSelected] = useState<RegisterMovement | null>(null)
   const archiveBefore = shiftDay(dayKey(new Date()), -6)
   const [kinds, setKinds] = useState<Movement['kind'][]>([])
   const [methods, setMethods] = useState<Method[]>([])
@@ -1482,16 +1492,19 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
 
   const cashOnly = business === 'carreta'
   const movements = useMemo(() => app.data.movements.filter(movement => movement.business === business && (!cashOnly || movement.method === 'efectivo')).sort((a, b) => b.created_at.localeCompare(a.created_at)), [app.data.movements, business, cashOnly])
+  const registerMovements = useMemo(() => business === 'palatto'
+    ? [...movements, ...gainWithdrawalMovements(app.data.accountTransfers)].sort((a, b) => b.created_at.localeCompare(a.created_at))
+    : movements, [movements, business, app.data.accountTransfers])
   const query = movementSearch.trim().toLocaleLowerCase('es').normalize('NFD').replace(/\p{M}/gu, '')
-  const visibleMovements = useMemo(() => movements
+  const visibleMovements = useMemo(() => registerMovements
     .filter(movement => {
       const date = dayKey(movement.created_at)
       return (date < archiveBefore) === archived
         && (!kinds.length || kinds.includes(movement.kind))
-        && (!methods.length || methods.includes(movement.method))
+        && (!methods.length || (movement.method !== 'ganancia' && methods.includes(movement.method)))
         && (!query || [movement.reason, movementKindLabel(movement.kind), movement.method, cashAccountLabels[movement.method]]
           .join(' ').toLocaleLowerCase('es').normalize('NFD').replace(/\p{M}/gu, '').includes(query))
-    }), [movements, kinds, methods, query, archived, archiveBefore])
+    }), [registerMovements, kinds, methods, query, archived, archiveBefore])
   const movementFilterOptions = [
     { id: 'cobro', label: 'Cobros', icon: Banknote },
     { id: 'ingreso', label: 'Ingresos', icon: ArrowRight },
@@ -1516,7 +1529,7 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
     app.setError('')
   }
 
-  function movementPhoto(movement: Movement): ReceiptPhoto {
+  function movementPhoto(movement: RegisterMovement): ReceiptPhoto {
     return {
       path: movement.receipt!,
       title: movement.reason,
@@ -1602,7 +1615,7 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
                 <li className="movement">
                   <button type="button" className="movement-open" onClick={() => setSelected(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
                     <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowUpRight size={18}/> : <ArrowRight size={18}/>}</span>
-                    <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)}{cashOnly ? ' · Efectivo' : ` · ${movement.method === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}`}</small>{(() => { const actor = app.data.profiles.find(person => person.id === movement.actor); return actor ? <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small> : null })()}</div>
+                    <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)} · {cashAccountLabels[movement.method]}</small>{(() => { const actor = app.data.profiles.find(person => person.id === movement.actor); return actor ? <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small> : null })()}</div>
                     {photo && <span className="movement-photo-indicator" title="Tiene foto adjunta" aria-hidden="true"><ImageIcon size={16}/></span>}
                     <MovementAmount movement={movement} order={movement.order_id ? ordersById.get(movement.order_id) : undefined}/>
                   </button>
@@ -1759,7 +1772,7 @@ function PaymentAmounts({ movements }: { movements: Movement[] }) {
   </dl>
 }
 
-function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Restaurant; movement: Movement; close: () => void; onOrder: (id: string) => void; onReceipt: (photo: ReceiptPhoto) => void }) {
+function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Restaurant; movement: RegisterMovement; close: () => void; onOrder: (id: string) => void; onReceipt: (photo: ReceiptPhoto) => void }) {
   const order = movement.order_id ? app.data.orders.find(item => item.id === movement.order_id) : undefined
   const actor = movement.actor ? app.data.profiles.find(person => person.id === movement.actor) : undefined
   const { prefetchReceipts } = app
@@ -1780,16 +1793,16 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
         name: receiptName(movement.receipt, `factura-${movement.reason}`),
       }
     : null
-  return <Modal title={movementKindLabel(movement.kind)} close={close} page>
+  return <Modal title={movement.method === 'ganancia' ? movement.reason : movementKindLabel(movement.kind)} close={close} page>
     <div className="movement-detail">
       <div className={`movement-detail-total ${movement.amount < 0 ? 'negative' : 'positive'}`}>
-        <small>{showPaidTotal ? 'Total cobrado del pedido' : movement.amount < 0 ? 'Salida de caja' : 'Entrada a caja'}</small>
+        <small>{movement.method === 'ganancia' ? 'Retirado de Ganancia' : showPaidTotal ? 'Total cobrado del pedido' : movement.amount < 0 ? 'Salida de caja' : 'Entrada a caja'}</small>
         <strong>{showPaidTotal ? money(paidTotal) : (movement.amount < 0 ? '−' : '+') + money(Math.abs(movement.amount))}</strong>
       </div>
       <dl className="movement-detail-list">
         {showPaidTotal && <div><dt>Importe de este movimiento</dt><dd>{money(movement.amount)}</dd></div>}
         <div><dt>Motivo</dt><dd>{movement.reason}</dd></div>
-        <div><dt>Medio de pago</dt><dd><PaymentMethodTag method={movement.method}/></dd></div>
+        {movement.method === 'ganancia' ? <div><dt>Cuenta de origen</dt><dd>Ganancia</dd></div> : <div><dt>Medio de pago</dt><dd><PaymentMethodTag method={movement.method}/></dd></div>}
         <div><dt>Fecha</dt><dd>{dateTime(movement.created_at)}</dd></div>
         {actor && <div><dt>Registrado por</dt><dd>{actor.name}</dd></div>}
         {order && <div><dt>Pedido</dt><dd>#{number(order.number)} · {order.customer}</dd></div>}
@@ -1823,11 +1836,11 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
 
 function DailySummary({ app, onOrder, openPhoto }: { app: Restaurant; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
   const [selectedMovement, setSelectedMovement] = useState<string | null>(null)
-  const selected = app.data.movements.find(movement => movement.id === selectedMovement)
   const todayKey = dayKey(new Date())
   const balances = { efectivo: 0, transferencia: 0 }
   const collected = { efectivo: 0, transferencia: 0 }
-  const movements: Movement[] = []
+  const withdrawals = gainWithdrawalMovements(app.data.accountTransfers).filter(movement => dayKey(movement.created_at) === todayKey)
+  const movements: RegisterMovement[] = [...withdrawals]
   let expenses = 0
   for (const movement of app.data.movements) {
     if (movement.business !== 'palatto') continue
@@ -1838,6 +1851,7 @@ function DailySummary({ app, onOrder, openPhoto }: { app: Restaurant; onOrder: (
     if (movement.kind === 'gasto') expenses -= movement.amount
   }
   movements.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+  const selected = movements.find(movement => movement.id === selectedMovement)
   const sales = collected.efectivo + collected.transferencia
   const available = balances.efectivo + balances.transferencia
   const profiles = new Map(app.data.profiles.map(profile => [profile.id, profile.name]))
@@ -1859,6 +1873,7 @@ function DailySummary({ app, onOrder, openPhoto }: { app: Restaurant; onOrder: (
     </section>
     <dl className="daily-sheet-result">
       <div><dt>Gastado hoy</dt><dd>{money(expenses)}</dd></div>
+      <div><dt>Retirado de Ganancia hoy</dt><dd>{money(withdrawals.reduce((sum, movement) => sum - movement.amount, 0))}</dd></div>
     </dl>
     <section className="daily-sheet-activity" aria-labelledby="daily-activity-title">
       <header><h2 id="daily-activity-title">Movimientos del día</h2><span>{displayNumber(movements.length)}</span></header>
@@ -1874,8 +1889,10 @@ function DailySummary({ app, onOrder, openPhoto }: { app: Restaurant; onOrder: (
             </span>
             <span className="daily-sheet-movement-value">
               <strong>{movement.amount > 0 && '+'}{money(movement.amount)}</strong>
-              <PaymentMethodTag method={movement.method} label={false}/>
-              <span className="sr-only">{movement.method === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</span>
+              {movement.method === 'ganancia' ? <small>Ganancia</small> : <>
+                <PaymentMethodTag method={movement.method} label={false}/>
+                <span className="sr-only">{cashAccountLabels[movement.method]}</span>
+              </>}
             </span>
           </button></li>
         })}

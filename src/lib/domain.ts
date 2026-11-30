@@ -5,6 +5,7 @@ export type CashAccount = Method | 'ganancia'
 export const cashAccountLabels: Record<CashAccount, string> = { efectivo: 'Efectivo', transferencia: 'Banco Pichincha', ganancia: 'Ganancia' }
 export interface AccountTransfer {
   id: string
+  actor?: string
   source_account: CashAccount
   target_account: CashAccount | 'retiro'
   amount: number
