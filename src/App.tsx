@@ -694,27 +694,29 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
   const reset = app.data.settings.find(setting => setting.key === 'drinks_reset_at')?.value
   const canReset = app.role === 'superadmin' || app.role === 'administrador'
 
-  return <>
-    <div className="subpage-bar">
-      <button className="back-button" onClick={back} aria-label="Volver"><ChevronLeft size={22}/><span>Volver</span></button>
-      <div><p className="eyebrow">Inicio</p><h1>Aguas y colas</h1></div>
+  return <div className="drinks-page">
+    <header className="drinks-header">
+      <button type="button" className="back-button" onClick={back}><ChevronLeft size={20} aria-hidden="true"/>Volver</button>
+      <div className="drinks-title"><h1>Aguas y colas</h1><span><Coffee size={24} aria-hidden="true"/></span></div>
+    </header>
+    <div className="drinks-overview">
+      <section className="drinks-panel drinks-panel-sales" aria-labelledby="drinks-sales-title">
+        <header><div><h2 id="drinks-sales-title">Ventas acumuladas</h2><strong>{money(salesTotal)}</strong></div><BarChart3 size={21} aria-hidden="true"/></header>
+        <PaymentBreakdown amounts={{ efectivo: sales.cash, transferencia: sales.transfer }}/>
+        {(reset || canReset) && <footer>
+          {reset && <small>Desde el {dateTime(reset)}</small>}
+          {canReset && <button type="button" className="btn btn-ghost" onClick={() => { app.setError(''); setConfirming(true) }}><History size={16} aria-hidden="true"/>Reiniciar conteo</button>}
+        </footer>}
+      </section>
+      <section className="drinks-panel" aria-labelledby="drinks-balance-title">
+        <header><div><h2 id="drinks-balance-title">Saldo de bebidas</h2><strong>{money(balance)}</strong></div><WalletCards size={21} aria-hidden="true"/></header>
+        <PaymentBreakdown amounts={drinkBalances}/>
+        {(adjustment !== 0 || canReset) && <footer>
+          {adjustment !== 0 && <small>Ajuste manual {money(adjustment)}</small>}
+          {canReset && <button type="button" className="btn btn-ghost" onClick={() => { app.setError(''); setBalanceDraft((balance / 100).toFixed(2)) }}><Pencil size={16} aria-hidden="true"/>Editar saldo</button>}
+        </footer>}
+      </section>
     </div>
-    <section className="drinks-sales-page-card" aria-label="Ventas acumuladas de aguas y colas">
-      <div className="drinks-sales-heading"><div><span className="eyebrow">Ventas acumuladas</span><h2>Total vendido</h2></div><strong>{money(salesTotal)}</strong></div>
-      <div className="drinks-sales-methods">
-        <p><span><PaymentMethodIcon method="efectivo"/>Efectivo</span><b>{money(sales.cash)}</b></p>
-        <p><span><PaymentMethodIcon method="transferencia"/>Banco Pichincha</span><b>{money(sales.transfer)}</b></p>
-      </div>
-    </section>
-    <section className="drinks-sales-page-card" aria-label="Saldo de aguas y colas">
-      <div className="drinks-sales-heading"><h2>Saldo de bebidas</h2><strong>{money(balance)}</strong></div>
-      <div className="drinks-sales-methods">
-        <p><span><PaymentMethodIcon method="efectivo"/>Efectivo</span><b>{money(drinkBalances.efectivo)}</b></p>
-        <p><span><PaymentMethodIcon method="transferencia"/>Banco Pichincha</span><b>{money(drinkBalances.transferencia)}</b></p>
-      </div>
-      {adjustment !== 0 && <p className="tiny">Ajuste manual del saldo: {adjustment > 0 ? '+' : ''}{money(adjustment)}</p>}
-      {canReset && <button className="btn btn-ghost btn-block" onClick={() => { app.setError(''); setBalanceDraft((balance / 100).toFixed(2)) }}><Pencil size={17}/>Editar saldo</button>}
-    </section>
     {balanceDraft !== null && <Modal title="Editar saldo de bebidas" close={() => setBalanceDraft(null)}>
       <form className="form-stack" onSubmit={async event => {
         event.preventDefault()
@@ -726,8 +728,6 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
         <button className="btn btn-primary btn-block" disabled={app.busy || !Number.isSafeInteger(draftAmount) || draftAmount < 0}>Guardar saldo</button>
       </form>
     </Modal>}
-    {reset && <p className="tiny center">Conteo reiniciado el {dateTime(reset)}.</p>}
-    {canReset && <button className="btn btn-ghost btn-block" onClick={() => setConfirming(true)}><History size={17}/>Reiniciar conteo a cero</button>}
     {confirming && <Modal title="Reiniciar conteo" close={() => setConfirming(false)}>
       <div className="form-stack">
         <div className="alert alert-danger">
@@ -740,7 +740,7 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
         <button className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => setConfirming(false)}>Cancelar</button>
       </div>
     </Modal>}
-  </>
+  </div>
 }
 
 function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDrinks: () => void; onSummary: () => void; onCash: (business: Business) => void }) {
@@ -973,9 +973,10 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
 
     {changed && <button type="button" className="link-button" onClick={() => { setTotalInput((base / 100).toFixed(2)); setEditingTotal(false); setFormError('') }}>Usar total original ({money(base)})</button>}
 
-    <div className="segmented segmented-lg" role="group" aria-label="Forma de pago">
+    <div className="segmented segmented-lg payment-options" role="group" aria-label="Forma de pago">
       {(['efectivo', 'transferencia', 'combinado'] as const).map(option => <button type="button" key={option} className={method === option ? 'active' : ''} aria-pressed={method === option} onClick={() => setMethod(option)}>
-        {option === 'combinado' ? <><PaymentMethodIcon method="efectivo"/><PaymentMethodIcon method="transferencia"/></> : <PaymentMethodIcon method={option}/>} {option === 'efectivo' ? 'Efectivo' : option === 'transferencia' ? 'Banco Pichincha' : 'Combinado'}
+        <span className="payment-option-marks">{option === 'combinado' ? <><PaymentMethodIcon method="efectivo"/><PaymentMethodIcon method="transferencia"/></> : <PaymentMethodIcon method={option}/>}</span>
+        <span>{option === 'efectivo' ? 'Efectivo' : option === 'transferencia' ? 'Banco Pichincha' : 'Combinado'}</span>
       </button>)}
     </div>
 
@@ -1100,9 +1101,9 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
 
     <div className="split-total"><span>Esta persona paga</span><strong>{money(amount)}</strong></div>
 
-    <div className="segmented segmented-lg" role="group" aria-label="Forma de pago de esta persona">
+    <div className="segmented segmented-lg payment-options" role="group" aria-label="Forma de pago de esta persona">
       {(['efectivo', 'transferencia'] as Method[]).map(option => <button type="button" key={option} className={method === option ? 'active' : ''} aria-pressed={method === option} onClick={() => setMethod(option)}>
-        <PaymentMethodIcon method={option}/>{option === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}
+        <PaymentMethodIcon method={option}/><span>{option === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</span>
       </button>)}
     </div>
 
@@ -1699,7 +1700,7 @@ function CashMovementForm({ app, business, cashOnly, form, close }: { app: Resta
       <label>Importe ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" max="1000000" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" autoFocus/></label>
       {!cashOnly && (form === 'gasto' ? <div className="form-stack">
         <span id="expense-payment-label">Medio de pago</span>
-        <div className="segmented segmented-lg expense-payment-methods" role="group" aria-labelledby="expense-payment-label">
+        <div className="segmented segmented-lg payment-options" role="group" aria-labelledby="expense-payment-label">
           {(['efectivo', 'transferencia'] as const).map(option => <button
             type="button"
             key={option}
@@ -1707,7 +1708,7 @@ function CashMovementForm({ app, business, cashOnly, form, close }: { app: Resta
             aria-pressed={method === option}
             onClick={() => setMethod(option)}
           >
-            <PaymentMethodIcon method={option}/>{option === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}
+            <PaymentMethodIcon method={option}/><span>{option === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</span>
           </button>)}
         </div>
       </div> : <label>Medio<select value={method} onChange={event => setMethod(event.target.value as Method)}><option value="efectivo">💵 Efectivo</option><option value="transferencia">Banco Pichincha · Transferencia</option></select></label>)}
@@ -1817,11 +1818,11 @@ function DailySummary({ app }: { app: Restaurant }) {
     <section className="daily-sheet-totals" aria-label="Ventas y caja">
       <div>
         <h2>Vendido hoy</h2><strong>{money(sales)}</strong>
-        <SummaryMethodAmounts amounts={collected}/>
+        <PaymentBreakdown amounts={collected}/>
       </div>
       <div>
         <h2>Saldo total disponible</h2><strong>{money(available)}</strong>
-        <SummaryMethodAmounts amounts={balances}/>
+        <PaymentBreakdown amounts={balances}/>
       </div>
     </section>
     <dl className="daily-sheet-result">
@@ -1852,12 +1853,12 @@ function DailySummary({ app }: { app: Restaurant }) {
   </div>
 }
 
-function SummaryMethodAmounts({ amounts }: { amounts: Record<Method, number> }) {
-  return <div className="daily-available-methods">
+function PaymentBreakdown({ amounts }: { amounts: Record<Method, number> }) {
+  return <dl className="payment-breakdown">
     {(['efectivo', 'transferencia'] as const).map(method => <div key={method}>
-      <PaymentMethodTag method={method}/><b>{money(amounts[method])}</b>
+      <dt><PaymentMethodTag method={method}/></dt><dd>{money(amounts[method])}</dd>
     </div>)}
-  </div>
+  </dl>
 }
 
 /* ------------------------------------------------------------------ Menú */
