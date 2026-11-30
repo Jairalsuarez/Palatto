@@ -681,9 +681,14 @@ function accumulatedDrinkSales(app: Restaurant) {
 function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
   const [confirming, setConfirming] = useState(false)
   const [balanceDraft, setBalanceDraft] = useState<string | null>(null)
-  const drinkBalance = app.data.movements.reduce((sum, entry) => entry.business === 'carreta' ? sum + entry.amount : sum, 0)
+  const drinkBalances = app.data.movements.reduce((balances, entry) => {
+    if (entry.business === 'carreta') balances[entry.method] += entry.amount
+    return balances
+  }, { efectivo: 0, transferencia: 0 })
+  const drinkBalance = drinkBalances.efectivo + drinkBalances.transferencia
   const savedOffset = Number(app.data.settings.find(setting => setting.key === 'drinks_balance_offset')?.value ?? 0)
-  const balance = drinkBalance + (Number.isSafeInteger(savedOffset) ? savedOffset : 0)
+  const adjustment = Number.isSafeInteger(savedOffset) ? savedOffset : 0
+  const balance = drinkBalance + adjustment
   const draftAmount = balanceDraft === null || !balanceDraft.trim() ? NaN : cents(balanceDraft)
   const sales = accumulatedDrinkSales(app)
   const salesTotal = sales.cash + sales.transfer
@@ -704,6 +709,11 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
     </section>
     <section className="drinks-sales-page-card" aria-label="Saldo de aguas y colas">
       <div className="drinks-sales-heading"><h2>Saldo de bebidas</h2><strong>{money(balance)}</strong></div>
+      <div className="drinks-sales-methods">
+        <p><span><Banknote size={16}/>Efectivo</span><b>{money(drinkBalances.efectivo)}</b></p>
+        <p><span><CreditCard size={16}/>Transferencias</span><b>{money(drinkBalances.transferencia)}</b></p>
+      </div>
+      {adjustment !== 0 && <p className="tiny">Ajuste manual del saldo: {adjustment > 0 ? '+' : ''}{money(adjustment)}</p>}
       {canReset && <button className="btn btn-ghost btn-block" onClick={() => { app.setError(''); setBalanceDraft((balance / 100).toFixed(2)) }}><Pencil size={17}/>Editar saldo</button>}
     </section>
     {balanceDraft !== null && <Modal title="Editar saldo de bebidas" close={() => setBalanceDraft(null)}>
@@ -742,7 +752,7 @@ function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDr
 
   return <section className="sales-hero" aria-label="Saldo de caja por medio de pago">
     <div className="sales-hero-top">
-      <span className="eyebrow">Caja</span>
+      <span className="eyebrow">Caja Palatto</span>
       <div className="sales-hero-links"><button className="hero-link" onClick={onSummary}>Resumen del día<ArrowRight size={15}/></button><button className="hero-link" onClick={onDrinks}>Colas<ArrowUpRight size={15}/></button></div>
     </div>
     <button className="hero-balance" onClick={() => onCash('palatto')} aria-label="Abrir la caja">
@@ -1534,8 +1544,8 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
           <button className="cash-action expense" onClick={() => openForm('gasto')}><ShoppingBag size={20}/>Gasto</button>
           <button className="cash-action out" onClick={() => openForm('retiro')}><ArrowDownLeft size={20}/>Retirar</button>
           {!cashOnly && <button className="cash-action reconcile" onClick={() => {
-            setCountedCash((balance('efectivo') / 100).toFixed(2))
-            setCountedTransfer((balance('transferencia') / 100).toFixed(2))
+            setCountedCash('')
+            setCountedTransfer('')
             setConfirmReconcile(true)
           }}><WalletCards size={20}/>Cuadrar caja</button>}
         </div>
@@ -1607,22 +1617,22 @@ function Cash({ app, back, business = 'palatto', onOrder, openPhoto }: { app: Re
 
     {confirmReconcile && <Modal title="Cuadrar caja" close={() => setConfirmReconcile(false)}>
       <div className="cash-reconcile-dialog">
+        <p className="cash-reconcile-note">Escribe lo que contaste en Caja Palatto. El efectivo de aguas y colas se cuenta aparte.</p>
         <div className="cash-reconcile-table">
           <div className="cash-reconcile-head"><span>Medio</span><span>Registrado</span><span>Contado</span></div>
           <label className="cash-reconcile-row"><span><Banknote size={17}/>Efectivo</span><b>{money(balance('efectivo'))}</b><input aria-label="Efectivo contado" type="number" inputMode="decimal" min="0" step="0.01" value={countedCash} onChange={event => setCountedCash(event.target.value)} /></label>
           <label className="cash-reconcile-row"><span><CreditCard size={17}/>Transferencias</span><b>{money(balance('transferencia'))}</b><input aria-label="Transferencias contadas" type="number" inputMode="decimal" min="0" step="0.01" value={countedTransfer} onChange={event => setCountedTransfer(event.target.value)} /></label>
         </div>
-        {(() => {
+        {countedCash !== '' && countedTransfer !== '' && (() => {
           const cashDiff = cents(countedCash || '0') - balance('efectivo')
           const transferDiff = cents(countedTransfer || '0') - balance('transferencia')
           const differs = cashDiff !== 0 || transferDiff !== 0
           return <div className={`cash-reconcile-result ${differs ? 'has-difference' : 'is-balanced'}`}>
             <span>{differs ? 'Diferencia por revisar' : 'Caja cuadrada'}</span>
-            <strong>{differs ? money(cashDiff + transferDiff) : 'Sin diferencias'}</strong>
+            {!differs && <strong>Sin diferencias</strong>}
             {differs && <small>Efectivo {cashDiff > 0 ? '+' : ''}{money(cashDiff)} · Transferencias {transferDiff > 0 ? '+' : ''}{money(transferDiff)}</small>}
           </div>
         })()}
-        <p className="cash-reconcile-note">¿Confirmas que la caja está cuadrada?</p>
         {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
         <div className="cash-reconcile-actions"><button className="btn btn-ghost" disabled={app.busy} onClick={() => setConfirmReconcile(false)}>Cancelar</button><button className="btn btn-primary" disabled={app.busy || countedCash === '' || countedTransfer === ''} onClick={async () => {
           const done = await app.reconcileCash(business, cents(countedCash), cents(countedTransfer))
