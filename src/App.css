@@ -3066,22 +3066,28 @@ dialog.native-dialog.dialog-large {
 }
 
 .sales-hero-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
-.sales-hero-methods > span { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 3px 8px; }
+.sales-hero-methods > span {
+  display: grid;
+  grid-template-columns: 26px auto;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
 .sales-hero-methods :is(.method-emoji, .pichincha-mark) {
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
+  width: 26px;
+  height: 26px;
 }
 .sales-hero-methods .method-emoji {
   display: grid;
   place-items: center;
   font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
-  font-size: 22px;
-  transform: translateY(-2px);
+  font-size: 26px;
+  line-height: 26px;
+  transform: translateY(-1px);
 }
 .sales-hero-methods strong {
-  font-size: clamp(1rem, 4.5vw, 1.25rem);
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  font: 750 1.125rem/26px var(--font-sans);
+  font-variant-numeric: lining-nums tabular-nums;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
