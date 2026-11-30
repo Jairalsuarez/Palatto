@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Fragment } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
-  ArrowLeftRight, ArrowDownLeft, ArrowDownWideNarrow, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, CalendarDays, Check, CheckCheck,
+  ArrowLeftRight, ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, CalendarDays, Check, CheckCheck,
   ChevronLeft, ClipboardList, Coffee, CreditCard, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
   Eye, EyeOff, ListFilter, Pencil, Plus, Power, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Trash2, Users, X, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
@@ -1477,7 +1477,6 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
   const [movementLimit, setMovementLimit] = useState(50)
   const [movementSearch, setMovementSearch] = useState('')
   const [movementSearchOpen, setMovementSearchOpen] = useState(false)
-  const [movementSort, setMovementSort] = useState<'recientes' | 'mayor_menor'>('recientes')
   const [transferMode, setTransferMode] = useState<'transferir' | 'retirar' | null>(null)
   const reservedGain = gainBalance(app.data.accountTransfers)
 
@@ -1492,15 +1491,7 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
         && (!methods.length || methods.includes(movement.method))
         && (!query || [movement.reason, movementKindLabel(movement.kind), movement.method, cashAccountLabels[movement.method]]
           .join(' ').toLocaleLowerCase('es').normalize('NFD').replace(/\p{M}/gu, '').includes(query))
-    })
-    .sort((a, b) => {
-      if (archived && movementSort === 'mayor_menor') {
-        const groupOrder = historyGroup(dayKey(b.created_at), historyGrouping).localeCompare(historyGroup(dayKey(a.created_at), historyGrouping))
-        if (groupOrder) return groupOrder
-      }
-      if (movementSort === 'mayor_menor') return Math.abs(b.amount) - Math.abs(a.amount) || b.created_at.localeCompare(a.created_at)
-      return b.created_at.localeCompare(a.created_at)
-    }), [movements, kinds, methods, query, movementSort, archived, archiveBefore, historyGrouping])
+    }), [movements, kinds, methods, query, archived, archiveBefore])
   const movementFilterOptions = [
     { id: 'cobro', label: 'Cobros', icon: Banknote },
     { id: 'ingreso', label: 'Ingresos', icon: ArrowRight },
@@ -1589,17 +1580,14 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
       </div>
       {archived && <HistoryGroupPicker value={historyGrouping} change={value => { setHistoryGrouping(value); setMovementLimit(50) }}/>}
       <details className="movement-controls">
-        <summary className="movement-filter-summary"><ListFilter size={20} aria-hidden="true"/>Filtros y orden {kinds.length + methods.length > 0 && <span className="pill">{kinds.length + methods.length}</span>}<Plus className="movement-filter-indicator" size={18} aria-hidden="true"/></summary>
+        <summary className="movement-filter-summary"><ListFilter size={20} aria-hidden="true"/>Filtros {kinds.length + methods.length > 0 && <span className="pill">{kinds.length + methods.length}</span>}<Plus className="movement-filter-indicator" size={18} aria-hidden="true"/></summary>
         <div className="movement-category-grid" role="group" aria-label="Tipos de movimiento">
           {movementFilterOptions.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={kinds.includes(id) ? 'movement-category active' : 'movement-category'} aria-pressed={kinds.includes(id)} onClick={() => { setMovementLimit(50); setKinds(values => values.includes(id) ? values.filter(value => value !== id) : [...values, id]) }}><Icon size={18}/>{label}</button>)}
         </div>
-        {!cashOnly && <div className="segmented" role="group" aria-label="Métodos de pago">
+        {!cashOnly && <div className="segmented payment-options" role="group" aria-label="Métodos de pago">
           {(['efectivo', 'transferencia'] as const).map(method => <button type="button" key={method} className={methods.includes(method) ? 'active' : ''} aria-pressed={methods.includes(method)} onClick={() => { setMovementLimit(50); setMethods(values => values.includes(method) ? values.filter(value => value !== method) : [...values, method]) }}><PaymentMethodIcon method={method}/> {method === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</button>)}
         </div>}
-        <div className="movement-refine">
-          <button type="button" className={movementSort === 'mayor_menor' ? 'movement-category active' : 'movement-category'} aria-pressed={movementSort === 'mayor_menor'} onClick={() => { setMovementSort(current => current === 'mayor_menor' ? 'recientes' : 'mayor_menor'); setMovementLimit(50) }}><ArrowDownWideNarrow size={18} aria-hidden="true"/>Mayor a menor</button>
-        </div>
-        <button type="button" className="link-button" onClick={() => { setKinds([]); setMethods([]); setMovementSort('recientes'); setMovementLimit(50) }}>Restablecer filtros</button>
+        <button type="button" className="link-button" onClick={() => { setKinds([]); setMethods([]); setMovementLimit(50) }}>Restablecer filtros</button>
       </details>
       {!visibleMovements.length
         ? <p className="empty-line">No hay movimientos para este periodo y estos filtros.</p>
@@ -1610,7 +1598,7 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
               const date = historyGroup(dayKey(movement.created_at), grouping)
               const previousDate = index > 0 ? historyGroup(dayKey(visibleMovements[index - 1].created_at), grouping) : null
               return <Fragment key={movement.id}>
-                {(archived || movementSort === 'recientes') && date !== previousDate && <li className="movement-date-separator"><span>{archived ? historyGroupLabel(date, grouping) : movementDayLabel(date)}</span></li>}
+                {date !== previousDate && <li className="movement-date-separator"><span>{archived ? historyGroupLabel(date, grouping) : movementDayLabel(date)}</span></li>}
                 <li className="movement">
                   <button type="button" className="movement-open" onClick={() => setSelected(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
                     <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowUpRight size={18}/> : <ArrowRight size={18}/>}</span>
