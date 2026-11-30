@@ -573,9 +573,9 @@ export function useRestaurant() {
                 details: { actorName: profile?.name, movementId: movementId || undefined, amount, method, kind, reason: reason.trim() },
             }));
         },
-        transferFunds: (reference: string, from: CashAccount, to: CashAccount, amount: number) => run(async () => {
+        transferFunds: (reference: string, from: CashAccount, to: CashAccount | 'retiro', amount: number) => run(async () => {
             await rpc('move_palatto_funds', { p_id: reference, p_from: from, p_to: to, p_amount: amount });
-        }, 'Transferencia registrada.', undefined, true),
+        }, to === 'retiro' ? 'Retiro de ganancias registrado.' : 'Transferencia registrada.', undefined, true),
         reconcileCash: (business: Business, countedCash: number, countedTransfer: number) => {
             let reconciliation: { id: string; cash_balance: number; transfer_balance: number } | null = null;
             return run(async () => {

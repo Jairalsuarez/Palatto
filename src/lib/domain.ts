@@ -6,7 +6,7 @@ export const cashAccountLabels: Record<CashAccount, string> = { efectivo: 'Efect
 export interface AccountTransfer {
   id: string
   source_account: CashAccount
-  target_account: CashAccount
+  target_account: CashAccount | 'retiro'
   amount: number
   created_at: string
 }

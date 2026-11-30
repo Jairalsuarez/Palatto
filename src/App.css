@@ -3009,3 +3009,7 @@ dialog.native-dialog.dialog-large {
 .gain-reserve-card > span > span { display: grid; }
 .gain-reserve-card small { color: var(--muted); font-size: .74rem; }
 .gain-reserve-card > b { font-variant-numeric: tabular-nums; }
+
+.sales-hero-top { justify-content: flex-start; }
+.gain-reserve-button { width: 100%; color: var(--ink); text-align: left; cursor: pointer; }
+.gain-reserve-button > b { display: flex; align-items: center; gap: 8px; }
