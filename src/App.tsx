@@ -8,7 +8,7 @@ import type { FormEvent, ReactNode } from 'react'
 import {
   ArrowLeftRight, ArrowDownLeft, ArrowDownWideNarrow, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, CalendarDays, Check, CheckCheck,
   ChevronLeft, ClipboardList, Coffee, CreditCard, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
-  Eye, EyeOff, Pencil, Plus, Power, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Trash2, Users, X, WalletCards, Image as ImageIcon,
+  Eye, EyeOff, ListFilter, Pencil, Plus, Power, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Trash2, Users, X, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
@@ -1028,24 +1028,34 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
   const [receipt, setReceipt] = useState<string | null>(null)
   const [picked, setPicked] = useState<Record<string, number>>({})
 
-  const assigned = new Map<string, number>()
-  for (const payment of payments)
-    for (const item of payment.items)
-      assigned.set(item.product_id, (assigned.get(item.product_id) || 0) + item.quantity)
-
-  const lines = order.items
-    .map(item => ({ ...item, available: item.quantity - (assigned.get(item.product_id) || 0) }))
-    .filter(item => item.available > 0)
-  const selected = lines
-    .map(item => {
-      const quantity = picked[item.product_id] || 0
-      return {
-        ...item,
-        quantity,
-        takeaway_quantity: item.quantity ? Math.round((item.takeaway_quantity || 0) * quantity / item.quantity) : 0,
-      }
+  const assigned = new Map<string, { quantity: number; takeaway: number }>()
+  for (const payment of payments) {
+    for (const item of payment.items) {
+      const previous = assigned.get(item.product_id) ?? { quantity: 0, takeaway: 0 }
+      assigned.set(item.product_id, { quantity: previous.quantity + item.quantity, takeaway: previous.takeaway + (item.takeaway_quantity || 0) })
+    }
+  }
+  const lines = order.items.flatMap(item => {
+    const previous = assigned.get(item.product_id)
+    const remaining = Math.max(0, item.quantity - (previous?.quantity ?? 0))
+    const take = Math.max(0, Math.min(remaining, (item.takeaway_quantity || 0) - (previous?.takeaway ?? 0)))
+    return [
+      { item, key: item.product_id + ':serve', takeaway: false, available: remaining - take, unit: item.price },
+      { item, key: item.product_id + ':take', takeaway: true, available: take, unit: item.price + (item.takeaway_fee || 0) },
+    ].filter(line => line.available > 0)
+  })
+  const pickedItems = new Map<string, Item>()
+  for (const line of lines) {
+    const quantity = Math.min(line.available, picked[line.key] || 0)
+    if (!quantity) continue
+    const previous = pickedItems.get(line.item.product_id)
+    pickedItems.set(line.item.product_id, {
+      ...line.item,
+      quantity: (previous?.quantity ?? 0) + quantity,
+      takeaway_quantity: (previous?.takeaway_quantity ?? 0) + (line.takeaway ? quantity : 0),
     })
-    .filter(item => item.quantity > 0)
+  }
+  const selected = [...pickedItems.values()]
   const amount = selected.reduce((sum, item) => sum + itemTotal(item), 0)
   const given = cents(received)
   const change = Math.max(0, given - amount)
@@ -1060,6 +1070,7 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
 
   return <form className="form-stack" onSubmit={async event => {
     event.preventDefault()
+    if (!ready || app.busy) return
     if (await app.splitPay(order, label, selected, method, given, receipt)) close()
   }}>
     <div className="pay-total">
@@ -1070,7 +1081,7 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
 
     {payments.length > 0 && <ul className="split-list compact">
       {payments.map((payment, index) => <li key={index}>
-        <div><strong>{payment.label}</strong><small>{payment.items.map(item => `${displayNumber(item.quantity)} × ${item.name}`).join(' · ')}</small></div>
+        <div><strong>{payment.label}</strong><small>{payment.items.map(item => `${displayNumber(item.quantity)} × ${item.name}${item.takeaway_quantity ? ` (${displayNumber(item.takeaway_quantity)} para llevar)` : ''}`).join(' · ')}</small></div>
         <span><b>{money(payment.amount)}</b></span>
       </li>)}
     </ul>}
@@ -1080,19 +1091,20 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
     <div className="split-picker">
       <div className="section-top"><p className="field-label">Productos de esta persona</p><span className="muted small">{displayNumber(selected.reduce((sum, item) => sum + item.quantity, 0))} elegidos</span></div>
       <ul>
-        {lines.map(item => {
-          const count = picked[item.product_id] || 0
-          return <li key={item.product_id} className={count ? 'picked' : ''}>
+        {lines.map(({ item, key, takeaway, available, unit }) => {
+          const count = Math.min(available, picked[key] || 0)
+          const service = takeaway ? 'para llevar' : 'para servir'
+          return <li key={key} className={count ? 'picked' : ''}>
             <div className="basket-info">
               <strong>{item.name}</strong>
-              <small>{money(item.price)} · quedan {displayNumber(item.available)}</small>
+              <small>{takeaway ? 'Para llevar' : 'Para servir'} · {money(unit)}{takeaway && !!item.takeaway_fee && ` (incluye ${money(item.takeaway_fee)})`} · quedan {displayNumber(available)}</small>
             </div>
             <div className="stepper">
-              <button type="button" aria-label={`Quitar uno de ${item.name}`} onClick={() => move(item.product_id, -1, item.available)} disabled={!count}><Minus size={16}/></button>
+              <button type="button" aria-label={`Quitar uno de ${item.name} ${service}`} onClick={() => move(key, -1, available)} disabled={!count}><Minus size={16}/></button>
               <span>{count}</span>
-              <button type="button" aria-label={`Añadir uno de ${item.name}`} onClick={() => move(item.product_id, 1, item.available)} disabled={count >= item.available}><Plus size={16}/></button>
+              <button type="button" aria-label={`Añadir uno de ${item.name} ${service}`} onClick={() => move(key, 1, available)} disabled={count >= available}><Plus size={16}/></button>
             </div>
-            <b className="basket-price">{money(item.price * count)}</b>
+            <b className="basket-price">{money(unit * count)}</b>
           </li>
         })}
         {!lines.length && <li className="empty-line">Este pedido ya está repartido por completo.</li>}
@@ -1520,13 +1532,15 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
   }
 
   return <>
-    <div className="subpage-bar">
-      <button className="back-button" onClick={back} aria-label="Volver"><ChevronLeft size={22}/><span>Volver</span></button>
-      <div><p className="eyebrow">{business === 'carreta' ? 'Aguas y colas' : 'Palatto'}</p><h1>{business === 'carreta' ? 'Caja de colas' : 'Caja'}</h1></div>
-      <button type="button" className="back-button" onClick={onSummary}><BarChart3 size={18} aria-hidden="true"/>Resumen del día</button>
-    </div>
+    <header className="cash-page-header">
+      <nav aria-label="Navegación de caja">
+        <button type="button" className="back-button" onClick={back}><ChevronLeft size={20} aria-hidden="true"/>Volver</button>
+        <button type="button" className="back-button" onClick={onSummary}><BarChart3 size={18} aria-hidden="true"/>Resumen del día</button>
+      </nav>
+      <div className="drinks-title"><h1>{business === 'carreta' ? 'Caja de colas' : 'Caja'}</h1><span><WalletCards size={24} aria-hidden="true"/></span></div>
+    </header>
 
-    <section className="balance-card">
+    <section className="balance-card cash-page-balance" aria-label="Saldo de caja">
       <div className="balance-top"><span>Saldo total</span><span className="balance-state">Disponible</span></div>
       <strong>{money(cashOnly ? balance('efectivo') : balance('efectivo') + balance('transferencia'))}</strong>
       <div className={`balance-split ${cashOnly ? 'balance-split-cash-only' : ''}`}>
@@ -1546,18 +1560,18 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
     {canCash(app.role, business)
       ? <div className="cash-actions">
           <button className="cash-action in" onClick={() => openForm('ingreso')}><Plus size={20}/>Ingresar</button>
-          <button className="cash-action expense" onClick={() => openForm('gasto')}><ShoppingBag size={20}/>Gasto</button>
+          <button className="cash-action expense" onClick={() => openForm('gasto')}><ShoppingBag size={20}/>Registrar gasto</button>
           <button className="cash-action out" onClick={() => openForm('retiro')}><ArrowDownLeft size={20}/>Retirar</button>
           {!cashOnly && <button className="cash-action reconcile" onClick={() => { app.setError(''); setTransferMode('transferir') }}><ArrowLeftRight size={20}/>Transferencias</button>}
         </div>
       : <p className="alert alert-info"><ShieldCheck size={17}/>Solo administración puede ajustar la caja. Los cobros entran automáticamente.</p>}
 
-    <section className="stack">
+    <section className="stack cash-movements">
         <div className="section-top">
           <h2>Movimientos</h2>
           <div className="movement-date-tools">
             <span className="pill">{displayNumber(visibleMovements.length)}</span>
-            <button type="button" className="icon-button" aria-label="Buscar movimientos por fecha" aria-expanded={dateSearchOpen} aria-controls="movement-day-search" title="Buscar por fecha" onClick={() => setDateSearchOpen(open => !open)}><CalendarDays size={19} aria-hidden="true"/></button>
+            <button type="button" className="icon-button" aria-label="Buscar movimientos por fecha" aria-expanded={dateSearchOpen} aria-controls="movement-day-search" title="Buscar por fecha" onClick={() => setDateSearchOpen(open => !open)}><Search size={19} aria-hidden="true"/></button>
           </div>
         </div>
       <div id="movement-day-search" hidden={!dateSearchOpen && !movementDate}>
@@ -1578,7 +1592,7 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
       </div>
       {archived && <HistoryGroupPicker value={historyGrouping} change={value => { setHistoryGrouping(value); setMovementLimit(50) }}/>}
       <details className="movement-controls">
-        <summary className="movement-filter-summary">Filtros y orden {kinds.length + methods.length > 0 && <span className="pill">{kinds.length + methods.length}</span>}</summary>
+        <summary className="movement-filter-summary"><ListFilter size={20} aria-hidden="true"/>Filtros y orden {kinds.length + methods.length > 0 && <span className="pill">{kinds.length + methods.length}</span>}<Plus className="movement-filter-indicator" size={18} aria-hidden="true"/></summary>
         <div className="movement-category-grid" role="group" aria-label="Tipos de movimiento">
           {movementFilterOptions.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={kinds.includes(id) ? 'movement-category active' : 'movement-category'} aria-pressed={kinds.includes(id)} onClick={() => { setMovementLimit(50); setKinds(values => values.includes(id) ? values.filter(value => value !== id) : [...values, id]) }}><Icon size={18}/>{label}</button>)}
         </div>

@@ -521,8 +521,8 @@ export function useRestaurant() {
                 if (order.paid) throw new Error('Este pedido ya está completado.');
                 if (!items.length) throw new Error('Elige al menos un producto para esta persona.');
                 validatePayment(amount, method, received, receipt);
-                await rpc('add_split_payment', {
-                    p_id: order.id, p_version: order.version, p_label: label.trim(), p_items: items.map(i => ({ product_id: i.product_id, quantity: i.quantity })),
+                await rpc('add_split_payment_by_service', {
+                    p_id: order.id, p_version: order.version, p_label: label.trim(), p_items: items.map(i => ({ product_id: i.product_id, quantity: i.quantity, takeaway_quantity: i.takeaway_quantity ?? 0 })),
                     p_method: method, p_received: received, p_receipt: receipt,
                 });
             }, 'Pago de la persona registrado', () => ({
