@@ -2995,12 +2995,26 @@ dialog.native-dialog.dialog-large {
 .inventory-supply-name strong { min-width: 0; }
 .inventory-supply-name .icon-button { flex: 0 0 auto; width: 36px; height: 36px; color: var(--copper-dark); }
 
-.account-transfer-balances { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.account-transfer-balances > div { display: grid; gap: 4px; min-width: 0; padding: 10px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
-.account-transfer-balances small, .account-transfer-history small { color: var(--muted); font-size: .72rem; }
-.account-transfer-balances small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.account-transfer-balances strong { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.account-transfer-balances > div:last-child { background: var(--green-soft); }
+.account-transfer-route {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr);
+  align-items: end;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+.account-transfer-route label { min-width: 0; }
+.account-transfer-route label > span { display: flex; align-items: center; gap: 6px; }
+.account-transfer-route select { width: 100%; }
+.account-transfer-swap { width: 44px; height: 44px; margin-bottom: 2px; }
+@media (max-width: 460px) {
+  .account-transfer-route { grid-template-columns: 1fr; gap: 6px; }
+  .account-transfer-swap { justify-self: center; margin: 0; }
+  .account-transfer-swap svg { transform: rotate(90deg); }
+}
+.account-transfer-history small { color: var(--muted); font-size: .72rem; }
 .account-transfer-history { border-top: 1px solid var(--line); padding-top: 14px; }
 .account-transfer-history h2 { font-size: 1rem; }
 .account-transfer-history ul { list-style: none; padding: 0; margin: 8px 0 0; }

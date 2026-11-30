@@ -1631,51 +1631,50 @@ function CashTransfers({ app, balances, close, withdrawing }: { app: Restaurant;
   const [reference, setReference] = useState(() => crypto.randomUUID())
   const value = cents(amount)
   const valid = Number.isSafeInteger(value) && value > 0 && value <= balances[from] && (withdrawing || from !== to)
-  const todayKey = dayKey(new Date())
-  const savedToday = app.data.accountTransfers.reduce((sum, entry) =>
-    entry.target_account === 'ganancia' && dayKey(entry.created_at) === todayKey ? sum + entry.amount : sum, 0)
-  const recent = app.data.accountTransfers.filter(entry => !withdrawing || entry.target_account === 'retiro').sort((a,b) => b.created_at.localeCompare(a.created_at)).slice(0, 6)
+  const recent = withdrawing ? app.data.accountTransfers.filter(entry => entry.target_account === 'retiro').sort((a,b) => b.created_at.localeCompare(a.created_at)).slice(0, 6) : []
 
   return <Modal title={withdrawing ? 'Retirar ganancias' : 'Transferencias entre cuentas'} close={() => { if (!app.busy) close() }} page>
     <div className="form-stack">
-      {withdrawing ? <p>Disponible en Ganancia: <strong>{money(balances.ganancia)}</strong></p> : <>
-      <div className="account-transfer-balances" aria-label="Saldo por cuenta">
-        {cashAccounts.map(account => <div key={account}><small>{account !== 'ganancia' && <PaymentMethodIcon method={account}/>} {cashAccountLabels[account]}</small><strong>{money(balances[account])}</strong></div>)}
-      </div>
-      <p className="muted small">Apartado en Ganancia hoy: <strong>{money(savedToday)}</strong></p>
-      </>}
+      {withdrawing && <p>Disponible en Ganancia: <strong>{money(balances.ganancia)}</strong></p>}
       {confirm ? <div className="form-stack">
-        {withdrawing ? <p>¿Confirmas el retiro de <strong>{money(value)}</strong> de Ganancia?</p> : <p>¿Transferir <strong>{money(value)}</strong> de <strong>{cashAccountLabels[from]}</strong> a <strong>{cashAccountLabels[to]}</strong>?</p>}
+        <p>¿Confirmas el retiro de <strong>{money(value)}</strong> de Ganancia?</p>
         {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
         <div className="form-actions">
           <button type="button" className="btn btn-ghost" disabled={app.busy} onClick={() => { app.setError(''); setConfirm(false) }}>Volver</button>
           <button type="button" className="btn btn-primary" disabled={app.busy || !valid} onClick={async () => {
-            if (await app.transferFunds(reference, from, withdrawing ? 'retiro' : to, value)) {
+            if (await app.transferFunds(reference, from, 'retiro', value)) {
               setReference(crypto.randomUUID())
               setAmount('')
               setConfirm(false)
             }
-          }}>{app.busy ? 'Registrando…' : withdrawing ? 'Confirmar retiro' : 'Confirmar transferencia'}</button>
+          }}>{app.busy ? 'Registrando…' : 'Confirmar retiro'}</button>
         </div>
-      </div> : <form className="form-stack" onSubmit={event => { event.preventDefault(); if (valid) setConfirm(true) }}>
-        {!withdrawing && <>
-        <label>Desde<select value={from} onChange={event => {
+      </div> : <form className="form-stack" onSubmit={async event => {
+        event.preventDefault()
+        if (!valid || app.busy) return
+        if (withdrawing) setConfirm(true)
+        else if (await app.transferFunds(reference, from, to, value)) close()
+      }}>
+        {!withdrawing && <div className="account-transfer-route">
+        <label><span>{from === 'ganancia' ? <WalletCards size={18} aria-hidden="true"/> : <PaymentMethodIcon method={from}/>} Desde</span><select disabled={app.busy} value={from} onChange={event => {
           const account = event.target.value as CashAccount
           setFrom(account)
-          if (account === to) setTo(cashAccounts.find(option => option !== account)!)
+          if (account === to) setTo(from)
         }}>{cashAccounts.map(account => <option key={account} value={account}>{cashAccountLabels[account]}</option>)}</select></label>
-        <label>Hacia<select value={to} onChange={event => setTo(event.target.value as CashAccount)}>
+        <button type="button" className="icon-button account-transfer-swap" aria-label="Intercambiar cuentas" disabled={app.busy} onClick={() => { setFrom(to); setTo(from) }}><ArrowLeftRight size={21} aria-hidden="true"/></button>
+        <label><span>{to === 'ganancia' ? <WalletCards size={18} aria-hidden="true"/> : <PaymentMethodIcon method={to}/>} Hacia</span><select disabled={app.busy} value={to} onChange={event => setTo(event.target.value as CashAccount)}>
           {cashAccounts.filter(account => account !== from).map(account => <option key={account} value={account}>{cashAccountLabels[account]}</option>)}
         </select></label>
-        </>}
-        <label>Importe ($)<input type="number" min="0.01" max="1000000" step="0.01" inputMode="decimal" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00"/></label>
-        {value > balances[from] && value > 0 && <p className="alert alert-error">El importe supera el saldo de origen.</p>}
-        <button className="btn btn-primary btn-block" disabled={!valid || app.busy}><ArrowLeftRight size={18}/>{withdrawing ? 'Revisar retiro' : 'Revisar transferencia'}</button>
+        </div>}
+        <label>Importe ($)<input type="number" disabled={app.busy} min="0.01" max="1000000" step="0.01" inputMode="decimal" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00"/></label>
+        {value > balances[from] && value > 0 && <p className="alert alert-error">El importe supera el saldo disponible de {cashAccountLabels[from]} ({money(balances[from])}).</p>}
+        {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
+        <button className="btn btn-primary btn-block" disabled={!valid || app.busy}>{app.busy ? 'Registrando…' : withdrawing ? 'Revisar retiro' : 'Transferir'}</button>
       </form>}
       {recent.length > 0 && <section className="account-transfer-history">
-        <h2>{withdrawing ? 'Últimos retiros' : 'Últimas transferencias'}</h2>
+        <h2>Últimos retiros</h2>
         <ul>{recent.map(entry => <li key={entry.id}>
-          <span><strong>{entry.target_account === 'retiro' ? 'Retiro de Ganancia' : cashAccountLabels[entry.source_account] + ' → ' + cashAccountLabels[entry.target_account]}</strong><small>{dateTime(entry.created_at)}</small></span><b>{money(entry.amount)}</b>
+          <span><strong>Retiro de Ganancia</strong><small>{dateTime(entry.created_at)}</small></span><b>{money(entry.amount)}</b>
         </li>)}</ul>
       </section>}
     </div>
