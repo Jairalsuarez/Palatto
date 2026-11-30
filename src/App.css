@@ -3088,6 +3088,7 @@ dialog.native-dialog.dialog-large {
   gap: 8px;
 }
 .sales-hero-methods .payment-mark { --mark-size: 26px; }
+.sales-hero-methods .payment-mark > .pichincha-mark { width: 23px; height: 23px; }
 .sales-hero-methods strong {
   font: 750 18px/26px var(--font-sans);
   font-variant-numeric: lining-nums tabular-nums;
