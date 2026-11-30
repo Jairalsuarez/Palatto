@@ -1355,11 +1355,6 @@ dialog.native-dialog.dialog-large {
 .pay-total strong { font-family: var(--font-display); font-size: clamp(2.4rem, 12vw, 3.1rem); line-height: 1; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
 .pay-total small { color: var(--muted); font-size: .78rem; }
 .pay-total .pay-adjust-note { color: var(--copper-dark); font-weight: 700; }
-.transfer-total-summary { display: grid; justify-items: center; gap: 4px; padding: 13px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); text-align: center; }
-.transfer-total-summary span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .76rem; font-weight: 750; }
-.transfer-total-summary span svg { color: var(--copper-dark); }
-.transfer-total-summary strong { color: var(--ink); font-family: var(--font-display); font-size: 1.65rem; font-variant-numeric: tabular-nums; }
-.transfer-total-summary small { color: var(--copper-dark); font-size: .74rem; font-weight: 700; }
 .payment-confirm-question { display: grid; align-content: center; justify-items: center; gap: 12px; width: min(100%, 440px); margin: 0 auto; padding: 4px 0 0; text-align: center; }
 .payment-confirm-icon { display: grid; width: 54px; height: 54px; place-items: center; border-radius: 16px; background: var(--copper-soft); color: var(--copper-dark); }
 .payment-confirm-question .eyebrow { color: var(--copper-dark); font-size: .7rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }

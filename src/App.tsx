@@ -993,7 +993,6 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
           </div>
         </>
       : null}
-    {method === 'transferencia' && <div className="transfer-total-summary"><span><CreditCard size={16}/>Importe a transferir</span><strong>{money(amount)}</strong>{changed && <small>Importe ajustado desde {money(base)}</small>}</div>}
     {(method === 'transferencia' || (method === 'combinado' && cents(cashPart) < amount)) && <ReceiptUpload app={app} value={receipt} onChange={setReceipt}/>}
 
     <button type="button" className="link-button" onClick={view}>Ver detalle o editar<ArrowRight size={16}/></button>
