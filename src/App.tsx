@@ -976,7 +976,7 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
     <div className="segmented segmented-lg payment-options" role="group" aria-label="Forma de pago">
       {(['efectivo', 'transferencia', 'combinado'] as const).map(option => <button type="button" key={option} className={method === option ? 'active' : ''} aria-pressed={method === option} onClick={() => setMethod(option)}>
         <span className="payment-option-marks">{option === 'combinado' ? <><PaymentMethodIcon method="efectivo"/><PaymentMethodIcon method="transferencia"/></> : <PaymentMethodIcon method={option}/>}</span>
-        <span>{option === 'efectivo' ? 'Efectivo' : option === 'transferencia' ? 'Banco Pichincha' : 'Combinado'}</span>
+        <span>{option === 'efectivo' ? 'Efectivo' : option === 'transferencia' ? 'Transferencias' : 'Combinado'}</span>
       </button>)}
     </div>
 
@@ -1115,7 +1115,7 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
 
     <div className="segmented segmented-lg payment-options" role="group" aria-label="Forma de pago de esta persona">
       {(['efectivo', 'transferencia'] as Method[]).map(option => <button type="button" key={option} className={method === option ? 'active' : ''} aria-pressed={method === option} onClick={() => setMethod(option)}>
-        <PaymentMethodIcon method={option}/><span>{option === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</span>
+        <PaymentMethodIcon method={option}/><span>{option === 'efectivo' ? 'Efectivo' : 'Transferencias'}</span>
       </button>)}
     </div>
 
@@ -1635,10 +1635,11 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
   </>
 }
 
-function CashMethodOptions({ method, onChange, label, disabled }: {
+function CashMethodOptions({ method, onChange, label, transferLabel = cashAccountLabels.transferencia, disabled }: {
   method: Method
   onChange: (method: Method) => void
   label: string
+  transferLabel?: string
   disabled?: boolean
 }) {
   return <div className="segmented segmented-lg payment-options" role="group" aria-label={label}>
@@ -1650,7 +1651,7 @@ function CashMethodOptions({ method, onChange, label, disabled }: {
       disabled={disabled}
       onClick={() => onChange(option)}
     >
-      <PaymentMethodIcon method={option}/><span>{cashAccountLabels[option]}</span>
+      <PaymentMethodIcon method={option}/><span>{option === 'transferencia' ? transferLabel : cashAccountLabels.efectivo}</span>
     </button>)}
   </div>
 }
@@ -1753,7 +1754,7 @@ function CashMovementForm({ app, business, cashOnly, form, close }: { app: Resta
       <label>Importe ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" max="1000000" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" autoFocus/></label>
       {!cashOnly && <div className="form-stack">
         <span>Medio de pago</span>
-        <CashMethodOptions method={method} onChange={setMethod} label="Medio de pago"/>
+        <CashMethodOptions method={method} onChange={setMethod} label="Medio de pago" transferLabel={form === 'retiro' ? undefined : 'Transferencias'}/>
       </div>}
       <label>Motivo<textarea rows={2} required minLength={3} maxLength={450} value={reason} onChange={event => setReason(event.target.value)} placeholder={form === 'ingreso' ? 'Fondo para dar suelto' : form === 'gasto' ? 'Compra de hielo, proveedor…' : 'Retiro del dueño'}/></label>
       {form === 'gasto' && <ReceiptUpload app={app} value={receipt} onChange={setReceipt} title="Subir factura" uploadedLabel="Factura cargada" onUploadState={setReceiptState} hint="Opcional · foto o archivo JPG, PNG o WebP"/>}
