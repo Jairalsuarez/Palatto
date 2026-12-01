@@ -1,8 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { analyze, dailyTrend, dayKey, hourInTz, paymentTimes, peakHourLabel, rangeDays, salesCsv } from '../src/lib/analytics.ts'
-import type { Item, Order, Product } from '../src/lib/domain'
-import { cashAllocation } from '../src/lib/domain'
+import type { Item, Movement, Order, Product } from '../src/lib/domain'
 
 const products: Product[] = [
   { id: 'p1', name: 'Hamburguesa', price: 700, business: 'palatto', category: 'Comida', active: true },
@@ -96,13 +95,33 @@ test('Analítica: el total ajustado se refleja en ventas y CSV sin motivo obliga
   assert.equal(today.drinksRevenue, 200)
   assert.deepEqual(today.byBusiness.palatto, { revenue: 1300, orders: 1, items: 2 })
   assert.deepEqual(today.byBusiness.carreta, { revenue: 200, orders: 1, items: 1 })
-  assert.deepEqual(cashAllocation(adjusted.items, 1500, 1500), { palatto: 1300, carreta: 200 })
-  assert.deepEqual(cashAllocation(adjusted.items, 1500, 750), { palatto: 650, carreta: 100 })
-  assert.deepEqual(cashAllocation([item(products[1], 1)], 250, 100), { palatto: 0, carreta: 100 })
   assert.equal(today.byHour[10].revenue, 1500)
   const csv = salesCsv([adjusted], products, 'hoy', new Date('2026-11-11T18:00:00Z'))
   assert.match(csv, /Ajuste de total/)
   assert.match(csv, /"-1.00"/)
+})
+
+test('Analítica: el seguimiento de Colas no duplica el cobro ni altera su fecha', () => {
+  const current = order('2026-11-11T23:00:00Z', [item(products[0], 1), item(products[1], 1)])
+  current.mixed_payment = true
+  const legacy = order('2026-11-11T23:30:00Z', [item(products[0], 1), item(products[1], 1)])
+  legacy.mixed_payment = true
+  const payments: Movement[] = [
+    { id: 'cash', order_id: current.id, business: 'palatto', kind: 'cobro', method: 'efectivo', amount: 500, reason: 'Cobro de pedido', created_at: '2026-11-11T23:00:00Z' },
+    { id: 'transfer', order_id: current.id, business: 'palatto', kind: 'cobro', method: 'transferencia', amount: 400, reason: 'Cobro de pedido', created_at: '2026-11-11T23:00:00Z' },
+    { id: 'tracking', order_id: current.id, business: 'carreta', kind: 'cobro', method: 'efectivo', amount: 200, reason: 'Seguimiento de Colas · Pedido', created_at: '2026-11-12T05:00:00Z' },
+    { id: 'legacy-food', order_id: legacy.id, business: 'palatto', kind: 'cobro', method: 'efectivo', amount: 700, reason: 'Cobro de pedido', created_at: '2026-11-11T23:30:00Z' },
+    { id: 'legacy-drinks', order_id: legacy.id, business: 'carreta', kind: 'cobro', method: 'transferencia', amount: 200, reason: 'Cobro de pedido', created_at: '2026-11-11T23:30:00Z' },
+  ]
+  const times = paymentTimes(payments)
+  assert.equal(times.get(current.id), '2026-11-11T23:00:00Z')
+  const report = analyze([current, legacy], products, 'hoy', new Date('2026-11-11T23:30:00Z'), times, [], payments)
+  assert.equal(report.revenue, 1800)
+  assert.equal(report.drinksRevenue, 400)
+  assert.deepEqual(report.byMethod, {
+    efectivo: { revenue: 1200, orders: 2 },
+    transferencia: { revenue: 600, orders: 2 },
+  })
 })
 
 test('Analítica: tendencia diaria y exportación CSV', () => {

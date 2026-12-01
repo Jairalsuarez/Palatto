@@ -1,4 +1,4 @@
-import { dayKey, historyGroup, historyGroupLabel, type HistoryGrouping } from './lib/analytics'
+import { dayKey, historyGroup, historyGroupLabel, isOrderCharge, type HistoryGrouping } from './lib/analytics'
 import { Fragment } from 'react'
 import { Banknote, Bell, CheckCheck, ChevronRight, Download, Image as ImageIcon, PackageCheck, Timer, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -99,7 +99,7 @@ export function OrderList({
       const orderValue = orderTotal(order)
       const remaining = Math.max(0, orderValue - splitPaid)
       const movementMethods = movements
-        .filter(movement => movement.order_id === order.id && movement.kind === 'cobro')
+        .filter(movement => movement.order_id === order.id && isOrderCharge(movement))
         .map(movement => movement.method)
       const methods = Array.from(new Set<Method>(order.paid
         ? (split.length

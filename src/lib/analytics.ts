@@ -83,11 +83,17 @@ export function rangeDays(range: RangeKey, now = new Date()): string[] {
   return []
 }
 
-/** Last ledger entry for a paid order is when the account was fully settled. */
+/** New Colas entries track a subset of the sale already charged in Palatto. */
+export function isOrderCharge(movement: Movement): movement is Movement & { order_id: string } {
+  return movement.order_id !== null && movement.kind === 'cobro'
+    && (movement.business !== 'carreta' || !movement.reason.startsWith('Seguimiento de Colas · '))
+}
+
+/** Last charge for a paid order is when the account was fully settled. */
 export function paymentTimes(movements: Movement[]): Map<string, string> {
   const times = new Map<string, string>()
   for (const movement of movements) {
-    if (!movement.order_id || movement.kind !== 'cobro') continue
+    if (!isOrderCharge(movement)) continue
     const current = times.get(movement.order_id)
     if (!current || movement.created_at > current) times.set(movement.order_id, movement.created_at)
   }
@@ -164,7 +170,7 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
   const mixedOrderIds = new Set(selected.filter(order => order.mixed_payment).map(order => order.id))
   const mixedAmounts = new Map<string, Record<Method, number>>()
   for (const movement of movements) {
-    if (!movement.order_id || !mixedOrderIds.has(movement.order_id) || movement.kind !== 'cobro') continue
+    if (!isOrderCharge(movement) || !mixedOrderIds.has(movement.order_id)) continue
     const amounts = mixedAmounts.get(movement.order_id) ?? { efectivo: 0, transferencia: 0 }
     amounts[movement.method] += movement.amount
     mixedAmounts.set(movement.order_id, amounts)

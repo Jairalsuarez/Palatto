@@ -47,7 +47,7 @@ test('Los registros de caja conservan la cuenta, el medio y el importe', async t
 
     async function orderMovements(id: string) {
       return (await db.query(
-        'select business,method,amount from public.movements where order_id=$1 order by business::text,method::text',
+        "select business,method,amount,reason like 'Seguimiento de Colas · %' as tracking from public.movements where order_id=$1 order by business::text,method::text",
         [id],
       )).rows
     }
@@ -85,8 +85,8 @@ test('Los registros de caja conservan la cuenta, el medio y el importe', async t
       const id = await createOrder(menu)
       await db.query("select pay_order($1,1,'efectivo',600,null,501)", [id])
       assert.deepEqual(await orderMovements(id), [
-        { business: 'carreta', method: 'efectivo', amount: 75 },
-        { business: 'palatto', method: 'efectivo', amount: 426 },
+        { business: 'carreta', method: 'efectivo', amount: 75, tracking: true },
+        { business: 'palatto', method: 'efectivo', amount: 501, tracking: false },
       ])
       assert.deepEqual((await db.query('select paid,status,adjustment,delivered_at from orders where id=$1', [id])).rows, [
         { paid: true, status: 'completado', adjustment: 26, delivered_at: null },
@@ -102,16 +102,18 @@ test('Los registros de caja conservan la cuenta, el medio y el importe', async t
       const id = await createOrder(menu)
       await db.query('select collect_order($1,1,250,251,300,$2,501,false)', [id, receipt])
       assert.deepEqual(await orderMovements(id), [
-        { business: 'carreta', method: 'efectivo', amount: 37 },
-        { business: 'carreta', method: 'transferencia', amount: 38 },
-        { business: 'palatto', method: 'efectivo', amount: 213 },
-        { business: 'palatto', method: 'transferencia', amount: 213 },
+        { business: 'carreta', method: 'efectivo', amount: 37, tracking: true },
+        { business: 'carreta', method: 'transferencia', amount: 38, tracking: true },
+        { business: 'palatto', method: 'efectivo', amount: 250, tracking: false },
+        { business: 'palatto', method: 'transferencia', amount: 251, tracking: false },
       ])
       const drinksOnly = await createOrder([{ product_id: drink, quantity: 1 }])
       await db.query('select collect_order($1,1,40,51,100,$2,91,false)', [drinksOnly, receipt])
       assert.deepEqual(await orderMovements(drinksOnly), [
-        { business: 'carreta', method: 'efectivo', amount: 40 },
-        { business: 'carreta', method: 'transferencia', amount: 51 },
+        { business: 'carreta', method: 'efectivo', amount: 40, tracking: true },
+        { business: 'carreta', method: 'transferencia', amount: 51, tracking: true },
+        { business: 'palatto', method: 'efectivo', amount: 40, tracking: false },
+        { business: 'palatto', method: 'transferencia', amount: 51, tracking: false },
       ])
     })
 
@@ -126,8 +128,8 @@ test('Los registros de caja conservan la cuenta, el medio y el importe', async t
       await db.query("select edit_order($1,1,'Mesa','',$2::jsonb,false)", [id, JSON.stringify(stale)])
       await db.query("select pay_order($1,2,'efectivo',475)", [id])
       assert.deepEqual(await orderMovements(id), [
-        { business: 'carreta', method: 'efectivo', amount: 75 },
-        { business: 'palatto', method: 'efectivo', amount: 400 },
+        { business: 'carreta', method: 'efectivo', amount: 75, tracking: true },
+        { business: 'palatto', method: 'efectivo', amount: 475, tracking: false },
       ])
     })
   } finally {

@@ -13,9 +13,9 @@ import {
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
 import type { Restaurant } from './lib/useRestaurant'
-import { itemIsDrink, itemTotal, cashAccountLabels, cashAllocation, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
+import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
-import { dayKey, historyGroup, historyGroupLabel, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
+import { dayKey, historyGroup, historyGroupLabel, isOrderCharge, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { receiptName } from './lib/receipts'
@@ -782,7 +782,7 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
   const paid = payments.reduce((sum, payment) => sum + payment.amount, 0)
   const remaining = Math.max(0, owed - paid)
   const paidMethods = Array.from(new Set(payments.length ? payments.map(payment => payment.method) : order.method ? [order.method] : []))
-  const orderMovements = app.data.movements.filter(movement => movement.order_id === order.id && movement.kind === 'cobro')
+  const orderMovements = app.data.movements.filter(movement => movement.order_id === order.id && isOrderCharge(movement))
   const methodsForOrder = Array.from(new Set([...paidMethods, ...orderMovements.map(movement => movement.method)]))
   const creator = app.data.profiles.find(person => person.id === order.created_by)
 
@@ -949,7 +949,6 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
   const belowDrinksSubtotal = total(order.items, 'palatto') > 0 && amount < drinksSubtotal
   const given = cents(received)
   const cashDue = method === 'efectivo' ? amount : method === 'combinado' ? cents(cashPart) : 0
-  const cashByBusiness = paymentConfirmation && drinksSubtotal > 0 ? cashAllocation(order.items, amount, cashDue) : null
   const change = Math.max(0, given - cashDue)
   const quick = [...new Set([cashDue || amount, 500, 1000, 2000, 5000])].filter(value => value >= (cashDue || amount) && value > 0).slice(0, 4)
 
@@ -1021,10 +1020,6 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
   {paymentConfirmation && <Modal title="¿Cómo quieres cerrar este cobro?" close={() => { if (!app.busy) setPaymentConfirmation(false) }} lockScroll={false}>
     <div className="payment-confirm-question">
       <p className="payment-confirm-total">Total a cobrar <strong>{money(amount)}</strong></p>
-      {cashByBusiness && cashByBusiness.carreta > 0 && <dl className="payment-amounts" aria-label="Destino del efectivo">
-        <div><dt>Efectivo para Caja</dt><dd>{money(cashByBusiness.palatto)}</dd></div>
-        <div><dt>Efectivo para Colas</dt><dd>{money(cashByBusiness.carreta)}</dd></div>
-      </dl>}
       <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, false)) close() }}><span><Banknote size={20}/><strong>Solo cobrar</strong><small>El pedido seguirá en proceso hasta entregarlo.</small></span><ArrowRight size={18}/></button>
       <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, true)) close() }}><span><CheckCheck size={20}/><strong>Cobrar y entregar</strong><small>Registra el pago y pasa el pedido a Entregados.</small></span><ArrowRight size={18}/></button>
       {(formError || app.error) && <p className="alert alert-error" role="alert">{formError || app.error}</p>}
@@ -1069,7 +1064,6 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
   }
   const selected = [...pickedItems.values()]
   const amount = selected.reduce((sum, item) => sum + itemTotal(item), 0)
-  const drinksCash = method === 'efectivo' ? selected.filter(itemIsDrink).reduce((sum, item) => sum + itemTotal(item), 0) : 0
   const given = cents(received)
   const change = Math.max(0, given - amount)
   const paid = payments.reduce((sum, payment) => sum + payment.amount, 0)
@@ -1125,10 +1119,6 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
     </div>
 
     <div className="split-total"><span>Esta persona paga</span><strong>{money(amount)}</strong></div>
-    {drinksCash > 0 && <dl className="payment-amounts" aria-label="Destino del efectivo">
-      <div><dt>Efectivo para Caja</dt><dd>{money(amount - drinksCash)}</dd></div>
-      <div><dt>Efectivo para Colas</dt><dd>{money(drinksCash)}</dd></div>
-    </dl>}
 
     <div className="segmented segmented-lg payment-options" role="group" aria-label="Forma de pago de esta persona">
       {(['efectivo', 'transferencia'] as Method[]).map(option => <button type="button" key={option} className={method === option ? 'active' : ''} aria-pressed={method === option} onClick={() => setMethod(option)}>
@@ -1804,7 +1794,7 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
     if (movement.receipt) void prefetchReceipts([movement.receipt])
   }, [movement.receipt, prefetchReceipts])
   const orderCharges = order && movement.kind === 'cobro'
-    ? app.data.movements.filter(entry => entry.order_id === order.id && entry.kind === 'cobro')
+    ? app.data.movements.filter(entry => entry.order_id === order.id && isOrderCharge(entry))
     : []
   const recordedTotal = orderCharges.reduce((sum, entry) => sum + entry.amount, 0)
   const photo: ReceiptPhoto | null = movement.receipt

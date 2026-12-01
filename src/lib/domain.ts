@@ -57,15 +57,6 @@ export function splitTotal(items: Item[], amount: number) {
 }
 export function orderSplit(order: Order) { return splitTotal(order.items, orderTotal(order)) }
 
-export function cashAllocation(items: Item[], amount: number, cash: number): Record<Business, number> | null {
-  if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(cash) || amount <= 0 || cash < 0 || cash > amount) return null
-  const { palatto } = splitTotal(items, amount)
-  // Use integer cents and the same half-up rounding as collect_order.
-  const numerator = 2n * BigInt(cash) * BigInt(palatto) + BigInt(amount)
-  const foodCash = Number(numerator / (2n * BigInt(amount)))
-  return { palatto: foodCash, carreta: cash - foodCash }
-}
-
 export function orderService(order: Order): string {
   const quantity = order.items.reduce((sum, item) => sum + item.quantity, 0)
   const takeaway = order.items.reduce((sum, item) => sum + Math.min(item.quantity, item.takeaway_quantity || 0), 0)

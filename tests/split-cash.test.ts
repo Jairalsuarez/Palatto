@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 
-test('Las cuentas divididas conservan el importe y separan Colas incluso en clientes anteriores', async () => {
+test('Las cuentas divididas ingresan todo el cobro en Palatto y llevan el seguimiento de Colas aparte', async () => {
   const db = new PGlite()
   try {
     await db.exec(`
@@ -54,9 +54,10 @@ test('Las cuentas divididas conservan el importe y separan Colas incluso en clie
     await db.query("select add_split_payment_by_service($1,2,'Luis',$2::jsonb,'transferencia',0,$3)", [id, remainingBurger, receipt])
     assert.deepEqual((await db.query("select business,method,amount,receipt from movements where order_id=$1 order by business::text,method::text", [id])).rows, [
       { business: 'carreta', method: 'efectivo', amount: 75, receipt: null },
-      { business: 'palatto', method: 'efectivo', amount: 375, receipt: null },
+      { business: 'palatto', method: 'efectivo', amount: 450, receipt: null },
       { business: 'palatto', method: 'transferencia', amount: 350, receipt },
     ])
+    assert.match((await db.query<{ reason: string }>("select reason from movements where order_id=$1 and business='carreta'", [id])).rows[0].reason, /^Seguimiento de Colas · /)
     assert.deepEqual((await db.query("select label,amount,(items->0->>'takeaway_quantity')::int as takeaway from order_payments where order_id=$1 order by label", [id])).rows, [
       { label: 'Ana', amount: 450, takeaway: 1 },
       { label: 'Luis', amount: 350, takeaway: 0 },
@@ -65,6 +66,20 @@ test('Las cuentas divididas conservan el importe y separan Colas incluso en clie
       { received: 500, change: 50 },
     ])
     assert.deepEqual((await db.query('select paid,version from orders where id=$1', [id])).rows, [{ paid: true, version: 3 }])
+
+    const { rows: [{ id: drinksOnlyId }] } = await db.query<{ id: string }>(
+      "select create_order('Solo bebida','',$1::jsonb,false,10,false) as id",
+      [JSON.stringify([{ product_id: drink, quantity: 1 }])],
+    )
+    await db.query("select add_split_payment_by_service($1,1,'Luis',$2::jsonb,'transferencia',0,$3)", [
+      drinksOnlyId, JSON.stringify([{ product_id: drink, quantity: 1 }]), receipt,
+    ])
+    assert.deepEqual((await db.query(
+      'select business,method,amount,receipt from movements where order_id=$1 order by business::text', [drinksOnlyId],
+    )).rows, [
+      { business: 'carreta', method: 'transferencia', amount: 75, receipt },
+      { business: 'palatto', method: 'transferencia', amount: 75, receipt },
+    ])
 
     const { rows: [{ id: inconsistentId }] } = await db.query<{ id: string }>(
       "select create_order('Mesa con pago anterior','',$1::jsonb,false,10,false) as id",
