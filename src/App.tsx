@@ -650,10 +650,15 @@ function accumulatedDrinkSales(app: Restaurant) {
   const included = (value: string) => new Date(value).getTime() >= since
   const drinkCharges = app.data.movements.filter(entry => entry.business === 'carreta' && entry.kind === 'cobro')
   const recordedOrders = new Set(drinkCharges.map(entry => entry.order_id))
+  const paymentsByOrder = new Map<string, OrderPayment[]>()
+  for (const payment of app.data.order_payments) {
+    const payments = paymentsByOrder.get(payment.order_id)
+    if (payments) payments.push(payment)
+    else paymentsByOrder.set(payment.order_id, [payment])
+  }
   const sales = app.data.orders.reduce((sum, order) => {
-    if (recordedOrders.has(order.id)) return sum
-    const orderPayments = app.data.order_payments.filter(payment => payment.order_id === order.id)
-    if (orderPayments.length) {
+    const orderPayments = paymentsByOrder.get(order.id)
+    if (orderPayments) {
       for (const payment of orderPayments) {
         if (!included(payment.created_at)) continue
         const amount = payment.items.filter(itemIsDrink).reduce((value, item) => value + itemTotal(item), 0)
@@ -662,6 +667,7 @@ function accumulatedDrinkSales(app: Restaurant) {
       }
       return sum
     }
+    if (recordedOrders.has(order.id)) return sum
     if (!order.paid || !order.method || !included(order.paid_at || order.created_at)) return sum
     const amount = orderSplit(order).carreta
     if (order.method === 'efectivo') sum.cash += amount
@@ -671,6 +677,7 @@ function accumulatedDrinkSales(app: Restaurant) {
   for (const movement of app.data.movements) {
     if (!included(movement.created_at) || movement.business !== 'carreta') continue
     if (movement.kind !== 'cobro' && (movement.kind !== 'correccion' || movement.order_id)) continue
+    if (movement.order_id && paymentsByOrder.has(movement.order_id)) continue
     if (movement.method === 'efectivo') sales.cash += movement.amount
     else sales.transfer += movement.amount
   }
@@ -1466,8 +1473,8 @@ function MovementAmount({ movement, order }: { movement: RegisterMovement; order
   const orderAmount = movement.kind === 'cobro' && order?.paid ? orderTotal(order) : null
   if (orderAmount !== null && orderAmount !== movement.amount) {
     return <span className="movement-amount-with-total">
-      <b>{money(orderAmount)}</b>
-      <small>Total cobrado · {money(movement.amount)} en este movimiento</small>
+      <b>{money(movement.amount)}</b>
+      <small>Pedido completo · {money(orderAmount)}</small>
     </span>
   }
   return <b className={movement.amount < 0 ? 'negative' : 'positive'}>
@@ -1783,8 +1790,6 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
   const orderCharges = order && movement.kind === 'cobro'
     ? app.data.movements.filter(entry => entry.order_id === order.id && entry.kind === 'cobro')
     : []
-  const paidTotal = movement.kind === 'cobro' && order?.paid ? orderTotal(order) : null
-  const showPaidTotal = paidTotal !== null && paidTotal !== movement.amount
   const recordedTotal = orderCharges.reduce((sum, entry) => sum + entry.amount, 0)
   const photo: ReceiptPhoto | null = movement.receipt
     ? {
@@ -1797,17 +1802,16 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
   return <Modal title={movement.method === 'ganancia' ? movement.reason : movementKindLabel(movement.kind)} close={close} page>
     <div className="movement-detail">
       <div className={`movement-detail-total ${movement.amount < 0 ? 'negative' : 'positive'}`}>
-        <small>{movement.method === 'ganancia' ? 'Retirado de Ganancia' : showPaidTotal ? 'Total cobrado del pedido' : movement.amount < 0 ? 'Salida de caja' : 'Entrada a caja'}</small>
-        <strong>{showPaidTotal ? money(paidTotal) : (movement.amount < 0 ? '−' : '+') + money(Math.abs(movement.amount))}</strong>
+        <small>{movement.method === 'ganancia' ? 'Retirado de Ganancia' : movement.amount < 0 ? 'Salida de caja' : 'Entrada a caja'}</small>
+        <strong>{(movement.amount < 0 ? '−' : '+') + money(Math.abs(movement.amount))}</strong>
       </div>
       <dl className="movement-detail-list">
-        {showPaidTotal && <div><dt>Importe de este movimiento</dt><dd>{money(movement.amount)}</dd></div>}
         <div><dt>Motivo</dt><dd>{movement.reason}</dd></div>
         {movement.method === 'ganancia' ? <div><dt>Cuenta de origen</dt><dd>Ganancia</dd></div> : <div><dt>Medio de pago</dt><dd><PaymentMethodTag method={movement.method}/></dd></div>}
         <div><dt>Fecha</dt><dd>{dateTime(movement.created_at)}</dd></div>
         {actor && <div><dt>Registrado por</dt><dd>{actor.name}</dd></div>}
         {order && <div><dt>Pedido</dt><dd>#{number(order.number)} · {order.customer}</dd></div>}
-        {order && !showPaidTotal && <div><dt>Total del pedido</dt><dd>{money(orderTotal(order))}</dd></div>}
+        {order && <div><dt>Total del pedido</dt><dd>{money(orderTotal(order))}</dd></div>}
       </dl>
       {order?.mixed_payment && orderCharges.length > 0 && <PaymentAmounts movements={orderCharges}/>}
       {orderCharges.length > 1 && <section aria-label="Desglose del cobro" className="stack">
