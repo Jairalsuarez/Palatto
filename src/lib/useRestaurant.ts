@@ -25,6 +25,7 @@ export function useRestaurant() {
     const lock = useRef(false);
     const refreshVersion = useRef(0);
     const refreshOrders = useRef<Map<string, OrderChange> | null>(null);
+    const latestRefresh = useRef<Promise<void> | null>(null);
     const profileId = profile?.id;
     const receiptCache = useRef(new Map<string, { url: string; expires: number }>());
     const receiptUrlInflight = useRef(new Map<string, Promise<string>>());
@@ -45,7 +46,15 @@ export function useRestaurant() {
     const dismissNotice = useCallback((id: string) => {
         setNotices(current => current.filter(item => item.id !== id));
     }, []);
-    const refresh = useCallback(async () => {
+    const clearSession = useCallback(() => {
+        ++refreshVersion.current;
+        refreshOrders.current = null;
+        latestRefresh.current = null;
+        setProfile(null);
+        setData(empty);
+        setLoading(false);
+    }, []);
+    const loadSnapshot = useCallback(async () => {
         if (!supabase)
             return;
         const version = ++refreshVersion.current;
@@ -62,21 +71,22 @@ export function useRestaurant() {
             setLoading(false);
             return;
         }
-        async function loadRows(table: string, optional = false, orderColumn = 'id') {
+        async function loadRows(table: string, orderColumn = 'id') {
             const rows: Record<string, unknown>[] = [];
-            try {
-                for (let offset = 0;; offset += 1000) {
-                    const { data: batch, error } = await supabase!.from(table).select('*').order(orderColumn).range(offset, offset + 999);
-                    if (error)
-                        throw error;
-                    rows.push(...batch);
-                    if (batch.length < 1000)
-                        break;
-                }
-            }
-            catch (error) {
-                if (!optional)
+            let cursor: string | number | undefined;
+            for (;;) {
+                let query = supabase!.from(table).select('*').order(orderColumn).limit(1000);
+                if (cursor !== undefined) query = query.gt(orderColumn, cursor);
+                const { data: batch, error } = await query;
+                if (error)
                     throw error;
+                rows.push(...batch);
+                if (batch.length < 1000)
+                    break;
+                const lastKey: unknown = batch.at(-1)?.[orderColumn];
+                if (typeof lastKey !== 'string' && typeof lastKey !== 'number')
+                    throw new Error('No se pudo cargar el registro completo de ' + table + '.');
+                cursor = lastKey;
             }
             return rows;
         }
@@ -91,16 +101,16 @@ export function useRestaurant() {
                 return [];
             }
         }
-        const [results, optionalRows] = await Promise.all([
-            Promise.all(['profiles', 'products', 'orders', 'shifts', 'movements', 'order_payments', 'audits'].map(table => loadRows(table))),
-            Promise.all([loadRows('app_settings', true, 'key'), loadRecentNotifications(), loadRows('account_transfers', true)]),
+        const [results, settings, notifications] = await Promise.all([
+            Promise.all(['profiles', 'products', 'orders', 'shifts', 'movements', 'order_payments', 'audits', 'account_transfers'].map(table => loadRows(table))),
+            loadRows('app_settings', 'key'),
+            loadRecentNotifications(),
         ]);
         if (version !== refreshVersion.current)
             return;
-        const [profiles, products, orderRows, shifts, movements, orderPayments, audits] = results;
+        const [profiles, products, orderRows, shifts, movements, orderPayments, audits, accountTransfers] = results;
         const orders = applyOrderChanges(orderRows as unknown as Order[], concurrentChanges.values());
         refreshOrders.current = null;
-        const [settings, notifications, accountTransfers] = optionalRows;
         products.sort((a, b) => String(a.name).localeCompare(String(b.name)));
         notifications.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
         const me = profiles.find(p => p.id === user.id) as Profile | undefined;
@@ -113,6 +123,20 @@ export function useRestaurant() {
         setData({ profiles, products, orders, shifts, movements, order_payments: orderPayments, audits, settings, notifications: notifications.slice(0, 300), accountTransfers } as unknown as Data);
         setLoading(false);
     }, []);
+    const refresh = useCallback(() => {
+        const snapshot = loadSnapshot();
+        const current: Promise<void> = snapshot.then(
+            async () => {
+                if (latestRefresh.current !== current) await latestRefresh.current;
+            },
+            async error => {
+                if (latestRefresh.current === current) throw error;
+                await latestRefresh.current;
+            },
+        );
+        latestRefresh.current = current;
+        return current;
+    }, [loadSnapshot]);
     useEffect(() => {
         if (!supabase)
             return;
@@ -123,7 +147,10 @@ export function useRestaurant() {
             realtimeTimer = window.setTimeout(load, 400);
         };
         load();
-        const { data: listener } = supabase.auth.onAuthStateChange(() => { setTimeout(load, 0); });
+        const { data: listener } = supabase.auth.onAuthStateChange(event => {
+            if (event === 'SIGNED_OUT') clearSession();
+            setTimeout(load, 0);
+        });
         const channel = supabase.channel('restaurant');
         for (const table of ['profiles', 'products', 'shifts', 'movements', 'order_payments', 'audits', 'app_settings', 'notifications', 'account_transfers']) {
             channel.on('postgres_changes', { event: '*', schema: 'public', table }, scheduleLoad);
@@ -133,7 +160,7 @@ export function useRestaurant() {
         document.addEventListener('visibilitychange', refreshVisible);
         const timer = setInterval(refreshVisible, 30000);
         return () => { document.removeEventListener('visibilitychange', refreshVisible); listener.subscription.unsubscribe(); void supabase!.removeChannel(channel); clearInterval(timer); window.clearTimeout(realtimeTimer); };
-    }, [refresh]);
+    }, [clearSession, refresh]);
     useEffect(() => {
         if (!supabase || !profileId) return;
         let active = true;
@@ -207,8 +234,7 @@ export function useRestaurant() {
                 }
                 catch { /* la notificación nunca debe bloquear la operación */ }
             }
-            // The RPC is the source of truth. Start a full sync without making
-            // the payment/movement UI wait for every table to load.
+            // Financial forms wait for synchronization before reopening the balance.
             const sync = refresh().catch(() => {
                 setError('Guardado. La pantalla se actualizará en unos segundos; no repitas la operación.');
                 setLoading(false);
@@ -383,7 +409,7 @@ export function useRestaurant() {
             const { error } = await supabase.auth.signOut();
             if (error)
                 throw error;
-        } setProfile(null); setData(empty); }, ''),
+        } clearSession(); }, ''),
         changePassword: (password: string) => run(async () => {
             if (!supabase || password.length < 10) throw new Error('La contraseña debe tener al menos 10 caracteres.');
             const { data: result, error } = await supabase.functions.invoke('manage-users', { body: { action: 'change_password', password } });
@@ -468,7 +494,7 @@ export function useRestaurant() {
         }, 'Pedido completado. Pago registrado en la caja.', () => ({
             event: 'order_paid',
             details: { actorName: profile?.name, orderId: order.id, orderNumber: order.number, customer: order.customer, amount, method },
-        })),
+        }), true),
         collectOrder: (order: Order, cashAmount: number, transferAmount: number, received: number, receipt: string | null, amount: number, deliver: boolean) => run(async () => {
             orderWriter();
             if (order.paid) throw new Error('Este pedido ya está cobrado.');
@@ -477,7 +503,7 @@ export function useRestaurant() {
             if (cashAmount > 0 && (!Number.isSafeInteger(received) || received < cashAmount)) throw new Error('El efectivo recibido no cubre su parte.');
             if (transferAmount > 0 && !receipt) throw new Error('Sube la foto del comprobante de transferencia.');
             await rpc('collect_order', { p_id: order.id, p_version: order.version, p_cash_amount: cashAmount, p_transfer_amount: transferAmount, p_cash_received: received, p_transfer_receipt: receipt, p_total: amount, p_deliver: deliver });
-        }, 'Cobro registrado en caja.', () => ({ event: 'order_paid', details: { actorName: profile?.name, orderId: order.id, orderNumber: order.number, customer: order.customer, amount, method: cashAmount > 0 && transferAmount > 0 ? 'efectivo + transferencia' : cashAmount > 0 ? 'efectivo' : 'transferencia', delivered: deliver } })),
+        }, 'Cobro registrado en caja.', () => ({ event: 'order_paid', details: { actorName: profile?.name, orderId: order.id, orderNumber: order.number, customer: order.customer, amount, method: cashAmount > 0 && transferAmount > 0 ? 'efectivo + transferencia' : cashAmount > 0 ? 'efectivo' : 'transferencia', delivered: deliver } }), true),
         deliverOrder: (order: Order) => run(async () => {
             orderWriter();
             if (!order.paid) throw new Error('Cobra el pedido antes de marcarlo como entregado.');
@@ -528,7 +554,7 @@ export function useRestaurant() {
             }, 'Pago de la persona registrado', () => ({
                 event: 'split_payment',
                 details: { actorName: profile?.name, orderId: order.id, orderNumber: order.number, customer: order.customer, amount, method, label: label.trim() },
-            }));
+            }), true);
         },
         deleteOrder: (order: Order, reason: string) => run(async () => {
             orderWriter();
@@ -559,19 +585,19 @@ export function useRestaurant() {
             if (!product.id) throw new Error('El producto ya no existe.');
             await rpc('delete_product', { p_id: product.id });
         }, 'Producto eliminado del menú', () => ({ event: 'product_saved', details: { actorName: profile?.name, name: product.name, reason: 'eliminado' } })),
-        cash: (business: Business, amount: number, method: Method, reason: string, kind: MovementKind = 'ingreso', receipt: string | null = null) => {
+        cash: (reference: string, business: Business, amount: number, method: Method, reason: string, kind: MovementKind = 'ingreso', receipt: string | null = null) => {
             let movementId: string | null = null;
             return run(async () => {
                 if (!canCash(role, business)) throw new Error('No puedes ajustar esta caja.');
                 if (!Number.isSafeInteger(amount) || amount === 0 || reason.trim().length < 3) throw new Error('Indica un importe válido y el motivo.');
                 if (kind === 'ingreso' && amount < 0) throw new Error('El ingreso debe ser positivo.');
                 if ((kind === 'gasto' || kind === 'retiro') && amount > 0) throw new Error('El gasto o retiro debe ser negativo.');
-                const result = await rpc('cash_movement', { p_business: business, p_amount: amount, p_method: method, p_reason: reason, p_kind: kind, p_receipt: receipt });
+                const result = await rpc('record_cash_movement', { p_id: reference, p_business: business, p_amount: amount, p_method: method, p_reason: reason, p_kind: kind, p_receipt: receipt });
                 movementId = typeof result === 'string' ? result : null;
             }, 'Movimiento registrado', () => ({
                 event: 'cash_movement',
                 details: { actorName: profile?.name, movementId: movementId || undefined, amount, method, kind, reason: reason.trim() },
-            }));
+            }), true);
         },
         transferFunds: (reference: string, from: CashAccount, to: CashAccount | 'retiro', amount: number) => run(async () => {
             await rpc('move_palatto_funds', { p_id: reference, p_from: from, p_to: to, p_amount: amount });

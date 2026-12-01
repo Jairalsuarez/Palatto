@@ -190,6 +190,7 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
     const orderRevenue = orderTotal(order)
     const allocation = orderSplit(order)
     revenue += orderRevenue
+    drinksRevenue += allocation.carreta
     const split = splitByOrder.get(order.id)
     const mixed = mixedAmounts.get(order.id)
     if (mixed) {
@@ -216,7 +217,6 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
       itemsSold += item.quantity
       byBusiness[item.business].items += item.quantity
       seenBusinesses.add(item.business)
-      if (itemIsDrink(item)) drinksRevenue += lineRevenue
 
       const category = categoryByProduct.get(item.product_id) || 'Otros'
       const productRow = productMap.get(item.product_id) || {

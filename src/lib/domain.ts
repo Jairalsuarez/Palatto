@@ -51,12 +51,20 @@ export function split(items: Item[]) { return { palatto: total(items, 'palatto')
 export function orderTotal(order: Order) { return Math.max(0, total(order.items) + (order.adjustment || 0)) }
 export function splitTotal(items: Item[], amount: number) {
   const base = split(items)
-  const itemsTotal = base.palatto + base.carreta
-  if (itemsTotal <= 0 || amount === itemsTotal) return base
-  const palatto = Math.round(amount * base.palatto / itemsTotal)
-  return { palatto, carreta: amount - palatto }
+  if (!items.some(item => item.business === 'palatto')) return { palatto: 0, carreta: amount }
+  const carreta = Math.min(base.carreta, amount)
+  return { palatto: amount - carreta, carreta }
 }
 export function orderSplit(order: Order) { return splitTotal(order.items, orderTotal(order)) }
+
+export function cashAllocation(items: Item[], amount: number, cash: number): Record<Business, number> | null {
+  if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(cash) || amount <= 0 || cash < 0 || cash > amount) return null
+  const { palatto } = splitTotal(items, amount)
+  // Use integer cents and the same half-up rounding as collect_order.
+  const numerator = 2n * BigInt(cash) * BigInt(palatto) + BigInt(amount)
+  const foodCash = Number(numerator / (2n * BigInt(amount)))
+  return { palatto: foodCash, carreta: cash - foodCash }
+}
 
 export function orderService(order: Order): string {
   const quantity = order.items.reduce((sum, item) => sum + item.quantity, 0)

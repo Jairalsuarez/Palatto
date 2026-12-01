@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { analyze, dailyTrend, dayKey, hourInTz, paymentTimes, peakHourLabel, rangeDays, salesCsv } from '../src/lib/analytics.ts'
 import type { Item, Order, Product } from '../src/lib/domain'
+import { cashAllocation } from '../src/lib/domain'
 
 const products: Product[] = [
   { id: 'p1', name: 'Hamburguesa', price: 700, business: 'palatto', category: 'Comida', active: true },
@@ -93,8 +94,11 @@ test('Analítica: el total ajustado se refleja en ventas y CSV sin motivo obliga
   const today = analyze([adjusted], products, 'hoy', new Date('2026-11-12T04:00:00Z'))
   assert.equal(today.revenue, 1500)
   assert.equal(today.drinksRevenue, 200)
-  assert.deepEqual(today.byBusiness.palatto, { revenue: 1313, orders: 1, items: 2 })
-  assert.deepEqual(today.byBusiness.carreta, { revenue: 187, orders: 1, items: 1 })
+  assert.deepEqual(today.byBusiness.palatto, { revenue: 1300, orders: 1, items: 2 })
+  assert.deepEqual(today.byBusiness.carreta, { revenue: 200, orders: 1, items: 1 })
+  assert.deepEqual(cashAllocation(adjusted.items, 1500, 1500), { palatto: 1300, carreta: 200 })
+  assert.deepEqual(cashAllocation(adjusted.items, 1500, 750), { palatto: 650, carreta: 100 })
+  assert.deepEqual(cashAllocation([item(products[1], 1)], 250, 100), { palatto: 0, carreta: 100 })
   assert.equal(today.byHour[10].revenue, 1500)
   const csv = salesCsv([adjusted], products, 'hoy', new Date('2026-11-11T18:00:00Z'))
   assert.match(csv, /Ajuste de total/)

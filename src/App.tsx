@@ -13,7 +13,7 @@ import {
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
 import type { Restaurant } from './lib/useRestaurant'
-import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
+import { itemIsDrink, itemTotal, cashAccountLabels, cashAllocation, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { dayKey, historyGroup, historyGroupLabel, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
@@ -949,6 +949,7 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
   const belowDrinksSubtotal = total(order.items, 'palatto') > 0 && amount < drinksSubtotal
   const given = cents(received)
   const cashDue = method === 'efectivo' ? amount : method === 'combinado' ? cents(cashPart) : 0
+  const cashByBusiness = paymentConfirmation && drinksSubtotal > 0 ? cashAllocation(order.items, amount, cashDue) : null
   const change = Math.max(0, given - cashDue)
   const quick = [...new Set([cashDue || amount, 500, 1000, 2000, 5000])].filter(value => value >= (cashDue || amount) && value > 0).slice(0, 4)
 
@@ -1020,6 +1021,10 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
   {paymentConfirmation && <Modal title="¿Cómo quieres cerrar este cobro?" close={() => { if (!app.busy) setPaymentConfirmation(false) }} lockScroll={false}>
     <div className="payment-confirm-question">
       <p className="payment-confirm-total">Total a cobrar <strong>{money(amount)}</strong></p>
+      {cashByBusiness && cashByBusiness.carreta > 0 && <dl className="payment-amounts" aria-label="Destino del efectivo">
+        <div><dt>Efectivo para Caja</dt><dd>{money(cashByBusiness.palatto)}</dd></div>
+        <div><dt>Efectivo para Colas</dt><dd>{money(cashByBusiness.carreta)}</dd></div>
+      </dl>}
       <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, false)) close() }}><span><Banknote size={20}/><strong>Solo cobrar</strong><small>El pedido seguirá en proceso hasta entregarlo.</small></span><ArrowRight size={18}/></button>
       <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, true)) close() }}><span><CheckCheck size={20}/><strong>Cobrar y entregar</strong><small>Registra el pago y pasa el pedido a Entregados.</small></span><ArrowRight size={18}/></button>
       {(formError || app.error) && <p className="alert alert-error" role="alert">{formError || app.error}</p>}
@@ -1064,6 +1069,7 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
   }
   const selected = [...pickedItems.values()]
   const amount = selected.reduce((sum, item) => sum + itemTotal(item), 0)
+  const drinksCash = method === 'efectivo' ? selected.filter(itemIsDrink).reduce((sum, item) => sum + itemTotal(item), 0) : 0
   const given = cents(received)
   const change = Math.max(0, given - amount)
   const paid = payments.reduce((sum, payment) => sum + payment.amount, 0)
@@ -1119,6 +1125,10 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
     </div>
 
     <div className="split-total"><span>Esta persona paga</span><strong>{money(amount)}</strong></div>
+    {drinksCash > 0 && <dl className="payment-amounts" aria-label="Destino del efectivo">
+      <div><dt>Efectivo para Caja</dt><dd>{money(amount - drinksCash)}</dd></div>
+      <div><dt>Efectivo para Colas</dt><dd>{money(drinksCash)}</dd></div>
+    </dl>}
 
     <div className="segmented segmented-lg payment-options" role="group" aria-label="Forma de pago de esta persona">
       {(['efectivo', 'transferencia'] as Method[]).map(option => <button type="button" key={option} className={method === option ? 'active' : ''} aria-pressed={method === option} onClick={() => setMethod(option)}>
@@ -1749,13 +1759,19 @@ function CashMovementForm({ app, business, cashOnly, form, close }: { app: Resta
   const [reason, setReason] = useState('')
   const [receipt, setReceipt] = useState<string | null>(null)
   const [receiptState, setReceiptState] = useState<ReceiptUploadState>('idle')
+  const references = useRef(new Map<string, string>())
   const title = form === 'ingreso' ? 'Ingresar dinero' : form === 'gasto' ? 'Registrar gasto' : 'Retirar de caja'
-  return <Modal title={title} close={close} page>
+  return <Modal title={title} close={() => { if (!app.busy) close() }} page>
     <form className="form-stack" onSubmit={async event => {
       event.preventDefault()
       if (app.busy || receiptState !== 'idle') return
       const value = cents(amount)
-      const saved = await app.cash(business, form === 'retiro' || form === 'gasto' ? -value : value, method, reason, form, form === 'gasto' ? receipt : null)
+      const signedAmount = form === 'ingreso' ? value : -value
+      const attachment = form === 'gasto' ? receipt : null
+      const key = JSON.stringify([business, signedAmount, method, reason.trim(), form, attachment])
+      const reference = references.current.get(key) ?? crypto.randomUUID()
+      references.current.set(key, reference)
+      const saved = await app.cash(reference, business, signedAmount, method, reason, form, attachment)
       if (saved) close()
     }}>
       <label>Importe ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" max="1000000" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" autoFocus/></label>
