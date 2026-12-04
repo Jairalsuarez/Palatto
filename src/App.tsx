@@ -728,13 +728,19 @@ function accumulatedDrinkSales(app: Restaurant) {
 function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
   const [confirming, setConfirming] = useState(false)
   const [balanceDraft, setBalanceDraft] = useState<string | null>(null)
-  const drinkBalances = app.data.movements.reduce((balances, entry) => {
-    if (entry.business === 'carreta') balances[entry.method] += entry.amount
-    return balances
-  }, { efectivo: 0, transferencia: 0 })
-  const drinkBalance = drinkBalances.efectivo + drinkBalances.transferencia
-  const savedOffset = Number(app.data.settings.find(setting => setting.key === 'drinks_balance_offset')?.value ?? 0)
-  const adjustment = Number.isSafeInteger(savedOffset) ? savedOffset : 0
+  const setting = app.data.settings.find(entry => entry.key === 'drinks_balance_offset')
+  const cashOnlyOffset = setting?.value.startsWith('efectivo:') ?? false
+  const savedOffset = Number(cashOnlyOffset ? setting?.value.slice('efectivo:'.length) : setting?.value ?? 0)
+  const adjustedAt = setting?.updated_at ? Date.parse(setting.updated_at) : NaN
+  let drinkBalance = 0
+  let oldTransferBaseline = 0
+  for (const entry of app.data.movements) {
+    if (entry.business !== 'carreta') continue
+    if (entry.method === 'efectivo') drinkBalance += entry.amount
+    // Preserve the cash amount entered when the editor still used both methods.
+    else if (!cashOnlyOffset && Date.parse(entry.created_at) <= adjustedAt) oldTransferBaseline += entry.amount
+  }
+  const adjustment = Number.isSafeInteger(savedOffset) ? savedOffset + oldTransferBaseline : 0
   const balance = drinkBalance + adjustment
   const draftAmount = balanceDraft === null || !balanceDraft.trim() ? NaN : cents(balanceDraft)
   const sales = accumulatedDrinkSales(app)
@@ -757,21 +763,20 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
         </footer>}
       </section>
       <section className="drinks-panel" aria-labelledby="drinks-balance-title">
-        <header><div><h2 id="drinks-balance-title">Saldo de bebidas</h2><strong>{money(balance)}</strong></div><WalletCards size={21} aria-hidden="true"/></header>
-        <PaymentBreakdown amounts={drinkBalances}/>
+        <header><div><h2 id="drinks-balance-title">Saldo de Colas en efectivo</h2><strong>{money(balance)}</strong></div><PaymentMethodIcon method="efectivo"/></header>
         {(adjustment !== 0 || canReset) && <footer>
           {adjustment !== 0 && <small>Ajuste manual {money(adjustment)}</small>}
-          {canReset && <button type="button" className="btn btn-ghost" onClick={() => { app.setError(''); setBalanceDraft((balance / 100).toFixed(2)) }}><Pencil size={16} aria-hidden="true"/>Editar saldo</button>}
+          {canReset && <button type="button" className="btn btn-ghost" onClick={() => { app.setError(''); setBalanceDraft((balance / 100).toFixed(2)) }}><Pencil size={16} aria-hidden="true"/>Editar efectivo</button>}
         </footer>}
       </section>
     </div>
-    {balanceDraft !== null && <Modal title="Editar saldo de bebidas" close={() => setBalanceDraft(null)}>
+    {balanceDraft !== null && <Modal title="Editar efectivo de Colas" close={() => setBalanceDraft(null)}>
       <form className="form-stack" onSubmit={async event => {
         event.preventDefault()
         if (!Number.isSafeInteger(draftAmount) || draftAmount < 0 || app.busy) return
-        if (await app.setSetting('drinks_balance_offset', String(draftAmount - drinkBalance), 'Saldo de bebidas actualizado.')) setBalanceDraft(null)
+        if (await app.setSetting('drinks_balance_offset', 'efectivo:' + (draftAmount - drinkBalance), 'Saldo en efectivo de Colas actualizado.')) setBalanceDraft(null)
       }}>
-        <label>Saldo actual de aguas y colas ($)<input type="number" min="0" step="0.01" max="1000000" required value={balanceDraft} onChange={event => setBalanceDraft(event.target.value)}/></label>
+        <label>Efectivo contado ($)<input type="number" min="0" step="0.01" max="1000000" required value={balanceDraft} onChange={event => setBalanceDraft(event.target.value)}/></label>
         {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
         <button className="btn btn-primary btn-block" disabled={app.busy || !Number.isSafeInteger(draftAmount) || draftAmount < 0}>Guardar saldo</button>
       </form>
