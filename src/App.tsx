@@ -864,7 +864,6 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
           {order.security_code_enabled && order.security_code && <section className="pickup-code pickup-code-detail"><span><b>Código de retiro</b><small>Confírmalo al entregar el pedido.</small></span><strong>{order.security_code}</strong><button className={`pickup-share-action ${order.security_code_shared_at ? 'is-shared' : ''}`} type="button" onClick={sharePickup} aria-label={order.security_code_shared_at ? 'Volver a compartir el código' : 'Compartir código'} title={order.security_code_shared_at ? 'Código compartido' : 'Compartir código'}><WhatsAppIcon size={20} aria-hidden={true}/></button></section>}
           {canTakeOrders(app.role) && !order.delivered_at && <div className="stack">
             {!order.security_code_enabled && <button type="button" className="btn btn-ghost btn-block" onClick={sharePickup}>Compartir enlace</button>}
-            <PickupQr orderId={order.id}/>
             {order.status === 'completado' && <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => void app.resendPickupReady(order.id)}><Bell size={18} aria-hidden="true"/>Volver a avisar que está listo</button>}
           </div>}
 
@@ -1410,7 +1409,6 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
           {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
           <button type="button" className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={async () => { const code = await app.enablePickupCode(pickupFollowup.orderId); if (code) setPickupFollowup(current => current ? { ...current, code } : current) }}>{app.busy ? 'Creando código…' : 'Crear y compartir código'}</button>
           <button type="button" className="btn btn-ghost btn-block" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupFollowup.orderNumber })}>Compartir enlace sin PIN</button>
-          <PickupQr orderId={pickupFollowup.orderId}/>
           <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar sin PIN</button>
         </> : <>
           <p>Comparte este código con el cliente para que pueda retirar su pedido.</p>
