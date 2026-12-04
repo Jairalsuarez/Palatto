@@ -1567,6 +1567,9 @@ dialog.native-dialog.dialog-large {
 .product-row-info { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .product-row-info strong { font-size: .9rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .product-row-info small { color: var(--muted); font-size: .7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.product-row.is-sold-out { opacity: 1; }
+.product-row.is-sold-out .add-circle { background: var(--surface-2); color: var(--muted); }
+.product-row-info .product-row-availability { font-weight: 750; line-height: 1.2; white-space: normal; }
 .product-row-count {
   display: grid;
   place-items: center;

@@ -1466,8 +1466,9 @@ function ProductPicker({ app, selected, add }: { app: Restaurant; selected: Item
     return { latest, sold }
   }, [app.data.orders])
 
+  const todayKey = dayKey(new Date())
   const matches = app.data.products.filter(product =>
-    product.active && product.sold_out_on !== dayKey(new Date()) && product.name.toLowerCase().includes(search.trim().toLowerCase()))
+    product.active && product.name.toLowerCase().includes(search.trim().toLowerCase()))
   const products = matches.filter(product => filter === 'comida'
     ? !product.is_drink
     : filter === 'bebidas'
@@ -1486,15 +1487,16 @@ function ProductPicker({ app, selected, add }: { app: Restaurant; selected: Item
       : <div className="product-list">
           {products.map(product => {
             const count = selected.find(item => item.product_id === product.id)?.quantity
-            return <button key={product.id} className="product-row" onClick={() => add(product)}>
+            const soldOut = product.sold_out_on === todayKey
+            return <button type="button" key={product.id} className={`product-row${soldOut ? ' is-sold-out' : ''}`} disabled={soldOut} onClick={() => add(product)}>
               <span className="product-row-photo"><ProductPhoto app={app} product={product}/></span>
               <span className="product-row-info">
                 <strong>{product.name}</strong>
-                <small>{!product.active && 'Oculto · '}{product.is_drink ? 'Agua o cola' : 'Comida'}{product.takeaway_fee ? ` · +${money(product.takeaway_fee)} para llevar` : ''}{filter === 'vendidos' && sold.get(product.id) ? ` · ${displayNumber(sold.get(product.id)!)} vendidos` : ''}</small>
+                {soldOut ? <small className="product-row-availability">Agotado por hoy</small> : <small>{product.is_drink ? 'Agua o cola' : 'Comida'}{product.takeaway_fee ? ` · +${money(product.takeaway_fee)} para llevar` : ''}{filter === 'vendidos' && sold.get(product.id) ? ` · ${displayNumber(sold.get(product.id)!)} vendidos` : ''}</small>}
               </span>
               {count ? <span className="product-row-count">{count}</span> : null}
               <b className="product-row-price">{money(product.price)}</b>
-              <span className="add-circle"><Plus size={17}/></span>
+              <span className="add-circle" aria-hidden="true">{soldOut ? <Minus size={17}/> : <Plus size={17}/>}</span>
             </button>
           })}
         </div>}
