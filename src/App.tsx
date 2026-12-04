@@ -732,11 +732,16 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
   const cashOnlyOffset = setting?.value.startsWith('efectivo:') ?? false
   const savedOffset = Number(cashOnlyOffset ? setting?.value.slice('efectivo:'.length) : setting?.value ?? 0)
   const adjustedAt = setting?.updated_at ? Date.parse(setting.updated_at) : NaN
+  const yesterday = shiftDay(dayKey(new Date()), -1)
   let drinkBalance = 0
+  let previousCashSales = 0
   let oldTransferBaseline = 0
   for (const entry of app.data.movements) {
     if (entry.business !== 'carreta') continue
-    if (entry.method === 'efectivo') drinkBalance += entry.amount
+    if (entry.method === 'efectivo') {
+      drinkBalance += entry.amount
+      if (entry.kind === 'cobro' && dayKey(entry.created_at) === yesterday) previousCashSales += entry.amount
+    }
     // Preserve the cash amount entered when the editor still used both methods.
     else if (!cashOnlyOffset && Date.parse(entry.created_at) <= adjustedAt) oldTransferBaseline += entry.amount
   }
@@ -764,10 +769,10 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
       </section>
       <section className="drinks-panel" aria-labelledby="drinks-balance-title">
         <header><div><h2 id="drinks-balance-title">Saldo de Colas en efectivo</h2><strong>{money(balance)}</strong></div><PaymentMethodIcon method="efectivo"/></header>
-        {(adjustment !== 0 || canReset) && <footer>
-          {adjustment !== 0 && <small>Ajuste manual {money(adjustment)}</small>}
+        <footer>
+          <small>Suma anterior al saldo · Ayer <strong>{money(previousCashSales)}</strong></small>
           {canReset && <button type="button" className="btn btn-ghost" onClick={() => { app.setError(''); setBalanceDraft((balance / 100).toFixed(2)) }}><Pencil size={16} aria-hidden="true"/>Editar efectivo</button>}
-        </footer>}
+        </footer>
       </section>
     </div>
     {balanceDraft !== null && <Modal title="Editar efectivo de Colas" close={() => setBalanceDraft(null)}>
