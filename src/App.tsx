@@ -48,47 +48,52 @@ function pickupUrl(token: string) {
   return url.href
 }
 
-function PickupQr({ orderId }: { orderId: string }) {
+function PickupPinShare({ app, orderId, orderNumber, exit }: { app: Restaurant; orderId: string; orderNumber: number; exit: () => void }) {
+  const [qrOpen, setQrOpen] = useState(false)
   const [qr, setQr] = useState<string>()
-  const [url, setUrl] = useState<string>()
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  async function show() {
-    if (qr) { setQr(undefined); return }
-    setLoading(true)
+  async function showQr() {
+    setQrOpen(true)
+    setQr(undefined)
     setError('')
     try {
       const result = await supabase?.rpc('share_pickup_tracking', { p_order_id: orderId })
-      if (result?.error || !result?.data?.token) throw new Error('Enlace no disponible')
-      const link = pickupUrl(result.data.token)
+      if (result?.error || !result?.data?.token || !result.data.code) throw new Error('PIN no disponible')
       const { toDataURL } = await import('qrcode')
-      setQr(await toDataURL(link, { width: 280, margin: 4, errorCorrectionLevel: 'M' }))
-      setUrl(link)
-    } catch { setError('No se pudo generar el QR. Inténtalo de nuevo.') }
-    finally { setLoading(false) }
+      setQr(await toDataURL(pickupUrl(result.data.token), { width: 280, margin: 4, errorCorrectionLevel: 'M' }))
+    } catch { setError('No se pudo generar el QR.') }
   }
 
-  return <div className="stack">
-    <button type="button" className="btn btn-ghost btn-block" onClick={() => void show()} disabled={loading} aria-expanded={Boolean(qr)}>
-      {loading ? 'Generando QR…' : qr ? 'Ocultar QR' : 'Mostrar QR'}
-    </button>
-    {error && <p role="alert">{error}</p>}
-    {qr && <div className="pickup-qr-preview">
-      <img src={qr} alt="Código QR del enlace de seguimiento del pedido" width={280} height={280}/>
-      <a href={url} target="_blank" rel="noopener noreferrer">Abrir enlace de seguimiento</a>
-    </div>}
-  </div>
+  return <>
+    <button className="btn btn-primary btn-block" type="button" onClick={() => void sharePickupCode(app, { id: orderId, number: orderNumber }, true)}><WhatsAppIcon size={20} aria-hidden={true}/>Enviar por WhatsApp</button>
+    <button type="button" className="btn btn-ghost btn-block" onClick={() => void showQr()}>Mostrar QR</button>
+    {qrOpen && <Modal title="QR del pedido" close={exit} backdropClose hideClose lockScroll={false}>
+      <div className="form-stack">
+        <div className="pickup-qr-preview">
+          {qr ? <img src={qr} alt="Código QR del enlace de seguimiento del pedido" width={280} height={280}/> : error ? <p role="alert">{error}</p> : <p role="status">Generando QR…</p>}
+        </div>
+        <button type="button" className="btn btn-primary btn-block" onClick={exit}>Salir</button>
+      </div>
+    </Modal>}
+  </>
 }
-async function sharePickupCode(app: Restaurant, order: { id: string; number: number; security_code?: string | null }) {
+async function sharePickupCode(app: Restaurant, order: { id: string; number: number; security_code?: string | null }, whatsapp = false) {
+  const composer = whatsapp ? window.open('about:blank', '_blank') : null
+  if (composer) composer.opener = null
   const result = await supabase?.rpc('share_pickup_tracking', { p_order_id: order.id })
   if (result?.error || !result?.data?.token) {
+    composer?.close()
     app.setError('No se pudo crear el enlace de seguimiento.')
     return
   }
   const { token, code, amountDue } = result.data
   const amount = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' }).format(amountDue / 100)
   const text = ['Gracias por tu compra.', ...(code ? ['Código de retiro: ' + code] : []), 'Total pendiente: ' + amount, 'Sigue tu pedido: ' + pickupUrl(token)].join('\n')
+  if (composer) {
+    composer.location.replace('https://wa.me/?text=' + encodeURIComponent(text))
+    return
+  }
   if (!navigator.share) {
     try {
       await navigator.clipboard.writeText(text)
@@ -813,6 +818,10 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
   const [confirming, setConfirming] = useState(false)
   const [deliveryConfirming, setDeliveryConfirming] = useState(false)
   const [reason, setReason] = useState('Pedido cancelado')
+  const [createdPin, setCreatedPin] = useState<string>()
+  const pin = createdPin ?? (order.security_code_enabled ? order.security_code : null)
+  const canCreatePin = !order.delivered_at && order.items.some(item => (item.takeaway_quantity || 0) > 0)
+    && (order.created_by === app.profile?.id || canMenu(app.role))
   const owed = orderTotal(order)
   const payments = app.data.order_payments.filter(payment => payment.order_id === order.id).sort((a, b) => a.created_at.localeCompare(b.created_at))
   const paid = payments.reduce((sum, payment) => sum + payment.amount, 0)
@@ -861,10 +870,14 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
             <span className={`chip ${order.delivered_at || order.status === 'completado' ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{order.delivered_at ? 'Entregado' : order.status === 'completado' ? 'Listo' : order.paid ? 'Pagado · Pendiente de entrega' : 'En proceso'}</span>
           </div>
           {creator && <div className="actor-line"><span className="actor-avatar">{creator.avatar_path ? <img src={app.profilePhotoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por <strong>{creator.name}</strong></div>}
-          {order.security_code_enabled && order.security_code && <section className="pickup-code pickup-code-detail"><span><b>Código de retiro</b><small>Confírmalo al entregar el pedido.</small></span><strong>{order.security_code}</strong><button className={`pickup-share-action ${order.security_code_shared_at ? 'is-shared' : ''}`} type="button" onClick={sharePickup} aria-label={order.security_code_shared_at ? 'Volver a compartir el código' : 'Compartir código'} title={order.security_code_shared_at ? 'Código compartido' : 'Compartir código'}><WhatsAppIcon size={20} aria-hidden={true}/></button></section>}
+          {pin && <section className="pickup-code pickup-code-detail"><span><b>Código de retiro</b><small>Confírmalo al entregar el pedido.</small></span><strong>{pin}</strong></section>}
           {canTakeOrders(app.role) && !order.delivered_at && <div className="stack">
-            {!order.security_code_enabled && <button type="button" className="btn btn-ghost btn-block" onClick={sharePickup}>Compartir enlace</button>}
+            {pin ? <PickupPinShare app={app} orderId={order.id} orderNumber={order.number} exit={close}/> : <>
+              {canCreatePin && <button type="button" className="btn btn-primary btn-block" disabled={app.busy} onClick={async () => { const code = await app.enablePickupCode(order.id); if (code) setCreatedPin(code) }}>Crear PIN</button>}
+              <button type="button" className="btn btn-ghost btn-block" onClick={sharePickup}>Compartir enlace</button>
+            </>}
             {order.status === 'completado' && <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => void app.resendPickupReady(order.id)}><Bell size={18} aria-hidden="true"/>Volver a avisar que está listo</button>}
+            {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
           </div>}
 
           <ul className="detail-items">
@@ -1413,8 +1426,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
         </> : <>
           <p>Comparte este código con el cliente para que pueda retirar su pedido.</p>
           <strong className="queue-time-picked pickup-followup-code">{pickupFollowup.code}</strong>
-          <button className="btn btn-primary btn-lg btn-block" type="button" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupFollowup.orderNumber, security_code: pickupFollowup.code })}><WhatsAppIcon size={20} aria-hidden={true}/>Compartir PIN y enlace</button>
-          <PickupQr orderId={pickupFollowup.orderId}/>
+          <PickupPinShare app={app} orderId={pickupFollowup.orderId} orderNumber={pickupFollowup.orderNumber} exit={() => { setPickupFollowup(null); done() }}/>
           <button type="button" className="btn btn-ghost btn-block" onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar</button>
         </>}
       </div>

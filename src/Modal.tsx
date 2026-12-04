@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 
-export function Modal({ title, children, close, large = false, page = false, lockScroll = true }: { title: string; children: ReactNode; close: () => void; large?: boolean; page?: boolean; lockScroll?: boolean }) {
+export function Modal({ title, children, close, large = false, page = false, lockScroll = true, backdropClose = false, hideClose = false }: { title: string; children: ReactNode; close: () => void; large?: boolean; page?: boolean; lockScroll?: boolean; backdropClose?: boolean; hideClose?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current!
@@ -17,8 +17,13 @@ export function Modal({ title, children, close, large = false, page = false, loc
     }
   }, [lockScroll])
   return <dialog ref={ref} className={`dialog native-dialog ${page ? 'dialog-page' : large ? 'dialog-large' : ''}`} aria-label={title}
-    onCancel={event => { event.preventDefault(); close() }}>
-    <header><h2>{title}</h2><button type="button" className="icon-button" aria-label="Cerrar" onClick={close}><X /></button></header>
+    onCancel={event => { event.preventDefault(); close() }}
+    onClick={event => {
+      if (!backdropClose || event.target !== event.currentTarget) return
+      const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) close()
+    }}>
+    <header><h2>{title}</h2>{!hideClose && <button type="button" className="icon-button" aria-label="Cerrar" onClick={close}><X /></button>}</header>
     {children}
   </dialog>
 }
