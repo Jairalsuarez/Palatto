@@ -42,6 +42,44 @@ const movementDayLabel = (key: string) => {
 }
 const today = () => displayNumericText(new Date().toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))
 const drinksTrackingStart = '2026-11-13' // Inicio del seguimiento acumulado de aguas y colas.
+function pickupUrl(token: string) {
+  const url = new URL('/', window.location.origin)
+  url.hash = 'retiro=' + token
+  return url.href
+}
+
+function PickupQr({ orderId }: { orderId: string }) {
+  const [qr, setQr] = useState<string>()
+  const [url, setUrl] = useState<string>()
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function show() {
+    if (qr) { setQr(undefined); return }
+    setLoading(true)
+    setError('')
+    try {
+      const result = await supabase?.rpc('share_pickup_tracking', { p_order_id: orderId })
+      if (result?.error || !result?.data?.token) throw new Error('Enlace no disponible')
+      const link = pickupUrl(result.data.token)
+      const { toDataURL } = await import('qrcode')
+      setQr(await toDataURL(link, { width: 280, margin: 4, errorCorrectionLevel: 'M' }))
+      setUrl(link)
+    } catch { setError('No se pudo generar el QR. Inténtalo de nuevo.') }
+    finally { setLoading(false) }
+  }
+
+  return <div className="stack">
+    <button type="button" className="btn btn-ghost btn-block" onClick={() => void show()} disabled={loading} aria-expanded={Boolean(qr)}>
+      {loading ? 'Generando QR…' : qr ? 'Ocultar QR' : 'Mostrar QR'}
+    </button>
+    {error && <p role="alert">{error}</p>}
+    {qr && <div className="pickup-qr-preview">
+      <img src={qr} alt="Código QR del enlace de seguimiento del pedido" width={280} height={280}/>
+      <a href={url} target="_blank" rel="noopener noreferrer">Abrir enlace de seguimiento</a>
+    </div>}
+  </div>
+}
 async function sharePickupCode(app: Restaurant, order: { id: string; number: number; security_code?: string | null }) {
   const result = await supabase?.rpc('share_pickup_tracking', { p_order_id: order.id })
   if (result?.error || !result?.data?.token) {
@@ -50,9 +88,7 @@ async function sharePickupCode(app: Restaurant, order: { id: string; number: num
   }
   const { token, code, amountDue } = result.data
   const amount = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' }).format(amountDue / 100)
-  const url = new URL('/', window.location.origin)
-  url.hash = 'retiro=' + token
-  const text = ['Gracias por tu compra.', 'Código de retiro: ' + code, 'Total pendiente: ' + amount, 'Sigue tu pedido: ' + url.href].join('\n')
+  const text = ['Gracias por tu compra.', ...(code ? ['Código de retiro: ' + code] : []), 'Total pendiente: ' + amount, 'Sigue tu pedido: ' + pickupUrl(token)].join('\n')
   if (!navigator.share) {
     try {
       await navigator.clipboard.writeText(text)
@@ -61,8 +97,8 @@ async function sharePickupCode(app: Restaurant, order: { id: string; number: num
     return
   }
   try {
-    await navigator.share({ title: `Código de retiro · Pedido #${number(order.number)}`, text })
-    await app.markPickupCodeShared(order.id)
+    await navigator.share({ title: `Seguimiento · Pedido #${number(order.number)}`, text })
+    if (code) await app.markPickupCodeShared(order.id)
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return
     app.setError(error instanceof Error ? error.message : 'No se pudo compartir el código de retiro.')
@@ -699,7 +735,7 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
   const sales = accumulatedDrinkSales(app)
   const salesTotal = sales.cash + sales.transfer
   const reset = app.data.settings.find(setting => setting.key === 'drinks_reset_at')?.value
-  const canReset = app.role === 'superadmin' || app.role === 'administrador'
+  const canReset = canMenu(app.role)
 
   return <div className="drinks-page">
     <header className="drinks-header">
@@ -826,6 +862,11 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
           </div>
           {creator && <div className="actor-line"><span className="actor-avatar">{creator.avatar_path ? <img src={app.profilePhotoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por <strong>{creator.name}</strong></div>}
           {order.security_code_enabled && order.security_code && <section className="pickup-code pickup-code-detail"><span><b>Código de retiro</b><small>Confírmalo al entregar el pedido.</small></span><strong>{order.security_code}</strong><button className={`pickup-share-action ${order.security_code_shared_at ? 'is-shared' : ''}`} type="button" onClick={sharePickup} aria-label={order.security_code_shared_at ? 'Volver a compartir el código' : 'Compartir código'} title={order.security_code_shared_at ? 'Código compartido' : 'Compartir código'}><WhatsAppIcon size={20} aria-hidden={true}/></button></section>}
+          {canTakeOrders(app.role) && !order.delivered_at && <div className="stack">
+            {!order.security_code_enabled && <button type="button" className="btn btn-ghost btn-block" onClick={sharePickup}>Compartir enlace</button>}
+            <PickupQr orderId={order.id}/>
+            {order.status === 'completado' && <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => void app.resendPickupReady(order.id)}><Bell size={18} aria-hidden="true"/>Volver a avisar que está listo</button>}
+          </div>}
 
           <ul className="detail-items">
             {order.items.map(item => <li key={item.product_id}>
@@ -1368,11 +1409,14 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
           <p>El pedido <strong>#{number(pickupFollowup.orderNumber)}</strong> {pickupFollowup.edited ? 'se actualizó.' : 'ya está en cola.'} ¿Quieres crear un PIN y compartir el enlace de seguimiento?</p>
           {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
           <button type="button" className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={async () => { const code = await app.enablePickupCode(pickupFollowup.orderId); if (code) setPickupFollowup(current => current ? { ...current, code } : current) }}>{app.busy ? 'Creando código…' : 'Crear y compartir código'}</button>
-          <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar sin código</button>
+          <button type="button" className="btn btn-ghost btn-block" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupFollowup.orderNumber })}>Compartir enlace sin PIN</button>
+          <PickupQr orderId={pickupFollowup.orderId}/>
+          <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar sin PIN</button>
         </> : <>
           <p>Comparte este código con el cliente para que pueda retirar su pedido.</p>
           <strong className="queue-time-picked pickup-followup-code">{pickupFollowup.code}</strong>
           <button className="btn btn-primary btn-lg btn-block" type="button" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupFollowup.orderNumber, security_code: pickupFollowup.code })}><WhatsAppIcon size={20} aria-hidden={true}/>Compartir PIN y enlace</button>
+          <PickupQr orderId={pickupFollowup.orderId}/>
           <button type="button" className="btn btn-ghost btn-block" onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar</button>
         </>}
       </div>
@@ -1423,7 +1467,7 @@ function ProductPicker({ app, selected, add }: { app: Restaurant; selected: Item
   }, [app.data.orders])
 
   const matches = app.data.products.filter(product =>
-    product.active && product.name.toLowerCase().includes(search.trim().toLowerCase()))
+    product.active && product.sold_out_on !== dayKey(new Date()) && product.name.toLowerCase().includes(search.trim().toLowerCase()))
   const products = matches.filter(product => filter === 'comida'
     ? !product.is_drink
     : filter === 'bebidas'
@@ -1951,10 +1995,12 @@ function Menu({ app }: { app: Restaurant }) {
             <div className="menu-info">
               <strong>{product.name}</strong>
               <small>{product.is_drink ? 'Agua o cola' : 'Comida'}{product.takeaway_fee ? ` · +${money(product.takeaway_fee)} para llevar` : ''}</small>
+              {product.sold_out_on === dayKey(new Date()) && <small className="chip">Agotado por hoy</small>}
             </div>
             <b className="menu-price">{money(product.price)}</b>
             {canMenu(app.role)
               ? <div className="menu-actions">
+                  {product.active && <button type="button" className="btn btn-ghost btn-sm" disabled={app.busy} onClick={() => void app.setProductSoldOut(product.id, product.sold_out_on !== dayKey(new Date()))}>{product.sold_out_on === dayKey(new Date()) ? 'Habilitar hoy' : 'Agotar por hoy'}</button>}
                   <button className="icon-button" aria-label={`Editar ${product.name}`} onClick={() => setEditing(product)}><Pencil size={17}/></button>
                   <button className="icon-button danger" aria-label={`Eliminar ${product.name}`} onClick={() => setDeleting(product)}><Trash2 size={17}/></button>
                 </div>

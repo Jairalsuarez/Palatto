@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 
 type Snapshot = {
-  code: string
+  code: string | null
+  readyRemindedAt?: string | null
   status: 'preparing' | 'ready' | 'delivered'
   readyAt: string | null
   pausedAt: string | null
@@ -75,8 +76,9 @@ export function PickupTracking({ token }: { token: string }) {
     if (!navigator.serviceWorker) return
     const ready = status === 'ready'
     const tag = 'palatto-pickup-' + token + (ready ? '-ready' : '-estimate')
-    if (sessionStorage.getItem(tag)) return
-    sessionStorage.setItem(tag, '1')
+    const version = ready ? snapshot?.readyRemindedAt || '1' : '1'
+    if (sessionStorage.getItem(tag) === version) return
+    sessionStorage.setItem(tag, version)
     void navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(registration =>
       registration.showNotification(ready ? 'Tu pedido está listo' : 'Se cumplió el tiempo estimado', {
         body: ready ? 'Ya puedes pasar a retirarlo en Palatto.' : 'Consulta el seguimiento para confirmar si ya puedes retirarlo.',
@@ -84,7 +86,7 @@ export function PickupTracking({ token }: { token: string }) {
         data: { url: window.location.href },
       }),
     ).catch(() => sessionStorage.removeItem(tag))
-  }, [choice, estimatedTimeReached, status, token])
+  }, [choice, estimatedTimeReached, snapshot?.readyRemindedAt, status, token])
 
   if (choice === null) return <main className="pickup-tracking stack">
     <section className="settings-card stack pickup-permission">
@@ -136,7 +138,7 @@ export function PickupTracking({ token }: { token: string }) {
       </ul>
       <div className="pickup-customer-total">
         <div><small>{snapshot.paid ? 'Pagado' : 'Total pendiente'}</small>{!snapshot.paid && <strong className="order-total">{amount.format(snapshot.amountDue / 100)}</strong>}</div>
-        {snapshot.takeaway && <span className="pickup-code order-pickup-code"><b>Código</b><strong>{snapshot.code}</strong></span>}
+        {snapshot.code && <span className="pickup-code order-pickup-code"><b>Código</b><strong>{snapshot.code}</strong></span>}
       </div>
       <PickupAdditionForm token={token} takeaway={snapshot.takeaway} items={snapshot.items ?? []} clockLabel={clockLabel} clockDescription={clockDescription} onSubmitted={() => setRefreshKey(key => key + 1)}/>
     </article>}

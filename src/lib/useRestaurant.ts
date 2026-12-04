@@ -566,6 +566,13 @@ export function useRestaurant() {
             event: 'order_deleted',
             details: { actorName: profile?.name, orderId: order.id, orderNumber: order.number, customer: order.customer, reason: reason.trim() },
         })),
+        setProductSoldOut: (id: string, soldOut: boolean) => run(async () => {
+            if (!canMenu(role)) throw new Error('No tienes permiso para editar el menú.');
+            await rpc('set_product_sold_out_today', { p_id: id, p_sold_out: soldOut });
+        }, soldOut ? 'Agotado por hoy.' : 'Producto disponible.', undefined, true),
+        resendPickupReady: (id: string) => run(async () => {
+            await rpc('resend_pickup_ready', { p_order_id: id });
+        }, 'Aviso de pedido listo reenviado.'),
         saveProduct: (product: Product) => run(async () => {
             if (!canMenu(role)) throw new Error('Solo administración puede editar el menú.');
             if (!product.name.trim() || !Number.isInteger(product.price) || product.price <= 0) throw new Error('Escribe un nombre y un precio mayor a cero.');
@@ -661,7 +668,7 @@ export function useRestaurant() {
             return success ? credential : null;
         },
         setSetting: async (key: string, value: string, success = 'Conteo reiniciado') => {
-            if (role !== 'superadmin' && role !== 'administrador') throw new Error('Solo administración puede cambiar la configuración.');
+            if (role !== 'superadmin' && role !== 'administrador' && !(role === 'cocinero' && ['drinks_reset_at', 'drinks_balance_offset'].includes(key))) throw new Error('Solo administración puede cambiar la configuración.');
             const saved = await run(async () => {
                 await rpc('set_app_setting', { p_key: key, p_value: value });
             }, success);

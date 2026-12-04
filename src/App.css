@@ -2914,7 +2914,9 @@ dialog.native-dialog.dialog-large {
 .app-main[data-page='menu'] .menu-row .product-photo { width: 54px; height: 54px; }
 .app-main[data-page='menu'] .menu-row.is-hidden { opacity: 1; background: var(--surface-2); }
 .app-main[data-page='menu'] .menu-info strong { overflow-wrap: anywhere; }
-.app-main[data-page='menu'] .menu-actions { display: flex; gap: 4px; }
+.app-main[data-page='menu'] .menu-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.pickup-qr-preview { display: grid; justify-items: center; gap: 8px; text-align: center; }
+.pickup-qr-preview img { display: block; max-width: 100%; height: auto; border-radius: 12px; }
 .app-main[data-page='menu'] .menu-actions .icon-button { width: 44px; height: 44px; }
 @media (max-width: 440px) {
   .app-main[data-page='menu'] .menu-row { grid-template-columns: 50px minmax(0, 1fr) auto; gap: 5px 10px; }
