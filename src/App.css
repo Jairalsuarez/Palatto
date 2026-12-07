@@ -3051,7 +3051,9 @@ dialog.native-dialog.dialog-large {
 .report-card, .report-chart-card, .rank-content { min-width: 0; }
 .daily-summary-page { display: grid; gap: 20px; }
 .daily-sheet-heading h1 { margin: 0; }
-.daily-sheet-heading p { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; color: var(--muted); text-transform: capitalize; }
+.daily-sheet-date { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; margin-top: 6px; color: var(--muted); }
+.daily-sheet-date > svg { flex-shrink: 0; }
+.daily-sheet-date > select { min-width: 0; min-height: 38px; border: 1px solid var(--line); border-radius: 8px; padding-inline-start: 8px; background: var(--surface); color: var(--ink-soft); font: inherit; font-size: .85rem; cursor: pointer; }
 .daily-sheet-totals, .daily-sheet-result, .daily-sheet-activity {
   border: 1px solid var(--line);
   border-radius: 18px;

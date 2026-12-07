@@ -1913,16 +1913,27 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
 
 function DailySummary({ app, onOrder, openPhoto }: { app: Restaurant; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
   const [selectedMovement, setSelectedMovement] = useState<string | null>(null)
+  const [selectedDay, setSelectedDay] = useState<string | null>(null)
   const todayKey = dayKey(new Date())
+  const summaryDay = selectedDay ?? todayKey
+  const isToday = summaryDay === todayKey
+  const yesterday = shiftDay(todayKey, -1)
+  const dates = new Set(Array.from({ length: 7 }, (_, index) => shiftDay(todayKey, -index)))
   const balances = { efectivo: 0, transferencia: 0 }
   const collected = { efectivo: 0, transferencia: 0 }
-  const withdrawals = gainWithdrawalMovements(app.data.accountTransfers).filter(movement => dayKey(movement.created_at) === todayKey)
+  const withdrawals = gainWithdrawalMovements(app.data.accountTransfers).filter(movement => {
+    const date = dayKey(movement.created_at)
+    if (date <= todayKey) dates.add(date)
+    return date === summaryDay
+  })
   const movements: RegisterMovement[] = [...withdrawals]
   let expenses = 0
   for (const movement of app.data.movements) {
     if (movement.business !== 'palatto') continue
-    balances[movement.method] += movement.amount
-    if (dayKey(movement.created_at) !== todayKey) continue
+    const date = dayKey(movement.created_at)
+    if (date <= todayKey) dates.add(date)
+    if (date <= summaryDay) balances[movement.method] += movement.amount
+    if (date !== summaryDay) continue
     movements.push(movement)
     if (movement.kind === 'cobro') collected[movement.method] += movement.amount
     if (movement.kind === 'gasto') expenses -= movement.amount
@@ -1932,25 +1943,38 @@ function DailySummary({ app, onOrder, openPhoto }: { app: Restaurant; onOrder: (
   const sales = collected.efectivo + collected.transferencia
   const available = balances.efectivo + balances.transferencia
   const profiles = new Map(app.data.profiles.map(profile => [profile.id, profile.name]))
+  const dateFormat = new Intl.DateTimeFormat('es-EC', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const availableDays = [...dates].sort((a, b) => b.localeCompare(a))
 
   return <div className="daily-summary-page">
     <header className="daily-sheet-heading">
       <h1>Resumen del día</h1>
-      <p><CalendarDays size={16} aria-hidden="true"/>{displayNumericText(new Date(todayKey + 'T12:00:00').toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
+      <label className="daily-sheet-date">
+        <CalendarDays size={16} aria-hidden="true"/>
+        <select aria-label="Fecha del resumen" value={summaryDay} onChange={event => {
+          const date = event.target.value
+          setSelectedDay(date === todayKey ? null : date)
+          setSelectedMovement(null)
+        }}>
+          {availableDays.map(date => <option key={date} value={date}>{displayNumericText(
+            (date === todayKey ? 'Hoy · ' : date === yesterday ? 'Ayer · ' : '') + dateFormat.format(new Date(date + 'T12:00:00Z'))
+          )}</option>)}
+        </select>
+      </label>
     </header>
     <section className="daily-sheet-totals" aria-label="Ventas y caja">
       <div>
-        <h2>Vendido hoy</h2><strong>{money(sales)}</strong>
+        <h2>{isToday ? 'Vendido hoy' : 'Vendido ese día'}</h2><strong>{money(sales)}</strong>
         <PaymentBreakdown amounts={collected}/>
       </div>
       <div>
-        <h2>Saldo total disponible</h2><strong>{money(available)}</strong>
+        <h2>{isToday ? 'Saldo total disponible' : 'Saldo al cierre del día'}</h2><strong>{money(available)}</strong>
         <PaymentBreakdown amounts={balances}/>
       </div>
     </section>
     <dl className="daily-sheet-result">
-      <div><dt>Gastado hoy</dt><dd>{money(expenses)}</dd></div>
-      <div><dt>Retirado de Ganancia hoy</dt><dd>{money(withdrawals.reduce((sum, movement) => sum - movement.amount, 0))}</dd></div>
+      <div><dt>{isToday ? 'Gastado hoy' : 'Gastado ese día'}</dt><dd>{money(expenses)}</dd></div>
+      <div><dt>{isToday ? 'Retirado de Ganancia hoy' : 'Retirado de Ganancia ese día'}</dt><dd>{money(withdrawals.reduce((sum, movement) => sum - movement.amount, 0))}</dd></div>
     </dl>
     <section className="daily-sheet-activity" aria-labelledby="daily-activity-title">
       <header><h2 id="daily-activity-title">Movimientos del día</h2><span>{displayNumber(movements.length)}</span></header>
@@ -1973,7 +1997,7 @@ function DailySummary({ app, onOrder, openPhoto }: { app: Restaurant; onOrder: (
             </span>
           </button></li>
         })}
-      </ul> : <p className="daily-sheet-empty">Todavía no hay movimientos registrados hoy.</p>}
+      </ul> : <p className="daily-sheet-empty">{isToday ? 'Todavía no hay movimientos registrados hoy.' : 'Ese día no tiene movimientos registrados.'}</p>}
     </section>
     {selected && <MovementDetail app={app} movement={selected} close={() => setSelectedMovement(null)} onOrder={onOrder} onReceipt={photo => { setSelectedMovement(null); openPhoto(photo) }}/>}
   </div>
