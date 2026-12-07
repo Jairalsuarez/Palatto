@@ -42,7 +42,9 @@ export const canTakeOrders = (role: Role) => role === 'superadmin' || role === '
 export const canKitchen = (role: Role) => role === 'cocinero'
 export const canMenu = (role: Role) => ['superadmin', 'administrador', 'cocinero'].includes(role)
 export const canCash = (role: Role, _b: Business) => role === 'superadmin' || role === 'administrador' || role === 'cocinero'
-export const canEdit = (role: Role, order: Order) => role !== 'visualizador' && !order.paid
+export const canEdit = (role: Role, order: Order) => order.paid
+  ? canCash(role, 'palatto') && (order.status === 'completado' || Boolean(order.delivered_at))
+  : canTakeOrders(role)
 export function validatePayment(amount: number, method: Method, received: number, receipt: string | null) {
   if (method === 'efectivo' && amount > 0 && (!Number.isSafeInteger(received) || received < amount)) throw new Error('El efectivo recibido no cubre el importe.')
   if (method === 'transferencia' && !receipt) throw new Error('Sube la foto del comprobante antes de confirmar.')

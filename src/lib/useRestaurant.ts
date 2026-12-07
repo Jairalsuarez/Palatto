@@ -434,7 +434,7 @@ export function useRestaurant() {
                     : candidate),
             }));
         }, 'Pedido marcado como listo.'),
-        saveOrder: async (customer: string, notes: string, items: Item[], order?: Order, takeaway = false, prepMinutes?: number, requirePickupCode = false) => {
+        saveOrder: async (customer: string, notes: string, items: Item[], order?: Order, takeaway = false, prepMinutes?: number, requirePickupCode = false, correction?: { reason: string; amount: number; method: Method | null; receipt: string | null }) => {
             let savedId = order?.id || '';
             let updatedOrder: Order | null = null;
             const ok = await run(async () => {
@@ -456,7 +456,14 @@ export function useRestaurant() {
                     })),
                 };
                 if (order) {
-                    await rpc('edit_order', { ...args, p_id: order.id, p_version: order.version });
+                    if (order.paid) {
+                        if (!correction) throw new Error('Completa los datos de la corrección.');
+                        await rpc('correct_completed_order', {
+                            p_id: order.id, p_version: order.version, p_customer: customer, p_notes: notes,
+                            p_items: args.p_items, p_total: correction.amount, p_reason: correction.reason,
+                            p_method: correction.method, p_receipt: correction.receipt,
+                        });
+                    } else await rpc('edit_order', { ...args, p_id: order.id, p_version: order.version });
                     const { data: refreshed, error } = await supabase!.from('orders').select('*').eq('id', order.id).single();
                     if (error) throw error;
                     updatedOrder = refreshed as Order;

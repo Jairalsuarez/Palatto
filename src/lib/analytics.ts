@@ -89,6 +89,11 @@ export function isOrderCharge(movement: Movement): movement is Movement & { orde
     && (movement.business !== 'carreta' || !movement.reason.startsWith('Seguimiento de Colas · '))
 }
 
+export function isOrderAmountCorrection(movement: Pick<Movement, 'order_id' | 'kind' | 'reason' | 'business'>): boolean {
+  return movement.order_id !== null && movement.business === 'palatto'
+    && movement.kind === 'correccion' && movement.reason.startsWith('Corrección de importe #')
+}
+
 /** Last charge for a paid order is when the account was fully settled. */
 export function paymentTimes(movements: Movement[]): Map<string, string> {
   const times = new Map<string, string>()
@@ -169,7 +174,13 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
 
   const mixedOrderIds = new Set(selected.filter(order => order.mixed_payment).map(order => order.id))
   const mixedAmounts = new Map<string, Record<Method, number>>()
+  const corrections = new Map<string, Record<Method, number>>()
   for (const movement of movements) {
+    if (movement.order_id && isOrderAmountCorrection(movement)) {
+      const amounts = corrections.get(movement.order_id) ?? { efectivo: 0, transferencia: 0 }
+      amounts[movement.method] += movement.amount
+      corrections.set(movement.order_id, amounts)
+    }
     if (!isOrderCharge(movement) || !mixedOrderIds.has(movement.order_id)) continue
     const amounts = mixedAmounts.get(movement.order_id) ?? { efectivo: 0, transferencia: 0 }
     amounts[movement.method] += movement.amount
@@ -199,6 +210,7 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
     drinksRevenue += allocation.carreta
     const split = splitByOrder.get(order.id)
     const mixed = mixedAmounts.get(order.id)
+    const correction = corrections.get(order.id)
     if (mixed) {
       for (const method of ['efectivo', 'transferencia'] as const) {
         if (!mixed[method]) continue
@@ -211,8 +223,13 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
         methodOrders[payment.method].add(order.id)
       }
     } else if (order.method) {
-      byMethod[order.method].revenue += orderRevenue
+      byMethod[order.method].revenue += orderRevenue - (correction ? correction.efectivo + correction.transferencia : 0)
       methodOrders[order.method].add(order.id)
+    }
+    if (correction) for (const method of ['efectivo', 'transferencia'] as const) {
+      if (!correction[method]) continue
+      byMethod[method].revenue += correction[method]
+      methodOrders[method].add(order.id)
     }
     const hour = hourInTz(paidDate(order, paidAt))
     byHour[hour].revenue += orderRevenue

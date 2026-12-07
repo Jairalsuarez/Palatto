@@ -15,7 +15,7 @@ import { useRestaurant } from './lib/useRestaurant'
 import type { Restaurant } from './lib/useRestaurant'
 import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
-import { dayKey, historyGroup, historyGroupLabel, isOrderCharge, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
+import { dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { receiptName } from './lib/receipts'
@@ -837,7 +837,7 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
   const paid = payments.reduce((sum, payment) => sum + payment.amount, 0)
   const remaining = Math.max(0, owed - paid)
   const paidMethods = Array.from(new Set(payments.length ? payments.map(payment => payment.method) : order.method ? [order.method] : []))
-  const orderMovements = app.data.movements.filter(movement => movement.order_id === order.id && isOrderCharge(movement))
+  const orderMovements = app.data.movements.filter(movement => movement.order_id === order.id && (isOrderCharge(movement) || isOrderAmountCorrection(movement)))
   const methodsForOrder = Array.from(new Set([...paidMethods, ...orderMovements.map(movement => movement.method)]))
   const creator = app.data.profiles.find(person => person.id === order.created_by)
 
@@ -912,7 +912,7 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
           </>}
           <div className="detail-total"><span>Total del pedido</span><strong>{money(owed)}</strong></div>
 
-          {order.mixed_payment && orderMovements.length > 0 && <PaymentAmounts movements={orderMovements}/>}
+          {(order.mixed_payment || orderMovements.some(isOrderAmountCorrection)) && <PaymentAmounts movements={orderMovements}/>}
           {payments.length > 0 && <section className="split-summary">
             <div className="section-top"><h3>Cuenta dividida</h3><span className="pill">{displayNumber(payments.length)} {payments.length === 1 ? 'pago' : 'pagos'}</span></div>
             <ul className="split-list">
@@ -965,7 +965,7 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
                   <button className="btn btn-ghost btn-block" onClick={split}><Users size={17}/>Dividir cuenta</button>
                 </>)}
             {order.paid && !order.delivered_at && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
-            {!payments.length && canEdit(app.role, order) && <button className="btn btn-ghost btn-block" onClick={edit}><Pencil size={17}/>Editar pedido</button>}
+            {(order.paid || !payments.length) && canEdit(app.role, order) && <button className="btn btn-ghost btn-block" onClick={edit}><Pencil size={17}/>Editar pedido</button>}
             {!order.paid && !payments.length && canTakeOrders(app.role) && <button className="btn btn-danger-ghost btn-block" onClick={() => setConfirming(true)}><Trash2 size={17}/>Eliminar pedido</button>}
           </div>
 
@@ -1253,6 +1253,12 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const [showNotes, setShowNotes] = useState(Boolean(order?.notes))
   const [items, setItems] = useState<Item[]>(order?.items || [])
   const [notes, setNotes] = useState(order?.notes || '')
+  const [customer, setCustomer] = useState(order?.customer ?? '')
+  const [correctionReason, setCorrectionReason] = useState('')
+  const [correctedAmount, setCorrectedAmount] = useState(() => order?.paid ? (orderTotal(order) / 100).toFixed(2) : '')
+  const [correctionMethod, setCorrectionMethod] = useState<Method | null>(null)
+  const [correctionReceipt, setCorrectionReceipt] = useState<string | null>(null)
+  const [correctionConfirmed, setCorrectionConfirmed] = useState(false)
   const [queuePrompt, setQueuePrompt] = useState(false)
   const [pickupFollowup, setPickupFollowup] = useState<{ orderId: string; orderNumber: number; next: () => void; code?: string; edited?: boolean } | null>(null)
   const [customizeQueueTime, setCustomizeQueueTime] = useState(false)
@@ -1261,6 +1267,12 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
 
   const allTakeaway = items.length > 0 && items.every(item => (item.takeaway_quantity || 0) >= item.quantity)
   const itemsTotal = total(items)
+  const originalPaid = order?.paid ? orderTotal(order) : 0
+  const newPaid = correctedAmount.trim() ? cents(correctedAmount) : NaN
+  const delta = Number.isSafeInteger(newPaid) ? newPaid - originalPaid : 0
+  const needsReceipt = delta > 0 && correctionMethod === 'transferencia'
+  const validCorrection = !order?.paid || (Number.isSafeInteger(newPaid) && newPaid >= 0 && newPaid <= 100_000_000
+    && correctionReason.trim().length >= 3 && (delta === 0 || (correctionMethod && correctionConfirmed && (!needsReceipt || correctionReceipt))))
   const takeawayFee = items.reduce((sum, item) => sum + (item.takeaway_fee || 0) * (item.takeaway_quantity || 0), 0)
   const quantityTotal = items.reduce((sum, item) => sum + item.quantity, 0)
   const nextNumber = order?.number ?? Math.max(0, ...app.data.orders.filter(item => dayKey(item.created_at) === dayKey(new Date())).map(item => item.number)) + 1
@@ -1309,8 +1321,11 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   }
   async function save(charge: boolean, prepMinutes?: number) {
     if (!items.length) { app.setError('Añade al menos un producto.'); return }
-    const saved = await app.saveOrder(order?.customer || 'Pedido', notes, items, order, allTakeaway, prepMinutes)
+    if (!validCorrection || app.busy) return
+    const correction = order?.paid ? { amount: newPaid, reason: correctionReason, method: delta ? correctionMethod : null, receipt: needsReceipt ? correctionReceipt : null } : undefined
+    const saved = await app.saveOrder(order ? customer : 'Pedido', notes, items, order, allTakeaway, prepMinutes, false, correction)
     if (!saved) return
+    if (order?.paid) { done(); return }
     const continueFlow = () => {
       if (charge) pay(saved)
       else done()
@@ -1351,6 +1366,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
     </header>
 
     <form className="editor-form" onSubmit={event => { event.preventDefault(); void submit(false) }}>
+      {order && <section className="editor-section"><label>Cliente<input value={customer} onChange={event => setCustomer(event.target.value)} maxLength={120} required/></label></section>}
       <section className="editor-section">
         <div className="section-top"><p className="field-label">Productos</p>{items.length > 0 && <span className="muted small">{displayNumber(quantityTotal)} artículos</span>}</div>
         {items.length === 0
@@ -1402,19 +1418,33 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
         {showNotes && <textarea id="order-notes" value={notes} onChange={event => setNotes(event.target.value)} maxLength={2000} rows={2} placeholder="Sin cebolla, salsa aparte…" aria-label="Instrucciones para cocina"/>}
       </section>
 
-      {order && <section className="editor-section">
+      {order?.paid ? <section className="editor-section form-stack">
+        <h2>Corrección del pedido cobrado</h2>
+        <div className="split-total"><span>Cobrado hasta ahora</span><strong>{money(originalPaid)}</strong></div>
+        <label>Total final del pedido ($)<input type="number" inputMode="decimal" min="0" max="1000000" step="0.01" required value={correctedAmount} onChange={event => { setCorrectedAmount(event.target.value); setCorrectionConfirmed(false) }}/></label>
+        <button type="button" className="link-button" onClick={() => { setCorrectedAmount((itemsTotal / 100).toFixed(2)); setCorrectionConfirmed(false) }}>Usar subtotal de productos · {money(itemsTotal)}</button>
+        {delta !== 0 && <>
+          <div className="split-total"><span>{delta > 0 ? 'Cobro adicional' : 'Devolución'}</span><strong>{money(Math.abs(delta))}</strong></div>
+          <label>Medio de {delta > 0 ? 'cobro' : 'devolución'}<select required value={correctionMethod ?? ''} onChange={event => { setCorrectionMethod((event.target.value || null) as Method | null); setCorrectionConfirmed(false) }}>
+            <option value="">Seleccionar medio</option><option value="efectivo">Efectivo</option><option value="transferencia">Transferencias</option>
+          </select></label>
+          {needsReceipt && <ReceiptUpload app={app} value={correctionReceipt} onChange={setCorrectionReceipt}/>}
+          <label><input type="checkbox" checked={correctionConfirmed} onChange={event => setCorrectionConfirmed(event.target.checked)}/> {delta > 0 ? 'Ya cobré' : 'Ya devolví'} la diferencia</label>
+        </>}
+        <label>Motivo de la corrección<textarea value={correctionReason} onChange={event => setCorrectionReason(event.target.value)} minLength={3} maxLength={300} rows={2} required/></label>
+      </section> : order && <section className="editor-section">
         <p className="muted small">Los cambios quedan registrados en el historial.</p>
       </section>}
 
       {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
 
       <div className="editor-foot">
-        <div><small>Total</small><strong>{money(itemsTotal)}</strong></div>
+        <div><small>{order?.paid ? 'Total final' : 'Total'}</small><strong>{money(order?.paid && Number.isSafeInteger(newPaid) ? newPaid : itemsTotal)}</strong></div>
         <div className="editor-foot-actions">
           {!order?.paid && <button type="button" className="btn btn-money btn-lg" disabled={app.busy || !items.length} onClick={() => void submit(true)}>
             {app.busy ? 'Guardando…' : 'Cobrar ahora'}<Banknote size={18}/>
           </button>}
-          <button type="submit" className="btn btn-primary btn-lg" disabled={app.busy || !items.length}>
+          <button type="submit" className="btn btn-primary btn-lg" disabled={app.busy || !items.length || !validCorrection}>
             {app.busy ? 'Guardando…' : order ? 'Guardar cambio' : hasKitchenItems ? 'Poner en cola' : 'Enviar pedido'}<ArrowRight size={19}/>
           </button>
         </div>
