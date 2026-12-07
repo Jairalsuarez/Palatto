@@ -15,7 +15,7 @@ import { useRestaurant } from './lib/useRestaurant'
 import type { Restaurant } from './lib/useRestaurant'
 import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
-import { correctedOrderPayments, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
+import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { receiptName } from './lib/receipts'
@@ -1988,26 +1988,16 @@ function DailySummary({ app, onOrder, openPhoto }: { app: Restaurant; onOrder: (
   const summaryDay = selectedDay ?? todayKey
   const isToday = summaryDay === todayKey
   const yesterday = shiftDay(todayKey, -1)
+  const summary = useMemo(() => dailyCashSummary(app.data.movements, app.data.orders, summaryDay), [app.data.movements, app.data.orders, summaryDay])
+  const { balances, collected, expenses } = summary
   const dates = new Set(Array.from({ length: 7 }, (_, index) => shiftDay(todayKey, -index)))
-  const balances = { efectivo: 0, transferencia: 0 }
-  const collected = { efectivo: 0, transferencia: 0 }
+  for (const date of summary.dates) if (date <= todayKey) dates.add(date)
   const withdrawals = gainWithdrawalMovements(app.data.accountTransfers).filter(movement => {
     const date = dayKey(movement.created_at)
     if (date <= todayKey) dates.add(date)
     return date === summaryDay
   })
-  const movements: RegisterMovement[] = [...withdrawals]
-  let expenses = 0
-  for (const movement of app.data.movements) {
-    if (movement.business !== 'palatto') continue
-    const date = dayKey(movement.created_at)
-    if (date <= todayKey) dates.add(date)
-    if (date <= summaryDay) balances[movement.method] += movement.amount
-    if (date !== summaryDay) continue
-    movements.push(movement)
-    if (movement.kind === 'cobro') collected[movement.method] += movement.amount
-    if (movement.kind === 'gasto') expenses -= movement.amount
-  }
+  const movements: RegisterMovement[] = [...withdrawals, ...summary.activity]
   movements.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
   const selected = movements.find(movement => movement.id === selectedMovement)
   const sales = collected.efectivo + collected.transferencia

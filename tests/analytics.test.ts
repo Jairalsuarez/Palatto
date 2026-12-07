@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { analyze, dailyTrend, dayKey, hourInTz, paymentTimes, peakHourLabel, rangeDays, salesCsv } from '../src/lib/analytics.ts'
+import { analyze, dailyCashSummary, dailyTrend, dayKey, hourInTz, paymentTimes, peakHourLabel, rangeDays, salesCsv } from '../src/lib/analytics.ts'
 import type { Item, Movement, Order, Product } from '../src/lib/domain'
 
 const products: Product[] = [
@@ -134,4 +134,34 @@ test('Analítica: tendencia diaria y exportación CSV', () => {
   assert.match(csv, /"Hamburguesa","2"/)
   assert.match(csv, /"14.00"/)
   assert.match(csv, /"Transferencia"|"Efectivo"/)
+})
+
+test('Resumen diario: reclasifica ventas en su fecha y aplica a Caja las correcciones en el día del movimiento', () => {
+  const previousTime = '2026-12-08T04:30:00Z' // 23:30 del día 7 en Ecuador.
+  const saleTime = '2026-12-08T18:00:00Z'
+  const correctionTime = '2026-12-08T19:00:00Z'
+  const old = order(previousTime, [item(products[0], 1, 625)], true, 'transferencia')
+  const current = order(saleTime, [item(products[0], 1, 400)], true, 'transferencia')
+  const unchanged = order(saleTime, [item(products[0], 1, 250)])
+  const oldCharge: Movement = { id: 'old', order_id: old.id, business: 'palatto', kind: 'cobro', method: 'efectivo', amount: 625, reason: 'Cobro de pedido', created_at: previousTime }
+  const sale: Movement = { ...oldCharge, id: 'sale', order_id: current.id, amount: 400, created_at: saleTime }
+  const movements = [
+    oldCharge,
+    sale,
+    { ...sale, id: 'other', order_id: unchanged.id, amount: 250 },
+    { ...sale, id: 'drink', business: 'carreta' as const, amount: 100, reason: 'Seguimiento de Colas · Cobro' },
+    ...[oldCharge, sale].flatMap(entry => {
+      const debit: Movement = { ...entry, id: entry.id + '-out', kind: 'correccion', amount: -entry.amount, reason: 'Corrección de medio #1', created_at: correctionTime }
+      return [debit, { ...debit, id: entry.id + '-in', method: 'transferencia' as const, amount: entry.amount }]
+    }),
+    { ...sale, id: 'refund', kind: 'correccion' as const, amount: -50, method: 'transferencia' as const, reason: 'Corrección de importe #1', created_at: '2026-12-08T20:00:00Z' },
+  ]
+  const orders = [old, current, unchanged]
+  const previous = dailyCashSummary(movements, orders, '2026-12-07')
+  assert.deepEqual(previous.collected, { efectivo: 0, transferencia: 625 })
+  assert.deepEqual(previous.balances, { efectivo: 625, transferencia: 0 })
+  const today = dailyCashSummary(movements, orders, '2026-12-08')
+  assert.deepEqual(today.collected, { efectivo: 250, transferencia: 350 })
+  assert.deepEqual(today.balances, { efectivo: 250, transferencia: 975 })
+  assert.equal(today.activity.length, 7)
 })

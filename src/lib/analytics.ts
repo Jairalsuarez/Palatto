@@ -98,6 +98,48 @@ export function isOrderMethodCorrection(movement: Movement): boolean {
   return movement.kind === 'correccion' && movement.reason.startsWith('Corrección de medio #')
 }
 
+export function dailyCashSummary(movements: Movement[], orders: Order[], day: string) {
+  const lastMethodCorrection = new Map<string, number>()
+  for (const movement of movements) {
+    if (!movement.order_id || !isOrderMethodCorrection(movement)) continue
+    const at = Date.parse(movement.created_at)
+    if (at > (lastMethodCorrection.get(movement.order_id) ?? -Infinity)) {
+      lastMethodCorrection.set(movement.order_id, at)
+    }
+  }
+  const correctedMethods = new Map<string, { method: Method; at: number }>()
+  for (const order of orders) {
+    const at = lastMethodCorrection.get(order.id)
+    if (order.paid && order.method && at !== undefined) correctedMethods.set(order.id, { method: order.method, at })
+  }
+
+  const balances = { efectivo: 0, transferencia: 0 }
+  const collected = { efectivo: 0, transferencia: 0 }
+  const activity: Movement[] = []
+  const dates = new Set<string>()
+  let expenses = 0
+  for (const movement of movements) {
+    if (movement.business !== 'palatto') continue
+    const date = dayKey(movement.created_at)
+    dates.add(date)
+    if (date <= day) balances[movement.method] += movement.amount
+    if (date !== day) continue
+    activity.push(movement)
+    if (movement.kind === 'gasto') expenses -= movement.amount
+    if (movement.kind === 'cobro' || isOrderAmountCorrection(movement)) {
+      let method = movement.method
+      const corrected = movement.order_id && correctedMethods.get(movement.order_id)
+      // Reclassify each original payment on its own day. Caja still books the
+      // actual correction entries on the day they were made.
+      if (corrected && Date.parse(movement.created_at) <= corrected.at) {
+        method = corrected.method
+      }
+      collected[method] += movement.amount
+    }
+  }
+  return { balances, collected, dates, expenses, activity }
+}
+
 export function correctedOrderPayments(movements: Movement[]): Map<string, Record<Method, number>> {
   const amounts = new Map<string, Record<Method, number>>()
   for (const movement of movements) {
