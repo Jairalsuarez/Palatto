@@ -94,6 +94,30 @@ export function isOrderAmountCorrection(movement: Pick<Movement, 'order_id' | 'k
     && movement.kind === 'correccion' && movement.reason.startsWith('Corrección de importe #')
 }
 
+export function isOrderMethodCorrection(movement: Movement): boolean {
+  return movement.kind === 'correccion' && movement.reason.startsWith('Corrección de medio #')
+}
+
+export function correctedOrderPayments(movements: Movement[]): Map<string, Record<Method, number>> {
+  const amounts = new Map<string, Record<Method, number>>()
+  for (const movement of movements) {
+    if (movement.order_id && isOrderMethodCorrection(movement)) {
+      amounts.set(movement.order_id, { efectivo: 0, transferencia: 0 })
+    }
+  }
+  if (!amounts.size) return amounts
+  for (const movement of movements) {
+    const payment = movement.order_id && amounts.get(movement.order_id)
+    if (!payment) continue
+    if (isOrderCharge(movement) || isOrderAmountCorrection(movement) || isOrderMethodCorrection(movement)
+      || (movement.kind === 'correccion' && (movement.reason.startsWith('Corrección #')
+        || movement.reason.startsWith('Reclasificación de bebida del pedido #')))) {
+      payment[movement.method] += movement.amount
+    }
+  }
+  return amounts
+}
+
 /** Last charge for a paid order is when the account was fully settled. */
 export function paymentTimes(movements: Movement[]): Map<string, string> {
   const times = new Map<string, string>()
@@ -175,6 +199,7 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
   const mixedOrderIds = new Set(selected.filter(order => order.mixed_payment).map(order => order.id))
   const mixedAmounts = new Map<string, Record<Method, number>>()
   const corrections = new Map<string, Record<Method, number>>()
+  const correctedPayments = correctedOrderPayments(movements)
   for (const movement of movements) {
     if (movement.order_id && isOrderAmountCorrection(movement)) {
       const amounts = corrections.get(movement.order_id) ?? { efectivo: 0, transferencia: 0 }
@@ -209,8 +234,9 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
     revenue += orderRevenue
     drinksRevenue += allocation.carreta
     const split = splitByOrder.get(order.id)
-    const mixed = mixedAmounts.get(order.id)
-    const correction = corrections.get(order.id)
+    const corrected = correctedPayments.get(order.id)
+    const mixed = corrected ?? mixedAmounts.get(order.id)
+    const correction = corrected ? undefined : corrections.get(order.id)
     if (mixed) {
       for (const method of ['efectivo', 'transferencia'] as const) {
         if (!mixed[method]) continue
@@ -308,14 +334,19 @@ export function peakHourLabel(hour: number): string {
   return `${start}:00 – ${end}:00`
 }
 
-export function salesCsv(orders: Order[], products: Product[], range: RangeKey, now = new Date(), paidAt?: Map<string, string>, payments: OrderPayment[] = []): string {
+export function salesCsv(orders: Order[], products: Product[], range: RangeKey, now = new Date(), paidAt?: Map<string, string>, payments: OrderPayment[] = [], movements: Movement[] = []): string {
   const categoryByProduct = new Map(products.map(product => [product.id, product.category || 'General']))
   const splitOrders = new Set(payments.map(payment => payment.order_id))
+  const correctedPayments = correctedOrderPayments(movements)
   const rows = [['Fecha', 'Hora', 'Pedido', 'Cliente', 'Negocio', 'Categoria', 'Producto', 'Cantidad', 'Precio unitario', 'Total', 'Pago']]
   for (const order of ordersInRange(orders, range, now, paidAt)) {
     const paidTime = paidDate(order, paidAt)
     const date = dayKey(paidTime)
     const time = new Intl.DateTimeFormat('es-EC', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(paidTime))
+    const corrected = correctedPayments.get(order.id)
+    const paymentLabel = corrected
+      ? corrected.efectivo && corrected.transferencia ? 'Combinado' : corrected.transferencia ? 'Transferencia' : 'Efectivo'
+      : order.mixed_payment ? 'Combinado' : splitOrders.has(order.id) ? 'Dividido' : order.method === 'transferencia' ? 'Transferencia' : 'Efectivo'
     for (const item of order.items) {
       rows.push([
         date,
@@ -328,7 +359,7 @@ export function salesCsv(orders: Order[], products: Product[], range: RangeKey, 
         String(item.quantity),
         (item.price / 100).toFixed(2),
         (itemTotal(item) / 100).toFixed(2),
-        order.mixed_payment ? 'Combinado' : splitOrders.has(order.id) ? 'Dividido' : order.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
+        paymentLabel,
       ])
     }
     if (order.adjustment) {
@@ -343,7 +374,7 @@ export function salesCsv(orders: Order[], products: Product[], range: RangeKey, 
         '1',
         (order.adjustment / 100).toFixed(2),
         (order.adjustment / 100).toFixed(2),
-        order.mixed_payment ? 'Combinado' : splitOrders.has(order.id) ? 'Dividido' : order.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
+        paymentLabel,
       ])
     }
   }

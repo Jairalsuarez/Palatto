@@ -64,7 +64,7 @@ export function Reports({ app }: { app: Restaurant }) {
   const labelsToShow = new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])
 
   function exportCsv() {
-    const csv = salesCsv(app.data.orders, app.data.products, range, now, paidAt, app.data.order_payments)
+    const csv = salesCsv(app.data.orders, app.data.products, range, now, paidAt, app.data.order_payments, app.data.movements)
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')

@@ -491,6 +491,12 @@ export function useRestaurant() {
             return ok ? savedId : null;
         },
 
+        correctPaymentMethod: (order: Order, method: Method, receipt: string | null) => run(async () => {
+            await rpc('correct_order_payment_method', {
+                p_id: order.id, p_version: order.version, p_method: method, p_receipt: receipt,
+            });
+        }, 'Medio de pago actualizado', undefined, true),
+
         pay: (order: Order, method: Method, received: number, receipt: string | null, amount = total(order.items)) => run(async () => {
             orderWriter();
             if (order.paid) throw new Error('Este pedido ya está completado.');

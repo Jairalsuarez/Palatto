@@ -1,4 +1,4 @@
-import { dayKey, historyGroup, historyGroupLabel, isOrderCharge, type HistoryGrouping } from './lib/analytics'
+import { correctedOrderPayments, dayKey, historyGroup, historyGroupLabel, isOrderCharge, type HistoryGrouping } from './lib/analytics'
 import { Fragment } from 'react'
 import { Banknote, Bell, CheckCheck, ChevronRight, Download, Image as ImageIcon, PackageCheck, Timer, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -88,6 +88,7 @@ export function OrderList({
     timeZone: 'America/Guayaquil', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   }))
 
+  const correctedPayments = correctedOrderPayments(movements)
   return <ul className="order-list" aria-label="Pedidos por orden de llegada">
     {orders.map((order, index) => {
       const separator = (completed || historyGrouping) && (index === 0 || dateKey(orders[index - 1]) !== dateKey(order))
@@ -101,7 +102,10 @@ export function OrderList({
       const movementMethods = movements
         .filter(movement => movement.order_id === order.id && isOrderCharge(movement))
         .map(movement => movement.method)
-      const methods = Array.from(new Set<Method>(order.paid
+      const corrected = correctedPayments.get(order.id)
+      const methods = corrected
+        ? (['efectivo', 'transferencia'] as const).filter(method => corrected[method] !== 0)
+        : Array.from(new Set<Method>(order.paid
         ? (split.length
           ? split.map(payment => payment.method)
           : order.mixed_payment

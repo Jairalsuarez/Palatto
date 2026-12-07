@@ -15,7 +15,7 @@ import { useRestaurant } from './lib/useRestaurant'
 import type { Restaurant } from './lib/useRestaurant'
 import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
-import { dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
+import { correctedOrderPayments, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { receiptName } from './lib/receipts'
@@ -691,6 +691,7 @@ function accumulatedDrinkSales(app: Restaurant) {
   const included = (value: string) => new Date(value).getTime() >= since
   const drinkCharges = app.data.movements.filter(entry => entry.business === 'carreta' && entry.kind === 'cobro')
   const recordedOrders = new Set(drinkCharges.map(entry => entry.order_id))
+  const includedDrinkOrders = new Set(drinkCharges.filter(entry => included(entry.created_at)).map(entry => entry.order_id))
   const paymentsByOrder = new Map<string, OrderPayment[]>()
   for (const payment of app.data.order_payments) {
     const payments = paymentsByOrder.get(payment.order_id)
@@ -717,8 +718,14 @@ function accumulatedDrinkSales(app: Restaurant) {
   }, { cash: 0, transfer: 0 })
   for (const movement of app.data.movements) {
     if (!included(movement.created_at) || movement.business !== 'carreta') continue
-    if (movement.kind !== 'cobro' && (movement.kind !== 'correccion' || movement.order_id)) continue
-    if (movement.order_id && paymentsByOrder.has(movement.order_id)) continue
+    const methodCorrection = movement.kind === 'correccion'
+      && (movement.reason.startsWith('Seguimiento de Colas · Corrección de medio #') || movement.reason.startsWith('Corrección de medio #'))
+    if (methodCorrection) {
+      if (!includedDrinkOrders.has(movement.order_id)) continue
+    } else {
+      if (movement.kind !== 'cobro' && (movement.kind !== 'correccion' || movement.order_id)) continue
+      if (movement.order_id && paymentsByOrder.has(movement.order_id)) continue
+    }
     if (movement.method === 'efectivo') sales.cash += movement.amount
     else sales.transfer += movement.amount
   }
@@ -826,6 +833,7 @@ function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDr
 
 function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showReceipt }: { app: Restaurant; order: Order; close: () => void; pay: () => void; split: () => void; edit: () => void; sharePickup: () => void; showReceipt: (path: string, title?: string, fileName?: string) => void }) {
   const [confirming, setConfirming] = useState(false)
+  const [changingMethod, setChangingMethod] = useState(false)
   const [deliveryConfirming, setDeliveryConfirming] = useState(false)
   const [reason, setReason] = useState('Pedido cancelado')
   const [createdPin, setCreatedPin] = useState<string>()
@@ -837,8 +845,12 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
   const paid = payments.reduce((sum, payment) => sum + payment.amount, 0)
   const remaining = Math.max(0, owed - paid)
   const paidMethods = Array.from(new Set(payments.length ? payments.map(payment => payment.method) : order.method ? [order.method] : []))
-  const orderMovements = app.data.movements.filter(movement => movement.order_id === order.id && (isOrderCharge(movement) || isOrderAmountCorrection(movement)))
-  const methodsForOrder = Array.from(new Set([...paidMethods, ...orderMovements.map(movement => movement.method)]))
+  const linkedMovements = app.data.movements.filter(movement => movement.order_id === order.id)
+  const orderMovements = linkedMovements.filter(movement => isOrderCharge(movement) || isOrderAmountCorrection(movement))
+  const corrected = correctedOrderPayments(linkedMovements).get(order.id)
+  const methodsForOrder = corrected
+    ? (['efectivo', 'transferencia'] as const).filter(method => corrected[method] !== 0)
+    : Array.from(new Set([...paidMethods, ...orderMovements.map(movement => movement.method)]))
   const creator = app.data.profiles.find(person => person.id === order.created_by)
 
   const { prefetchReceipts } = app
@@ -846,9 +858,12 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
     const paths = [order.receipt, ...payments.map(payment => payment.receipt)].filter((value): value is string => Boolean(value))
     if (paths.length) void prefetchReceipts(paths)
   }, [order.receipt, payments, prefetchReceipts])
-  return <Modal title={`Pedido #${number(order.number)}`} close={close} page>
+  return <Modal title={changingMethod ? 'Cambiar medio de pago' : `Pedido #${number(order.number)}`}
+    close={changingMethod ? () => { if (!app.busy) setChangingMethod(false) } : close} page>
     <div className="dialog-body">
-    {deliveryConfirming
+    {changingMethod
+      ? <ChangePaymentMethod app={app} order={order} methods={methodsForOrder} close={() => setChangingMethod(false)}/>
+      : deliveryConfirming
       ? <div className="form-stack delivery-confirm">
           <p>¿Confirmas que entregaste el pedido de <strong>{order.customer}</strong>?</p>
           <p>Después de confirmar, el pedido pasará a Entregados.</p>
@@ -912,9 +927,9 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
           </>}
           <div className="detail-total"><span>Total del pedido</span><strong>{money(owed)}</strong></div>
 
-          {(order.mixed_payment || orderMovements.some(isOrderAmountCorrection)) && <PaymentAmounts movements={orderMovements}/>}
+          {(corrected || order.mixed_payment || orderMovements.some(isOrderAmountCorrection)) && <PaymentAmounts movements={orderMovements} amounts={corrected}/>}
           {payments.length > 0 && <section className="split-summary">
-            <div className="section-top"><h3>Cuenta dividida</h3><span className="pill">{displayNumber(payments.length)} {payments.length === 1 ? 'pago' : 'pagos'}</span></div>
+            <div className="section-top"><h3>{corrected ? 'Pagos originales' : 'Cuenta dividida'}</h3><span className="pill">{displayNumber(payments.length)} {payments.length === 1 ? 'pago' : 'pagos'}</span></div>
             <ul className="split-list">
               {payments.map(payment => {
                 const paymentFileName = payment.receipt ? receiptName(payment.receipt, `comprobante-pedido-${order.number}-${payment.label}`) : ''
@@ -940,7 +955,7 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
 
           {order.paid && <p className="detail-paid">
             <Check size={16}/>
-            <span>{payments.length ? `Cobrado en ${displayNumber(payments.length)} ${payments.length === 1 ? 'pago' : 'pagos'}` : 'Cobrado con'}</span>
+            <span>{!corrected && payments.length ? `Cobrado en ${displayNumber(payments.length)} ${payments.length === 1 ? 'pago' : 'pagos'}` : 'Cobrado con'}</span>
             {methodsForOrder.map(method => <PaymentMethodTag key={method} method={method}/>)}
           </p>}
           {order.receipt && (() => {
@@ -965,6 +980,8 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
                   <button className="btn btn-ghost btn-block" onClick={split}><Users size={17}/>Dividir cuenta</button>
                 </>)}
             {order.paid && !order.delivered_at && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
+            {order.paid && owed > 0 && canCash(app.role, 'palatto') && <button type="button" className="btn btn-ghost btn-block" disabled={app.busy}
+              onClick={() => { app.setError(''); setChangingMethod(true) }}><ArrowLeftRight size={17}/>Cambiar medio de pago</button>}
             {(order.paid || !payments.length) && canEdit(app.role, order) && <button className="btn btn-ghost btn-block" onClick={edit}><Pencil size={17}/>Editar pedido</button>}
             {!order.paid && !payments.length && canTakeOrders(app.role) && <button className="btn btn-danger-ghost btn-block" onClick={() => setConfirming(true)}><Trash2 size={17}/>Eliminar pedido</button>}
           </div>
@@ -977,6 +994,27 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
         </>}
     </div>
   </Modal>
+}
+
+function ChangePaymentMethod({ app, order, methods, close }: { app: Restaurant; order: Order; methods: Method[]; close: () => void }) {
+  const [method, setMethod] = useState<Method>(methods.includes('efectivo') && !methods.includes('transferencia') ? 'transferencia' : 'efectivo')
+  const [receipt, setReceipt] = useState<string | null>(null)
+  const changed = methods.length !== 1 || methods[0] !== method
+  const ready = changed && (method === 'efectivo' || Boolean(receipt))
+
+  return <form className="form-stack" onSubmit={async event => {
+    event.preventDefault()
+    if (ready && !app.busy && await app.correctPaymentMethod(order, method, method === 'transferencia' ? receipt : null)) close()
+  }}>
+    <div className="detail-total"><span>Total cobrado</span><strong>{money(orderTotal(order))}</strong></div>
+    <p>Elige cómo se recibió el total de este pedido. Caja actualizará el registro del cobro.</p>
+    <CashMethodOptions method={method} onChange={setMethod} label="Medio de pago correcto" transferLabel="Transferencia" disabled={app.busy}/>
+    {changed && method === 'transferencia' && <ReceiptUpload app={app} value={receipt} onChange={setReceipt}/>}
+    {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
+    <button className="btn btn-primary btn-block btn-lg" disabled={!ready || app.busy}>
+      {app.busy ? 'Guardando…' : 'Confirmar cambio'}<Check size={18}/>
+    </button>
+  </form>
 }
 
 function Payment({ app, order, initialSplit, close, view }: { app: Restaurant; order: Order; initialSplit: boolean; close: () => void; view: () => void }) {
@@ -1873,9 +1911,9 @@ function CashMovementForm({ app, business, cashOnly, form, close }: { app: Resta
   </Modal>
 }
 
-function PaymentAmounts({ movements }: { movements: Movement[] }) {
-  const cash = movements.filter(entry => entry.method === 'efectivo').reduce((sum, entry) => sum + entry.amount, 0)
-  const transfer = movements.filter(entry => entry.method === 'transferencia').reduce((sum, entry) => sum + entry.amount, 0)
+function PaymentAmounts({ movements, amounts }: { movements: Movement[]; amounts?: Record<Method, number> }) {
+  const cash = amounts?.efectivo ?? movements.filter(entry => entry.method === 'efectivo').reduce((sum, entry) => sum + entry.amount, 0)
+  const transfer = amounts?.transferencia ?? movements.filter(entry => entry.method === 'transferencia').reduce((sum, entry) => sum + entry.amount, 0)
   return <dl className="payment-amounts" aria-label="Importes del cobro">
     <div><dt><PaymentMethodIcon method="efectivo"/>Efectivo</dt><dd>{money(cash)}</dd></div>
     <div><dt><PaymentMethodIcon method="transferencia"/>Banco Pichincha</dt><dd>{money(transfer)}</dd></div>
@@ -1889,9 +1927,11 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
   useEffect(() => {
     if (movement.receipt) void prefetchReceipts([movement.receipt])
   }, [movement.receipt, prefetchReceipts])
-  const orderCharges = order && movement.kind === 'cobro'
-    ? app.data.movements.filter(entry => entry.order_id === order.id && isOrderCharge(entry))
+  const linkedMovements = order && (movement.kind === 'cobro' || movement.kind === 'correccion')
+    ? app.data.movements.filter(entry => entry.order_id === order.id)
     : []
+  const corrected = order && correctedOrderPayments(linkedMovements).get(order.id)
+  const orderCharges = movement.kind === 'cobro' ? linkedMovements.filter(isOrderCharge) : []
   const recordedTotal = orderCharges.reduce((sum, entry) => sum + entry.amount, 0)
   const photo: ReceiptPhoto | null = movement.receipt
     ? {
@@ -1915,9 +1955,9 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
         {order && <div><dt>Pedido</dt><dd>#{number(order.number)} · {order.customer}</dd></div>}
         {order && <div><dt>Total del pedido</dt><dd>{money(orderTotal(order))}</dd></div>}
       </dl>
-      {order?.mixed_payment && orderCharges.length > 0 && <PaymentAmounts movements={orderCharges}/>}
+      {(corrected || (order?.mixed_payment && orderCharges.length > 0)) && <PaymentAmounts movements={orderCharges} amounts={corrected}/>}
       {orderCharges.length > 1 && <section aria-label="Desglose del cobro" className="stack">
-        <h3>Desglose del cobro</h3>
+        <h3>{corrected ? 'Cobros originales' : 'Desglose del cobro'}</h3>
         <dl className="movement-detail-list">
           {orderCharges.map(entry => <div key={entry.id}>
             <dt>{entry.business === 'carreta' ? 'Ventas de bebidas' : 'Caja Palatto'} · <PaymentMethodIcon method={entry.method}/> {entry.method === 'efectivo' ? 'Efectivo' : 'Banco Pichincha'}</dt>
