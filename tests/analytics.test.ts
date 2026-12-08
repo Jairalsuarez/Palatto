@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { analyze, dailyCashSummary, dailyTrend, dayKey, hourInTz, paymentTimes, peakHourLabel, rangeDays, salesCsv } from '../src/lib/analytics.ts'
-import type { Item, Movement, Order, Product } from '../src/lib/domain'
+import { analyze, dailyCashSummary, dailyTrend, dayKey, hourInTz, paymentTimes, peakHourLabel, rangeDays, reportCash, salesCsv } from '../src/lib/analytics.ts'
+import type { Item, Movement, Order, OrderPayment, Product } from '../src/lib/domain'
 
 const products: Product[] = [
   { id: 'p1', name: 'Hamburguesa', price: 700, business: 'palatto', category: 'Comida', active: true },
@@ -164,4 +164,34 @@ test('Resumen diario: reclasifica ventas en su fecha y aplica a Caja las correcc
   assert.deepEqual(today.collected, { efectivo: 250, transferencia: 350 })
   assert.deepEqual(today.balances, { efectivo: 250, transferencia: 975 })
   assert.equal(today.activity.length, 7)
+})
+
+test('Reportes: filtra un cobro mixto y reconstruye el saldo al cierre en hora de Ecuador', () => {
+  const beforeClose = '2026-12-01T04:59:59Z'
+  const afterClose = '2026-12-01T05:00:00Z'
+  const period = { start: '2026-11-29', end: '2026-11-30' }
+  const sale = { ...order(beforeClose, [item(products[0], 1)]), mixed_payment: true }
+  const later = order(afterClose, [item(products[0], 1)])
+  const cash: Movement = { id: 'cash', order_id: sale.id, business: 'palatto', kind: 'cobro', method: 'efectivo', amount: 300, reason: 'Cobro', created_at: beforeClose }
+  const movements: Movement[] = [
+    { ...cash, id: 'opening', order_id: null, kind: 'ingreso', amount: 1200, created_at: '2026-11-20T23:00:00Z' },
+    cash,
+    { ...cash, id: 'transfer', method: 'transferencia', amount: 400 },
+    { ...cash, id: 'expense', order_id: null, kind: 'gasto', amount: -25 },
+    { ...cash, id: 'tracking', business: 'carreta', amount: 100, reason: 'Seguimiento de Colas · Cobro' },
+    { ...cash, id: 'later', order_id: later.id, amount: 700, created_at: afterClose },
+  ]
+  const splitPayments: OrderPayment[] = []
+  const filters = [period, new Date(afterClose), paymentTimes(movements), splitPayments, movements] as const
+  const orders = [sale, later]
+  const report = analyze(orders, products, ...filters, 'transferencia')
+  assert.deepEqual(rangeDays(period), ['2026-11-29', '2026-11-30'])
+  assert.equal(report.revenue, 400)
+  assert.equal(report.orders, 1)
+  assert.equal(report.byDay.get('2026-11-30')?.revenue, 400)
+  assert.equal(report.byHour[23].revenue, 400)
+  assert.equal(analyze(orders, products, ...filters, 'efectivo').revenue, 300)
+  assert.match(salesCsv(orders, products, ...filters, 'transferencia'), /"4.00","Transferencia"/)
+  assert.deepEqual(reportCash(movements, period, 'transferencia'), { balances: { efectivo: 1475, transferencia: 400 }, expenses: 0, expenseCount: 0 })
+  assert.equal(reportCash(movements, period, 'efectivo').expenses, 25)
 })

@@ -2,6 +2,8 @@ import { itemIsDrink, itemTotal, orderSplit, orderTotal } from './domain'
 import type { Business, Method, Movement, Order, OrderPayment, Product } from './domain'
 
 export type RangeKey = 'hoy' | 'ayer' | '7d' | 'quincena' | 'mes' | 'todo'
+export type DateRange = { start: string; end: string }
+type ReportRange = RangeKey | DateRange
 
 export const rangeLabels: Record<RangeKey, string> = {
   hoy: 'Hoy',
@@ -62,7 +64,12 @@ export function historyGroupLabel(key: string, grouping: HistoryGrouping): strin
   return `Semana del ${start} al ${end}`
 }
 
-export function rangeDays(range: RangeKey, now = new Date()): string[] {
+export function rangeDays(range: ReportRange, now = new Date()): string[] {
+  if (typeof range !== 'string') {
+    const days: string[] = []
+    for (let day = range.start; day <= range.end; day = shiftDay(day, 1)) days.push(day)
+    return days
+  }
   const today = dayKey(now)
   if (range === 'hoy') return [today]
   if (range === 'ayer') return [shiftDay(today, -1)]
@@ -175,11 +182,28 @@ export function paidDate(order: Order, paidAt?: Map<string, string>): string {
   return order.paid_at || paidAt?.get(order.id) || order.created_at
 }
 
-export function ordersInRange(orders: Order[], range: RangeKey, now = new Date(), paidAt?: Map<string, string>): Order[] {
+export function ordersInRange(orders: Order[], range: ReportRange, now = new Date(), paidAt?: Map<string, string>): Order[] {
   const paid = orders.filter(order => order.paid)
   if (range === 'todo') return paid
   const allowed = new Set(rangeDays(range, now))
   return paid.filter(order => allowed.has(dayKey(paidDate(order, paidAt))))
+}
+
+export function reportCash(movements: Movement[], period: DateRange, method?: Method) {
+  const balances = { efectivo: 0, transferencia: 0 }
+  let expenses = 0
+  let expenseCount = 0
+  for (const movement of movements) {
+    if (movement.business !== 'palatto') continue
+    const day = dayKey(movement.created_at)
+    if (day > period.end) continue
+    balances[movement.method] += movement.amount
+    if (day >= period.start && movement.kind === 'gasto' && (!method || movement.method === method)) {
+      expenses -= movement.amount
+      expenseCount++
+    }
+  }
+  return { balances, expenses, expenseCount }
 }
 
 export interface ProductSales {
@@ -223,14 +247,13 @@ export interface Analytics {
   byBusiness: Record<Business, BusinessSales>
   byMethod: Record<Method, MethodSales>
   byHour: HourSales[]
+  byDay: Map<string, DailySales>
   byProduct: ProductSales[]
   byCategory: { category: string; quantity: number; revenue: number }[]
   peakHour: HourSales | null
 }
 
-export function analyze(orders: Order[], products: Product[], range: RangeKey, now = new Date(), paidAt?: Map<string, string>, payments: OrderPayment[] = [], movements: Movement[] = []): Analytics {
-  const selected = ordersInRange(orders, range, now, paidAt)
-  const categoryByProduct = new Map(products.map(product => [product.id, product.category || 'General']))
+function paymentAmounts(selected: Order[], payments: OrderPayment[], movements: Movement[]) {
   const splitByOrder = new Map<string, OrderPayment[]>()
   for (const payment of payments) {
     const list = splitByOrder.get(payment.order_id) || []
@@ -254,6 +277,33 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
     mixedAmounts.set(movement.order_id, amounts)
   }
 
+  const result = new Map<string, Record<Method, number>>()
+  for (const order of selected) {
+    const corrected = correctedPayments.get(order.id)
+    const amounts = { ...(corrected ?? mixedAmounts.get(order.id) ?? { efectivo: 0, transferencia: 0 }) }
+    if (!corrected && !mixedAmounts.has(order.id)) {
+      const split = splitByOrder.get(order.id)
+      const correction = corrections.get(order.id)
+      if (split) {
+        for (const payment of split) amounts[payment.method] += payment.amount
+      } else if (order.method) {
+        amounts[order.method] = orderTotal(order) - ((correction?.efectivo ?? 0) + (correction?.transferencia ?? 0))
+      }
+    }
+    const correction = corrected ? undefined : corrections.get(order.id)
+    if (correction) {
+      amounts.efectivo += correction.efectivo
+      amounts.transferencia += correction.transferencia
+    }
+    result.set(order.id, amounts)
+  }
+  return result
+}
+
+export function analyze(orders: Order[], products: Product[], range: ReportRange, now = new Date(), paidAt?: Map<string, string>, payments: OrderPayment[] = [], movements: Movement[] = [], method?: Method): Analytics {
+  const selected = ordersInRange(orders, range, now, paidAt)
+  const categoryByProduct = new Map(products.map(product => [product.id, product.category || 'General']))
+  const amountsByOrder = paymentAmounts(selected, payments, movements)
   const byBusiness: Record<Business, BusinessSales> = {
     palatto: { revenue: 0, orders: 0, items: 0 },
     carreta: { revenue: 0, orders: 0, items: 0 },
@@ -262,46 +312,38 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
     efectivo: { revenue: 0, orders: 0 },
     transferencia: { revenue: 0, orders: 0 },
   }
-  const methodOrders: Record<Method, Set<string>> = { efectivo: new Set(), transferencia: new Set() }
   const byHour: HourSales[] = Array.from({ length: 24 }, (_, hour) => ({ hour, revenue: 0, orders: 0 }))
+  const byDay = new Map<string, DailySales>()
   const productMap = new Map<string, ProductSales>()
   const categoryMap = new Map<string, { category: string; quantity: number; revenue: number }>()
   let revenue = 0
   let drinksRevenue = 0
   let itemsSold = 0
+  let orderCount = 0
 
   for (const order of selected) {
-    const orderRevenue = orderTotal(order)
-    const allocation = orderSplit(order)
+    const amounts = amountsByOrder.get(order.id)!
+    const orderRevenue = method ? amounts[method] : orderTotal(order)
+    if (method && !orderRevenue) continue
+    orderCount++
     revenue += orderRevenue
-    drinksRevenue += allocation.carreta
-    const split = splitByOrder.get(order.id)
-    const corrected = correctedPayments.get(order.id)
-    const mixed = corrected ?? mixedAmounts.get(order.id)
-    const correction = corrected ? undefined : corrections.get(order.id)
-    if (mixed) {
-      for (const method of ['efectivo', 'transferencia'] as const) {
-        if (!mixed[method]) continue
-        byMethod[method].revenue += mixed[method]
-        methodOrders[method].add(order.id)
-      }
-    } else if (split?.length) {
-      for (const payment of split) {
-        byMethod[payment.method].revenue += payment.amount
-        methodOrders[payment.method].add(order.id)
-      }
-    } else if (order.method) {
-      byMethod[order.method].revenue += orderRevenue - (correction ? correction.efectivo + correction.transferencia : 0)
-      methodOrders[order.method].add(order.id)
+    for (const key of ['efectivo', 'transferencia'] as const) {
+      if (!amounts[key] || (method && key !== method)) continue
+      byMethod[key].revenue += amounts[key]
+      byMethod[key].orders++
     }
-    if (correction) for (const method of ['efectivo', 'transferencia'] as const) {
-      if (!correction[method]) continue
-      byMethod[method].revenue += correction[method]
-      methodOrders[method].add(order.id)
-    }
-    const hour = hourInTz(paidDate(order, paidAt))
+    const time = paidDate(order, paidAt)
+    const hour = hourInTz(time)
+    const day = dayKey(time)
+    const daily = byDay.get(day) ?? { day, revenue: 0, orders: 0 }
+    daily.revenue += orderRevenue
+    daily.orders++
+    byDay.set(day, daily)
     byHour[hour].revenue += orderRevenue
     byHour[hour].orders += 1
+    if (method) continue
+    const allocation = orderSplit(order)
+    drinksRevenue += allocation.carreta
     const seenBusinesses = new Set<Business>()
     for (const item of order.items) {
       const lineRevenue = itemTotal(item)
@@ -334,21 +376,20 @@ export function analyze(orders: Order[], products: Product[], range: RangeKey, n
   }
 
   const validHours = byHour.filter(hour => hour.revenue > 0)
-  byMethod.efectivo.orders = methodOrders.efectivo.size
-  byMethod.transferencia.orders = methodOrders.transferencia.size
   const peakHour = validHours.length
     ? validHours.reduce((best, hour) => (hour.revenue > best.revenue ? hour : best))
     : null
 
   return {
-    orders: selected.length,
+    orders: orderCount,
     revenue,
     drinksRevenue,
     itemsSold,
-    averageTicket: selected.length ? Math.round(revenue / selected.length) : 0,
+    averageTicket: orderCount ? Math.round(revenue / orderCount) : 0,
     byBusiness,
     byMethod,
     byHour,
+    byDay,
     byProduct: [...productMap.values()].sort((a, b) => b.revenue - a.revenue || b.quantity - a.quantity),
     byCategory: [...categoryMap.values()].sort((a, b) => b.revenue - a.revenue),
     peakHour,
@@ -376,15 +417,23 @@ export function peakHourLabel(hour: number): string {
   return `${start}:00 – ${end}:00`
 }
 
-export function salesCsv(orders: Order[], products: Product[], range: RangeKey, now = new Date(), paidAt?: Map<string, string>, payments: OrderPayment[] = [], movements: Movement[] = []): string {
+export function salesCsv(orders: Order[], products: Product[], range: ReportRange, now = new Date(), paidAt?: Map<string, string>, payments: OrderPayment[] = [], movements: Movement[] = [], method?: Method): string {
   const categoryByProduct = new Map(products.map(product => [product.id, product.category || 'General']))
   const splitOrders = new Set(payments.map(payment => payment.order_id))
   const correctedPayments = correctedOrderPayments(movements)
-  const rows = [['Fecha', 'Hora', 'Pedido', 'Cliente', 'Negocio', 'Categoria', 'Producto', 'Cantidad', 'Precio unitario', 'Total', 'Pago']]
-  for (const order of ordersInRange(orders, range, now, paidAt)) {
+  const selected = ordersInRange(orders, range, now, paidAt)
+  const amounts = method ? paymentAmounts(selected, payments, movements) : undefined
+  const rows = [method ? ['Fecha', 'Hora', 'Pedido', 'Cliente', 'Importe', 'Pago'] : ['Fecha', 'Hora', 'Pedido', 'Cliente', 'Negocio', 'Categoria', 'Producto', 'Cantidad', 'Precio unitario', 'Total', 'Pago']]
+  const timeFormat = new Intl.DateTimeFormat('es-EC', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  for (const order of selected) {
     const paidTime = paidDate(order, paidAt)
     const date = dayKey(paidTime)
-    const time = new Intl.DateTimeFormat('es-EC', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(paidTime))
+    const time = timeFormat.format(new Date(paidTime))
+    if (method) {
+      const amount = amounts?.get(order.id)?.[method]
+      if (amount) rows.push([date, time, String(order.number), order.customer, (amount / 100).toFixed(2), method === 'efectivo' ? 'Efectivo' : 'Transferencia'])
+      continue
+    }
     const corrected = correctedPayments.get(order.id)
     const paymentLabel = corrected
       ? corrected.efectivo && corrected.transferencia ? 'Combinado' : corrected.transferencia ? 'Transferencia' : 'Efectivo'
