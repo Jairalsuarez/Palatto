@@ -1122,8 +1122,7 @@ dialog.native-dialog.dialog-large {
   min-height: 100dvh;
   color: var(--muted);
 }
-.loading img { width: 66px; height: 66px; border-radius: 50%; animation: breathe 1.6s ease-in-out infinite; }
-@keyframes breathe { 50% { transform: scale(.94); opacity: .7; } }
+.loading img { width: 66px; height: 66px; border-radius: 50%; }
 
 /* Cocina: tablero operativo y alerta de aceptación */
 .kitchen-shell { background: #171717; color: #f9f5ed; }

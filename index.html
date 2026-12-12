@@ -2,7 +2,7 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" href="/palatto-logo.png" />
+    <link rel="icon" type="image/png" href="/palatto-logo-small.png" />
     <link rel="apple-touch-icon" href="/palatto-logo.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#f7f2e9" />
@@ -17,7 +17,12 @@
     <title>My Palatto</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="loading" role="status">
+        <img src="/palatto-logo-small.png" width="66" height="66" alt="" />
+        <p>Cargando…</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

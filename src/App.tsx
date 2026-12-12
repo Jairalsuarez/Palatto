@@ -19,6 +19,7 @@ import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, history
 import { OrderList } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { ReceiptUpload, type ReceiptUploadState } from './ReceiptUpload'
+import { AppLoading } from './AppLoading'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
 import { PaymentMethodIcon, PaymentMethodTag } from './PaymentMethodTag'
@@ -392,7 +393,7 @@ export default function App() {
     }
   }, [])
 
-  if (app.loading) return <div className="loading"><img src="/palatto-logo.png" alt="Palatto"/><p>Cargando…</p></div>
+  if (app.loading) return <AppLoading/>
   if (!app.profile) return <Login app={app}/>
   if (app.profile.must_change_password) return <PasswordChange app={app} mandatory/>
 
@@ -479,7 +480,7 @@ export default function App() {
   return <div className={`app-shell ${hideValues ? 'privacy-values-hidden' : ''}`}>
     <header className="app-bar">
       <button className="app-brand" onClick={() => navigate('pedidos')} aria-label="Ir a inicio">
-        <img src="/palatto-logo.png" alt=""/>
+        <img src="/palatto-logo-small.png" alt=""/>
         <span><strong>Palatto</strong></span>
       </button>
       <div className="app-bar-right">
@@ -616,7 +617,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
       {canTakeOrders(app.role) && <button className="home-new" onClick={onNew} aria-label="Nuevo pedido"><Plus size={20}/></button>}
     </div>
 
-    {app.dataReady ? <SalesHero app={app} onDrinks={onDrinks} onSummary={onSummary} onCash={onCash}/>
+    {app.dataReady || app.initialCashBalances ? <SalesHero app={app} onDrinks={onDrinks} onSummary={onSummary} onCash={onCash}/>
       : <InitialDataStatus app={app} message="Cargando saldo de Caja e historial…"/>}
     <div className="toolbar">
       <div className="segmented" role="group" aria-label="Filtrar pedidos">
@@ -827,7 +828,7 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
 }
 
 function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDrinks: () => void; onSummary: () => void; onCash: (business: Business) => void }) {
-  const balances = app.data.movements.reduce((totals, movement) => {
+  const balances = app.initialCashBalances ?? app.data.movements.reduce((totals, movement) => {
     if (movement.business === 'palatto') totals[movement.method] += movement.amount
     return totals
   }, { efectivo: 0, transferencia: 0 })

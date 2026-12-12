@@ -23,6 +23,7 @@ export function useRestaurant() {
     const [loading, setLoading] = useState(!!supabase);
     const [dataReady, setDataReady] = useState(false);
     const [dataFailed, setDataFailed] = useState(false);
+    const [initialCashBalances, setInitialCashBalances] = useState<Record<Method, number> | null>(null);
     const [busy, setBusy] = useState(false);
     const lock = useRef(false);
     const refreshVersion = useRef(0);
@@ -65,6 +66,7 @@ export function useRestaurant() {
         setLoading(false);
         setDataReady(false);
         setDataFailed(false);
+        setInitialCashBalances(null);
     }, []);
     const loadSnapshot = useCallback(async () => {
         if (!supabase)
@@ -87,6 +89,7 @@ export function useRestaurant() {
             setData(empty);
             setLoading(false);
             setDataReady(false);
+            setInitialCashBalances(null);
             return;
         }
         async function loadRows(table: string, orderColumn = 'id', activeOrdersOnly = false) {
@@ -129,24 +132,30 @@ export function useRestaurant() {
                 setProfile(null);
                 setData(empty);
                 setDataReady(false);
+                setInitialCashBalances(null);
                 throw new Error('Tu usuario no tiene un perfil activo. Solicita acceso al superadmin.');
             }
             return me;
         }
-        const core = Promise.all([loadRows('profiles'), loadRows('products')]);
+        const profileRows = loadRows('profiles');
         if (bootstrappedFor.current !== user.id) {
-            const [[profiles, products], activeRows] = await Promise.all([core, loadRows('orders', 'id', true)]);
+            const balances = Promise.resolve(supabase.rpc('home_cash_balances')).then(({ data, error }): Record<Method, number> | null => {
+                if (error || !Number.isSafeInteger(data?.efectivo) || !Number.isSafeInteger(data?.transferencia)) return null;
+                return { efectivo: data.efectivo, transferencia: data.transferencia };
+            }).catch(() => null);
+            const [profiles, activeRows, cashBalances] = await Promise.all([profileRows, loadRows('orders', 'id', true), balances]);
             if (version !== refreshVersion.current) return;
             const me = verifyProfile(profiles);
             const orders = applyOrderChanges(activeRows as unknown as Order[], concurrentChanges.values());
-            products.sort((a, b) => String(a.name).localeCompare(String(b.name)));
             bootstrappedFor.current = user.id;
             setProfile(me);
-            setData({ ...empty, profiles, products, orders } as unknown as Data);
+            setData({ ...empty, profiles, orders } as unknown as Data);
+            setInitialCashBalances(cashBalances);
             setLoading(false);
         }
-        const [[profiles, products], results, settings, notifications] = await Promise.all([
-            core,
+        const [profiles, products, results, settings, notifications] = await Promise.all([
+            profileRows,
+            loadRows('products'),
             Promise.all(['orders', 'shifts', 'movements', 'order_payments', 'audits', 'account_transfers'].map(table => loadRows(table))),
             loadRows('app_settings', 'key'),
             loadRecentNotifications(),
@@ -166,6 +175,7 @@ export function useRestaurant() {
         setProfile(me);
         setData({ profiles, products: sortedProducts, orders, shifts, movements, order_payments: orderPayments, audits, settings, notifications: notifications.slice(0, 300), accountTransfers } as unknown as Data);
         setDataReady(true);
+        setInitialCashBalances(null);
         setDataFailed(false);
         setLoading(false);
     }, []);
@@ -479,7 +489,7 @@ export function useRestaurant() {
         };
     }, []);
     return {
-        data, profile, role, loading, dataReady, dataFailed, busy, error, notice, notices, setError, setNotice, dismissNotice,
+        data, profile, role, loading, dataReady, dataFailed, initialCashBalances, busy, error, notice, notices, setError, setNotice, dismissNotice,
         retryData: () => {
             setError('');
             setDataFailed(false);

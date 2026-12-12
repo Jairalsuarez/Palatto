@@ -1,5 +1,6 @@
 import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
+import { AppLoading } from './AppLoading'
 import './index.css'
 import './App.css'
 
@@ -12,7 +13,7 @@ const pickupToken = new URLSearchParams(window.location.hash.slice(1)).get('reti
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Suspense fallback={<p className="page-loading" role="status">Cargando Palatto…</p>}>
+    <Suspense fallback={<AppLoading/>}>
       {showAuthor ? <AuthorPage/> : pickupToken ? <PickupTracking token={pickupToken}/> : <App />}
     </Suspense>
   </StrictMode>,
