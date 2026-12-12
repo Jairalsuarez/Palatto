@@ -12,8 +12,8 @@ import {
 } from 'lucide-react'
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
-import type { Restaurant } from './lib/useRestaurant'
-import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderSplit, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
+import type { DrinkCount, Restaurant } from './lib/useRestaurant'
+import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, MovementKind, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
@@ -43,7 +43,6 @@ const movementDayLabel = (key: string) => {
   return new Intl.DateTimeFormat('es-EC', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(Date.UTC(year, month - 1, day, 17)))
 }
 const today = () => displayNumericText(new Date().toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))
-const drinksTrackingStart = '2026-11-13' // Inicio del seguimiento acumulado de aguas y colas.
 function pickupUrl(token: string) {
   const url = new URL('/', window.location.origin)
   url.hash = 'retiro=' + token
@@ -697,131 +696,85 @@ function TimeWheel({ label, value, max, onChange }: { label: string; value: numb
   </div>
 }
 
-function drinksTrackingSince(app: Restaurant): number {
-  const reset = app.data.settings.find(setting => setting.key === 'drinks_reset_at')?.value
-  const fallback = new Date(`${drinksTrackingStart}T00:00:00-05:00`).getTime()
-  if (!reset) return fallback
-  const time = new Date(reset).getTime()
-  return Number.isFinite(time) ? time : fallback
-}
-
-function accumulatedDrinkSales(app: Restaurant) {
-  const since = drinksTrackingSince(app)
-  const included = (value: string) => new Date(value).getTime() >= since
-  const drinkCharges = app.data.movements.filter(entry => entry.business === 'carreta' && entry.kind === 'cobro')
-  const recordedOrders = new Set(drinkCharges.map(entry => entry.order_id))
-  const includedDrinkOrders = new Set(drinkCharges.filter(entry => included(entry.created_at)).map(entry => entry.order_id))
-  const paymentsByOrder = new Map<string, OrderPayment[]>()
-  for (const payment of app.data.order_payments) {
-    const payments = paymentsByOrder.get(payment.order_id)
-    if (payments) payments.push(payment)
-    else paymentsByOrder.set(payment.order_id, [payment])
-  }
-  const sales = app.data.orders.reduce((sum, order) => {
-    const orderPayments = paymentsByOrder.get(order.id)
-    if (orderPayments) {
-      for (const payment of orderPayments) {
-        if (!included(payment.created_at)) continue
-        const amount = payment.items.filter(itemIsDrink).reduce((value, item) => value + itemTotal(item), 0)
-        if (payment.method === 'efectivo') sum.cash += amount
-        else sum.transfer += amount
-      }
-      return sum
-    }
-    if (recordedOrders.has(order.id)) return sum
-    if (!order.paid || !order.method || !included(order.paid_at || order.created_at)) return sum
-    const amount = orderSplit(order).carreta
-    if (order.method === 'efectivo') sum.cash += amount
-    else sum.transfer += amount
-    return sum
-  }, { cash: 0, transfer: 0 })
-  for (const movement of app.data.movements) {
-    if (!included(movement.created_at) || movement.business !== 'carreta') continue
-    const methodCorrection = movement.kind === 'correccion'
-      && (movement.reason.startsWith('Seguimiento de Colas · Corrección de medio #') || movement.reason.startsWith('Corrección de medio #'))
-    if (methodCorrection) {
-      if (!includedDrinkOrders.has(movement.order_id)) continue
-    } else {
-      if (movement.kind !== 'cobro' && (movement.kind !== 'correccion' || movement.order_id)) continue
-      if (movement.order_id && paymentsByOrder.has(movement.order_id)) continue
-    }
-    if (movement.method === 'efectivo') sales.cash += movement.amount
-    else sales.transfer += movement.amount
-  }
-  return sales
-}
-
 function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
-  const [confirming, setConfirming] = useState(false)
-  const [balanceDraft, setBalanceDraft] = useState<string | null>(null)
-  const setting = app.data.settings.find(entry => entry.key === 'drinks_balance_offset')
-  const cashOnlyOffset = setting?.value.startsWith('efectivo:') ?? false
-  const savedOffset = Number(cashOnlyOffset ? setting?.value.slice('efectivo:'.length) : setting?.value ?? 0)
-  const adjustedAt = setting?.updated_at ? Date.parse(setting.updated_at) : NaN
-  const yesterday = shiftDay(dayKey(new Date()), -1)
-  let drinkBalance = 0
-  let previousCashSales = 0
-  let oldTransferBaseline = 0
-  for (const entry of app.data.movements) {
-    if (entry.business !== 'carreta') continue
-    if (entry.method === 'efectivo') {
-      drinkBalance += entry.amount
-      if (entry.kind === 'cobro' && dayKey(entry.created_at) === yesterday) previousCashSales += entry.amount
-    }
-    // Preserve the cash amount entered when the editor still used both methods.
-    else if (!cashOnlyOffset && Date.parse(entry.created_at) <= adjustedAt) oldTransferBaseline += entry.amount
-  }
-  const adjustment = Number.isSafeInteger(savedOffset) ? savedOffset + oldTransferBaseline : 0
-  const balance = drinkBalance + adjustment
-  const draftAmount = balanceDraft === null || !balanceDraft.trim() ? NaN : cents(balanceDraft)
-  const sales = accumulatedDrinkSales(app)
-  const salesTotal = sales.cash + sales.transfer
-  const reset = app.data.settings.find(setting => setting.key === 'drinks_reset_at')?.value
+  const [confirmation, setConfirmation] = useState<number | null>(null)
+  const [balanceDraft, setBalanceDraft] = useState<{ value: string; revision: number } | null>(null)
+  const [counter, setCounter] = useState<DrinkCount | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [reload, setReload] = useState(0)
+  const { loadDrinkCount } = app
+  useEffect(() => {
+    let active = true
+    void loadDrinkCount().then(result => {
+      if (!active) return
+      setCounter(current => current && current.revision > result.revision ? current : result)
+      setLoadError(false)
+    }).catch(() => { if (active) setLoadError(true) })
+    return () => { active = false }
+  }, [loadDrinkCount, app.data.movements, app.data.order_payments, app.data.orders, reload])
+
+  const draftAmount = balanceDraft?.value.trim() ? cents(balanceDraft.value) : NaN
   const canReset = canMenu(app.role)
+
+  async function saveCounter(revision: number, total: number | null) {
+    const result = await app.updateDrinkCount(revision, total)
+    if (!result) {
+      setReload(current => current + 1)
+      return
+    }
+    setCounter(result)
+    setBalanceDraft(null)
+    setConfirmation(null)
+  }
 
   return <div className="drinks-page">
     <header className="drinks-header">
       <button type="button" className="back-button" onClick={back}><ChevronLeft size={20} aria-hidden="true"/>Volver</button>
       <div className="drinks-title"><h1>Aguas y colas</h1><span><Coffee size={24} aria-hidden="true"/></span></div>
     </header>
-    <div className="drinks-overview">
+    {loadError && <div className="alert alert-error" role="alert">
+      <span>No se pudo actualizar el conteo de Colas.</span>
+      <button type="button" className="link-button" onClick={() => setReload(current => current + 1)}>Reintentar</button>
+    </div>}
+    {!counter && !loadError && <p className="page-loading" role="status">Cargando el conteo de Colas…</p>}
+    {counter && <div className="drinks-overview">
       <section className="drinks-panel drinks-panel-sales" aria-labelledby="drinks-sales-title">
-        <header><div><h2 id="drinks-sales-title">Ventas acumuladas</h2><strong>{money(salesTotal)}</strong></div><BarChart3 size={21} aria-hidden="true"/></header>
-        <PaymentBreakdown amounts={{ efectivo: sales.cash, transferencia: sales.transfer }}/>
-        {(reset || canReset) && <footer>
-          {reset && <small>Desde el {dateTime(reset)}</small>}
-          {canReset && <button type="button" className="btn btn-ghost" onClick={() => { app.setError(''); setConfirming(true) }}><History size={16} aria-hidden="true"/>Reiniciar conteo</button>}
+        <header><div><h2 id="drinks-sales-title">Conteo actual</h2><strong>{money(counter.cash + counter.transfer)}</strong></div><BarChart3 size={21} aria-hidden="true"/></header>
+        <PaymentBreakdown amounts={{ efectivo: counter.cash, transferencia: counter.transfer }}/>
+        {(counter.reset_at || canReset) && <footer>
+          {counter.reset_at && <small>Desde el {dateTime(counter.reset_at)}</small>}
+          {canReset && <button type="button" className="btn btn-ghost" disabled={loadError || app.busy || (!counter.cash && !counter.transfer)}
+            onClick={() => { app.setError(''); setConfirmation(counter.revision) }}><History size={16} aria-hidden="true"/>Reiniciar conteo</button>}
         </footer>}
       </section>
       <section className="drinks-panel" aria-labelledby="drinks-balance-title">
-        <header><div><h2 id="drinks-balance-title">Saldo de Colas en efectivo</h2><strong>{money(balance)}</strong></div><PaymentMethodIcon method="efectivo"/></header>
+        <header><div><h2 id="drinks-balance-title">Total acumulado de Colas</h2><strong>{money(counter.total)}</strong></div><Coffee size={21} aria-hidden="true"/></header>
         <footer>
-          <small>Suma anterior al saldo · Ayer <strong>{money(previousCashSales)}</strong></small>
-          {canReset && <button type="button" className="btn btn-ghost" onClick={() => { app.setError(''); setBalanceDraft((balance / 100).toFixed(2)) }}><Pencil size={16} aria-hidden="true"/>Editar efectivo</button>}
+          {counter.last_added !== null && <small>Saldo recién agregado <strong>{money(counter.last_added)}</strong></small>}
+          {canReset && <button type="button" className="btn btn-ghost" disabled={loadError || app.busy}
+            onClick={() => { app.setError(''); setBalanceDraft({ value: (counter.total / 100).toFixed(2), revision: counter.revision }) }}><Pencil size={16} aria-hidden="true"/>Editar acumulado</button>}
         </footer>
       </section>
-    </div>
-    {balanceDraft !== null && <Modal title="Editar efectivo de Colas" close={() => setBalanceDraft(null)}>
+    </div>}
+    {balanceDraft !== null && <Modal title="Editar acumulado de Colas" close={() => { if (!app.busy) setBalanceDraft(null) }}>
       <form className="form-stack" onSubmit={async event => {
         event.preventDefault()
         if (!Number.isSafeInteger(draftAmount) || draftAmount < 0 || app.busy) return
-        if (await app.setSetting('drinks_balance_offset', 'efectivo:' + (draftAmount - drinkBalance), 'Saldo en efectivo de Colas actualizado.')) setBalanceDraft(null)
+        await saveCounter(balanceDraft.revision, draftAmount)
       }}>
-        <label>Efectivo contado ($)<input type="number" min="0" step="0.01" max="1000000" required value={balanceDraft} onChange={event => setBalanceDraft(event.target.value)}/></label>
+        <label>Total acumulado ($)<input type="number" min="0" step="0.01" max="1000000" required value={balanceDraft.value} onChange={event => setBalanceDraft({ ...balanceDraft, value: event.target.value })}/></label>
         {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-        <button className="btn btn-primary btn-block" disabled={app.busy || !Number.isSafeInteger(draftAmount) || draftAmount < 0}>Guardar saldo</button>
+        <button className="btn btn-primary btn-block" disabled={app.busy || counter?.revision !== balanceDraft.revision || !Number.isSafeInteger(draftAmount) || draftAmount < 0}>Guardar acumulado</button>
       </form>
     </Modal>}
-    {confirming && <Modal title="Reiniciar conteo" close={() => setConfirming(false)}>
+    {confirmation !== null && counter && <Modal title="Reiniciar conteo" close={() => { if (!app.busy) setConfirmation(null) }}>
       <div className="form-stack">
-        <div className="alert alert-danger">
-          <History size={20}/>
-          <div><strong>El conteo de aguas y colas volverá a cero</strong><p>Los pedidos anteriores no se borran ni cambian la caja. Solo dejan de sumarse en este conteo.</p></div>
-        </div>
-        <button className="btn btn-primary btn-block btn-lg" disabled={app.busy} onClick={async () => {
-          if (await app.setSetting('drinks_reset_at', new Date().toISOString())) setConfirming(false)
-        }}>{app.busy ? 'Reiniciando…' : 'Sí, reiniciar conteo'}<Check size={18}/></button>
-        <button className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => setConfirming(false)}>Cancelar</button>
+        <p>Se sumarán <strong>{money(counter.cash + counter.transfer)}</strong> al total de Colas y el conteo actual volverá a cero.</p>
+        {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
+        {confirmation !== counter.revision && !app.error && <p role="status">El conteo cambió. Vuelve a abrir la confirmación.</p>}
+        <button className="btn btn-primary btn-block btn-lg" disabled={app.busy || confirmation !== counter.revision}
+          onClick={() => void saveCounter(confirmation, null)}>{app.busy ? 'Reiniciando…' : 'Sumar y reiniciar'}<Check size={18}/></button>
+        <button className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => setConfirmation(null)}>Cancelar</button>
       </div>
     </Modal>}
   </div>

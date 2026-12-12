@@ -6,6 +6,10 @@ import { notifyActivity } from './push';
 import type { PushActivity, PushDetails } from './push';
 import { compressReceiptImage, receiptSizeLimit, receiptTypes, triggerBlobDownload } from './receipts';
 type OrderChange = { id: string; order: Order | null };
+export type DrinkCount = {
+    cash: number; transfer: number; total: number; last_added: number | null;
+    reset_at: string | null; revision: number;
+};
 
 function applyOrderChanges(orders: Order[], changes: Iterable<OrderChange>): Order[] {
     const byId = new Map(orders.map(order => [order.id, order]));
@@ -488,6 +492,11 @@ export function useRestaurant() {
             blobs.clear();
         };
     }, []);
+    const loadDrinkCount = useCallback(async (): Promise<DrinkCount> => {
+        const { data, error } = await supabase!.rpc('get_drink_count');
+        if (error) throw error;
+        return data as DrinkCount;
+    }, []);
     return {
         data, profile, role, loading, dataReady, dataFailed, initialCashBalances, busy, error, notice, notices, setError, setNotice, dismissNotice,
         retryData: () => {
@@ -784,18 +793,13 @@ export function useRestaurant() {
             }, 'Contraseña temporal generada', 'password_reset');
             return success ? credential : null;
         },
-        setSetting: async (key: string, value: string, success = 'Conteo reiniciado') => {
-            if (role !== 'superadmin' && role !== 'administrador' && !(role === 'cocinero' && ['drinks_reset_at', 'drinks_balance_offset'].includes(key))) throw new Error('Solo administración puede cambiar la configuración.');
+        loadDrinkCount,
+        updateDrinkCount: async (revision: number, total: number | null): Promise<DrinkCount | null> => {
+            let counter: DrinkCount | null = null;
             const saved = await run(async () => {
-                await rpc('set_app_setting', { p_key: key, p_value: value });
-            }, success);
-            if (saved) {
-                setData(current => ({
-                    ...current,
-                    settings: [...current.settings.filter(setting => setting.key !== key), { key, value, updated_at: new Date().toISOString() }],
-                }));
-            }
-            return saved;
+                counter = await rpc('update_drink_count', { p_revision: revision, p_total: total }) as DrinkCount;
+            }, total === null ? 'Conteo agregado al acumulado de Colas.' : 'Acumulado de Colas actualizado.');
+            return saved ? counter : null;
         },
         async upload(file: File): Promise<string> {
             const prepared = await compressReceiptImage(file);
