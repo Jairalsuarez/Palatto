@@ -19,7 +19,7 @@ import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, history
 import { OrderList } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { ReceiptUpload, type ReceiptUploadState } from './ReceiptUpload'
-import { AppLoading } from './AppLoading'
+import { AppLoading, reloadPage } from './AppLoading'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
 import { PaymentMethodIcon, PaymentMethodTag } from './PaymentMethodTag'
@@ -156,6 +156,7 @@ export default function App() {
   const [installed, setInstalled] = useState(false)
   const [updateAvailable, setUpdateAvailable] = useState(false)
   const waitingWorkerRef = useRef<ServiceWorker | null>(null)
+  const applyingUpdate = useRef(false)
   const [page, setPage] = useState<Page>('pedidos')
   const [appearance, setAppearance] = useState(() => ({
     theme: localStorage.getItem('palatto:theme') || 'light',
@@ -225,13 +226,10 @@ export default function App() {
 
   useEffect(() => {
     let checking = false
-    let disposed = false
+    let checkingWorker = false
+    const listeners = new AbortController()
     let registration: ServiceWorkerRegistration | null = null
-    let reloadOnControllerChange = false
-    const showUpdate = () => { if (!disposed) setUpdateAvailable(true) }
-    const onControllerChange = () => {
-      if (reloadOnControllerChange) window.location.reload()
-    }
+    const showUpdate = () => { if (!listeners.signal.aborted) setUpdateAvailable(true) }
     const watchRegistration = (current: ServiceWorkerRegistration) => {
       if (registration === current) return
       registration = current
@@ -247,21 +245,31 @@ export default function App() {
             waitingWorkerRef.current = installing
             showUpdate()
           }
-        })
-      })
+        }, { signal: listeners.signal })
+      }, { signal: listeners.signal })
+    }
+    const checkWorker = async () => {
+      if (checkingWorker || !navigator.serviceWorker) return
+      checkingWorker = true
+      try {
+        const current = registration || await navigator.serviceWorker.getRegistration()
+        if (!current || listeners.signal.aborted) return
+        watchRegistration(current)
+        await current.update()
+      } catch {
+        // The deployment check works even if the service worker is unavailable.
+      } finally {
+        checkingWorker = false
+      }
     }
     const checkForUpdate = async () => {
+      void checkWorker()
       if (checking) return
       checking = true
+      const request = new AbortController()
+      const timeout = window.setTimeout(() => request.abort(), 8000)
       try {
-        if ('serviceWorker' in navigator) {
-          const current = registration || await navigator.serviceWorker.getRegistration()
-          if (current) {
-            watchRegistration(current)
-            await current.update().catch(() => undefined)
-          }
-        }
-        const response = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' })
+        const response = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store', signal: request.signal })
         if (response.ok) {
           const deployment = await response.json() as { version?: string }
           if (deployment.version && deployment.version !== __APP_BUILD_ID__) showUpdate()
@@ -269,33 +277,40 @@ export default function App() {
       } catch {
         // Keep the application usable while offline or while Vercel is unavailable.
       } finally {
+        window.clearTimeout(timeout)
         checking = false
       }
     }
     void checkForUpdate()
     const interval = window.setInterval(() => { void checkForUpdate() }, 60_000)
     const onVisible = () => { if (document.visibilityState === 'visible') void checkForUpdate() }
-    navigator.serviceWorker?.addEventListener('controllerchange', onControllerChange)
-    void navigator.serviceWorker?.getRegistration().then(current => { if (current && !disposed) watchRegistration(current) }).catch(() => undefined)
-    document.addEventListener('visibilitychange', onVisible)
+    document.addEventListener('visibilitychange', onVisible, { signal: listeners.signal })
+    window.addEventListener('pageshow', event => { if (event.persisted) void checkForUpdate() }, { signal: listeners.signal })
     return () => {
-      disposed = true
+      listeners.abort()
       window.clearInterval(interval)
-      document.removeEventListener('visibilitychange', onVisible)
-      navigator.serviceWorker?.removeEventListener('controllerchange', onControllerChange)
     }
   }, [])
 
   function applyAvailableUpdate() {
+    if (app.busy || applyingUpdate.current) return
+    applyingUpdate.current = true
     const worker = waitingWorkerRef.current
-    if (worker) {
-      const controllerChanged = () => window.location.reload()
-      navigator.serviceWorker.addEventListener('controllerchange', controllerChanged, { once: true })
-      worker.postMessage({ type: 'SKIP_WAITING' })
-      window.setTimeout(() => window.location.reload(), 2500)
+    if (worker?.state === 'installed') {
+      const finish = () => {
+        worker.removeEventListener('statechange', onStateChange)
+        window.clearTimeout(timeout)
+        reloadPage()
+      }
+      const onStateChange = () => {
+        if (worker.state === 'activated' || worker.state === 'redundant') finish()
+      }
+      const timeout = window.setTimeout(finish, 2500)
+      worker.addEventListener('statechange', onStateChange)
+      try { worker.postMessage({ type: 'SKIP_WAITING' }) } catch { finish() }
       return
     }
-    window.location.reload()
+    reloadPage()
   }
 
   const fiveMinuteAlerts = useRef(new Set<string>())
@@ -381,9 +396,7 @@ export default function App() {
     const onInstall = (event: Event) => { event.preventDefault(); setInstallPrompt(event) }
     const onInstalled = () => { setInstalled(true); setInstallPrompt(null) }
     if (window.matchMedia('(display-mode: standalone)').matches) setInstalled(true)
-    void navigator.serviceWorker?.register('/sw.js').then(registration => {
-      void registration.update().catch(() => undefined)
-    }).catch(() => undefined)
+    void navigator.serviceWorker?.register('/sw.js').catch(() => undefined)
     window.addEventListener('beforeinstallprompt', onInstall)
     window.addEventListener('appinstalled', onInstalled)
     return () => {
@@ -500,7 +513,7 @@ export default function App() {
       </div>
     </header>
 
-    {updateAvailable && <button type="button" className="app-update-banner" onClick={applyAvailableUpdate} aria-live="polite">
+    {updateAvailable && <button type="button" className="app-update-banner" disabled={app.busy} onClick={applyAvailableUpdate} aria-live="polite">
       <RefreshCw size={17} aria-hidden="true"/><span><strong>Nueva actualización disponible</strong><small>Toca para recargar Palatto</small></span><ArrowRight size={17} aria-hidden="true"/>
     </button>}
 

@@ -1,4 +1,4 @@
-import { lazy, StrictMode, Suspense } from 'react'
+import { Component, lazy, StrictMode, Suspense, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AppLoading } from './AppLoading'
 import './index.css'
@@ -11,10 +11,18 @@ const AuthorPage = lazy(() => import('./AuthorPage').then(module => ({ default: 
 const showAuthor = ['/jair', '/jair/cupon'].includes(window.location.pathname.replace(/\/$/, '')) || new URLSearchParams(window.location.search).get('autor') === 'jair'
 const pickupToken = new URLSearchParams(window.location.hash.slice(1)).get('retiro')
 
+class AppErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() { return this.state.failed ? <AppLoading failed/> : this.props.children }
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Suspense fallback={<AppLoading/>}>
-      {showAuthor ? <AuthorPage/> : pickupToken ? <PickupTracking token={pickupToken}/> : <App />}
-    </Suspense>
+    <AppErrorBoundary>
+      <Suspense fallback={<AppLoading/>}>
+        {showAuthor ? <AuthorPage/> : pickupToken ? <PickupTracking token={pickupToken}/> : <App />}
+      </Suspense>
+    </AppErrorBoundary>
   </StrictMode>,
 )

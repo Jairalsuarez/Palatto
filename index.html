@@ -15,12 +15,45 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://uosswtbajrjcegyaqwdb.supabase.co" />
     <title>My Palatto</title>
+    <script>
+      (() => {
+        let reloading = false
+        window.reloadPalatto = (automatic = false) => {
+          if (reloading) return true
+          const target = new URL(location.href)
+          const lastReload = Number(target.searchParams.get('_palatto_reload'))
+          if (automatic && (!navigator.onLine || (lastReload && Date.now() - lastReload < 60000))) return false
+          reloading = true
+          target.searchParams.set('_palatto_reload', String(Date.now()))
+          location.replace(target.href)
+          return true
+        }
+        function showRetry() {
+          const status = document.querySelector('[data-startup-status]')
+          const button = document.querySelector('[data-startup-retry]')
+          if (status && button) {
+            status.textContent = 'Palatto está tardando en cargar.'
+            button.hidden = false
+          }
+        }
+        addEventListener('error', event => {
+          if (!(event.target instanceof HTMLScriptElement) || event.target.type !== 'module') return
+          if (!window.reloadPalatto(true)) showRetry()
+        }, true)
+        addEventListener('vite:preloadError', () => window.reloadPalatto(true))
+        addEventListener('DOMContentLoaded', () => {
+          document.querySelector('[data-startup-retry]')?.addEventListener('click', () => window.reloadPalatto())
+          setTimeout(showRetry, 12000)
+        }, { once: true })
+      })()
+    </script>
   </head>
   <body>
     <div id="root">
       <div class="loading" role="status">
         <img src="/palatto-logo-small.png" width="66" height="66" alt="" />
-        <p>Cargando…</p>
+        <p data-startup-status>Cargando…</p>
+        <button type="button" data-startup-retry hidden>Volver a cargar</button>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
