@@ -21,12 +21,17 @@ export function useRestaurant() {
     const [profile, setProfile] = useState<Profile | null>(null);
     const [data, setData] = useState<Data>(empty);
     const [loading, setLoading] = useState(!!supabase);
+    const [dataReady, setDataReady] = useState(false);
+    const [dataFailed, setDataFailed] = useState(false);
     const [busy, setBusy] = useState(false);
     const lock = useRef(false);
     const refreshVersion = useRef(0);
     const refreshOrders = useRef<Map<string, OrderChange> | null>(null);
     const refreshMovements = useRef<Map<string, Movement> | null>(null);
     const latestRefresh = useRef<Promise<void> | null>(null);
+    const queuedRefresh = useRef<Promise<void> | null>(null);
+    const bootstrappedFor = useRef<string | null>(null);
+    const sessionUserId = useRef<string | null>(null);
     const profileId = profile?.id;
     const receiptCache = useRef(new Map<string, { url: string; expires: number }>());
     const receiptUrlInflight = useRef(new Map<string, Promise<string>>());
@@ -52,9 +57,14 @@ export function useRestaurant() {
         refreshOrders.current = null;
         refreshMovements.current = null;
         latestRefresh.current = null;
+        queuedRefresh.current = null;
+        bootstrappedFor.current = null;
+        sessionUserId.current = null;
         setProfile(null);
         setData(empty);
         setLoading(false);
+        setDataReady(false);
+        setDataFailed(false);
     }, []);
     const loadSnapshot = useCallback(async () => {
         if (!supabase)
@@ -68,20 +78,27 @@ export function useRestaurant() {
         const user = session?.user;
         if (version !== refreshVersion.current)
             return;
+        sessionUserId.current = user?.id ?? null;
         if (!user) {
             refreshOrders.current = null;
+            refreshMovements.current = null;
+            bootstrappedFor.current = null;
             setProfile(null);
             setData(empty);
             setLoading(false);
+            setDataReady(false);
             return;
         }
-        async function loadRows(table: string, orderColumn = 'id') {
+        async function loadRows(table: string, orderColumn = 'id', activeOrdersOnly = false) {
             const rows: Record<string, unknown>[] = [];
             let cursor: string | number | undefined;
             for (;;) {
-                let query = supabase!.from(table).select('*').order(orderColumn).limit(1000);
+                const fields = table === 'audits' ? 'id,order_id,reason,created_at,actor' : '*';
+                let query = supabase!.from(table).select(fields).order(orderColumn).limit(1000);
+                if (activeOrdersOnly) query = query.is('delivered_at', null);
                 if (cursor !== undefined) query = query.gt(orderColumn, cursor);
-                const { data: batch, error } = await query;
+                const { data: batch, error } = await query.overrideTypes<Record<string, unknown>[], { merge: false }>();
+                if (version !== refreshVersion.current) return rows;
                 if (error)
                     throw error;
                 rows.push(...batch);
@@ -105,59 +122,91 @@ export function useRestaurant() {
                 return [];
             }
         }
-        const [results, settings, notifications] = await Promise.all([
-            Promise.all(['profiles', 'products', 'orders', 'shifts', 'movements', 'order_payments', 'audits', 'account_transfers'].map(table => loadRows(table))),
+        function verifyProfile(profiles: Record<string, unknown>[]) {
+            const me = profiles.find(p => p.id === user!.id) as Profile | undefined;
+            if (!me?.active) {
+                bootstrappedFor.current = null;
+                setProfile(null);
+                setData(empty);
+                setDataReady(false);
+                throw new Error('Tu usuario no tiene un perfil activo. Solicita acceso al superadmin.');
+            }
+            return me;
+        }
+        const core = Promise.all([loadRows('profiles'), loadRows('products')]);
+        if (bootstrappedFor.current !== user.id) {
+            const [[profiles, products], activeRows] = await Promise.all([core, loadRows('orders', 'id', true)]);
+            if (version !== refreshVersion.current) return;
+            const me = verifyProfile(profiles);
+            const orders = applyOrderChanges(activeRows as unknown as Order[], concurrentChanges.values());
+            products.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+            bootstrappedFor.current = user.id;
+            setProfile(me);
+            setData({ ...empty, profiles, products, orders } as unknown as Data);
+            setLoading(false);
+        }
+        const [[profiles, products], results, settings, notifications] = await Promise.all([
+            core,
+            Promise.all(['orders', 'shifts', 'movements', 'order_payments', 'audits', 'account_transfers'].map(table => loadRows(table))),
             loadRows('app_settings', 'key'),
             loadRecentNotifications(),
         ]);
         if (version !== refreshVersion.current)
             return;
-        const [profiles, products, orderRows, shifts, movementRows, orderPayments, audits, accountTransfers] = results;
+        const [orderRows, shifts, movementRows, orderPayments, audits, accountTransfers] = results;
         const orders = applyOrderChanges(orderRows as unknown as Order[], concurrentChanges.values());
         const movementsById = new Map((movementRows as unknown as Movement[]).map(row => [row.id, row]));
         for (const [id, movement] of concurrentMovements) movementsById.set(id, movement);
         const movements = [...movementsById.values()];
         refreshOrders.current = null;
         refreshMovements.current = null;
-        products.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        const sortedProducts = [...products].sort((a, b) => String(a.name).localeCompare(String(b.name)));
         notifications.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-        const me = profiles.find(p => p.id === user.id) as Profile | undefined;
-        if (!me || !me.active) {
-            setProfile(null);
-            setData(empty);
-            throw new Error('Tu usuario no tiene un perfil activo. Solicita acceso al superadmin.');
-        }
+        const me = verifyProfile(profiles);
         setProfile(me);
-        setData({ profiles, products, orders, shifts, movements, order_payments: orderPayments, audits, settings, notifications: notifications.slice(0, 300), accountTransfers } as unknown as Data);
+        setData({ profiles, products: sortedProducts, orders, shifts, movements, order_payments: orderPayments, audits, settings, notifications: notifications.slice(0, 300), accountTransfers } as unknown as Data);
+        setDataReady(true);
+        setDataFailed(false);
         setLoading(false);
     }, []);
-    const refresh = useCallback(() => {
-        const snapshot = loadSnapshot();
-        const current: Promise<void> = snapshot.then(
-            async () => {
-                if (latestRefresh.current !== current) await latestRefresh.current;
-            },
-            async error => {
-                if (latestRefresh.current === current) throw error;
-                await latestRefresh.current;
-            },
-        );
-        latestRefresh.current = current;
-        return current;
+    const refresh = useCallback((afterCurrent = false) => {
+        const start = () => {
+            const current = loadSnapshot().finally(() => {
+                if (latestRefresh.current === current) latestRefresh.current = null;
+            });
+            latestRefresh.current = current;
+            return current;
+        };
+        if (queuedRefresh.current) return queuedRefresh.current;
+        const running = latestRefresh.current;
+        if (!running) return start();
+        if (!afterCurrent) return running;
+        const next = running.catch(() => undefined).then(() => {
+            if (queuedRefresh.current !== next) return;
+            queuedRefresh.current = null;
+            return start();
+        });
+        queuedRefresh.current = next;
+        return next;
     }, [loadSnapshot]);
     useEffect(() => {
         if (!supabase)
             return;
-        const load = () => { void refresh().catch(e => { setError(e.message); setLoading(false); }); };
+        const load = (afterCurrent = false) => {
+            void refresh(afterCurrent).catch(e => { setError(e.message); setDataFailed(true); setLoading(false); });
+        };
         let realtimeTimer: number | undefined;
         const scheduleLoad = () => {
             window.clearTimeout(realtimeTimer);
-            realtimeTimer = window.setTimeout(load, 400);
+            realtimeTimer = window.setTimeout(() => load(true), 400);
         };
         load();
-        const { data: listener } = supabase.auth.onAuthStateChange(event => {
+        const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
             if (event === 'SIGNED_OUT') clearSession();
-            setTimeout(load, 0);
+            if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+                if (sessionUserId.current && sessionUserId.current !== session?.user.id) clearSession();
+                setTimeout(() => load(event === 'USER_UPDATED'), 0);
+            }
         });
         const channel = supabase.channel('restaurant');
         for (const table of ['profiles', 'products', 'shifts', 'movements', 'order_payments', 'audits', 'app_settings', 'notifications', 'account_transfers']) {
@@ -253,7 +302,7 @@ export function useRestaurant() {
                 catch { /* la notificación nunca debe bloquear la operación */ }
             }
             // Reload the snapshot in the background unless this action needs the refreshed data.
-            const sync = refresh().catch(() => {
+            const sync = refresh(true).catch(() => {
                 setError('Guardado. La pantalla se actualizará en unos segundos; no repitas la operación.');
                 setLoading(false);
             });
@@ -430,7 +479,15 @@ export function useRestaurant() {
         };
     }, []);
     return {
-        data, profile, role, loading, busy, error, notice, notices, setError, setNotice, dismissNotice,
+        data, profile, role, loading, dataReady, dataFailed, busy, error, notice, notices, setError, setNotice, dismissNotice,
+        retryData: () => {
+            setError('');
+            setDataFailed(false);
+            void refresh().catch(error => {
+                setError(error.message || 'No se pudieron actualizar los datos.');
+                setDataFailed(true);
+            });
+        },
         login: (email: string, password: string) => run(async () => { if (!supabase)
             throw new Error('No se pudo conectar. Contacta al administrador.'); const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password }); if (error)
             throw error; }, 'Sesión iniciada'),
@@ -565,7 +622,7 @@ export function useRestaurant() {
             if (uploadError) throw uploadError;
             const { error: saveError } = await supabase.rpc('save_profile_avatar', { p_path: path });
             if (saveError) throw saveError;
-            await refresh();
+            await refresh(true);
         },
         updateProfileName: (name: string) => run(async () => {
             if (!profile) throw new Error('Inicia sesión para cambiar el nombre.');

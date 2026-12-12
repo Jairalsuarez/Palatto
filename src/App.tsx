@@ -151,7 +151,7 @@ function Login({ app }: { app: Restaurant }) {
 
 export default function App() {
   const app = useRestaurant()
-  const inventory = useInventory(app.profile, app.role)
+  const inventory = useInventory(app.dataReady ? app.profile : null, app.role)
   const [installPrompt, setInstallPrompt] = useState<Event | null>(null)
   const [installed, setInstalled] = useState(false)
   const [updateAvailable, setUpdateAvailable] = useState(false)
@@ -514,6 +514,12 @@ export default function App() {
         <Home app={app} detail={detail} setDetail={setDetail} payRequest={payRequest} payHandled={() => setPayRequest(null)} onNew={() => navigate('nuevo')} onDrinks={() => navigate('bebidas')} onSummary={() => navigate('resumen')} onCash={business => go('cajas', business)} onEdit={edit} openPhoto={openPhoto}/>
 
       </>}
+      {page !== 'pedidos' && page !== 'cuenta' && !app.dataReady
+        ? <section className="form-stack">
+            <button type="button" className="back-button" onClick={() => go('pedidos')}><ChevronLeft size={20}/>Volver a Pedidos</button>
+            <InitialDataStatus app={app}/>
+          </section>
+        : <>
       {page === 'resumen' && <DailySummary app={app} onOrder={openOrder} openPhoto={openPhoto}/>}
       {page === 'bebidas' && <DrinksSalesPage app={app} back={back}/>}
       {page === 'notificaciones' && <Notifications app={app} back={back} onOrder={openOrder}/>}
@@ -533,6 +539,7 @@ export default function App() {
         await prompt.prompt()
         if ((await prompt.userChoice).outcome === 'accepted') setInstallPrompt(null)
       }}/>}
+      </>}
     </main>
 
     {page !== 'nuevo' && page !== 'cuenta' && page !== 'foto' && <nav className="tabbar" aria-label="Navegación principal">
@@ -567,8 +574,14 @@ function HistoryGroupPicker({ value, change }: { value: HistoryGrouping; change:
   </div>
 }
 
+function InitialDataStatus({ app, message = 'Cargando datos…' }: { app: Restaurant; message?: string }) {
+  return <div className="page-loading" role="status">
+    {app.dataFailed ? <button type="button" className="btn btn-ghost" onClick={app.retryData}><RefreshCw size={16}/>Reintentar carga</button> : message}
+  </div>
+}
+
 function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks, onSummary, onCash, onEdit, openPhoto }: { app: Restaurant; detail: string | null; setDetail: (id: string | null) => void; payRequest: string | Order | null; payHandled: () => void; onNew: () => void; onDrinks: () => void; onSummary: () => void; onCash: (business: Business) => void; onEdit: (order: Order) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
-  const pendingPickupOrders = usePendingPickupOrders(canKitchen(app.role))
+  const pendingPickupOrders = usePendingPickupOrders(app.dataReady && canKitchen(app.role))
   const [filter, setFilter] = useState<'activos' | 'completados'>('activos')
   const [search, setSearch] = useState('')
   const [visibleLimit, setVisibleLimit] = useState(50)
@@ -603,7 +616,8 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
       {canTakeOrders(app.role) && <button className="home-new" onClick={onNew} aria-label="Nuevo pedido"><Plus size={20}/></button>}
     </div>
 
-    <SalesHero app={app} onDrinks={onDrinks} onSummary={onSummary} onCash={onCash}/>
+    {app.dataReady ? <SalesHero app={app} onDrinks={onDrinks} onSummary={onSummary} onCash={onCash}/>
+      : <InitialDataStatus app={app} message="Cargando saldo de Caja e historial…"/>}
     <div className="toolbar">
       <div className="segmented" role="group" aria-label="Filtrar pedidos">
         {([['activos', 'En proceso'], ['completados', 'Entregados']] as const).map(([id, label]) =>
@@ -615,17 +629,20 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
       </label>
     </div>
 
-    {!orders.length
+    {!app.dataReady && filter === 'completados' ? <InitialDataStatus app={app} message="Cargando pedidos entregados…"/> : !orders.length
       ? <Empty title={search ? 'No encontramos ese pedido' : filter === 'completados' ? 'Aún no hay pedidos entregados' : 'No hay pedidos en proceso'}
           action={!search && filter === 'activos' && canTakeOrders(app.role) ? <button className="btn btn-primary" onClick={onNew}><Plus size={18}/>Tomar un pedido</button> : undefined}>
           {search ? 'Prueba con otro nombre o número.' : 'Cuando alguien pida algo, aparecerá aquí.'}
         </Empty>
-      : <><OrderList orders={visibleOrders} pendingPickupOrders={pendingPickupOrders} historyGrouping={filter === 'completados' ? 'day' : undefined} canPay={canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={order => { void sharePickupCode(app, order) }} markReady={canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
+      : <><OrderList orders={visibleOrders} pendingPickupOrders={pendingPickupOrders} historyGrouping={filter === 'completados' ? 'day' : undefined} canPay={app.dataReady && canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={app.dataReady ? order => { void sharePickupCode(app, order) } : undefined} markReady={app.dataReady && canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
         app.setError('')
         setConfirmingDelivery(order)
       }} open={order => { app.setError(''); setDetail(order.id) }} pay={order => { app.setError(''); setPayment({ order, split: false }) }} openPhoto={openPhoto} downloadPhoto={(path, filename) => void app.downloadReceipt(path, filename)}/>{visibleOrders.length < orders.length && <button className="btn btn-ghost btn-block load-more-orders" type="button" onClick={() => setVisibleLimit(limit => limit + 50)}>Cargar más pedidos ({displayNumber(orders.length - visibleOrders.length)} restantes)</button>}</>}
 
-    {detailOrder && <OrderDetail app={app} order={detailOrder} close={() => setDetail(null)}
+    {detailOrder && !app.dataReady && <Modal title={`Pedido #${number(detailOrder.number)}`} close={() => setDetail(null)}>
+      <InitialDataStatus app={app} message="Cargando los detalles del pedido…"/>
+    </Modal>}
+    {app.dataReady && detailOrder && <OrderDetail app={app} order={detailOrder} close={() => setDetail(null)}
       pay={() => { setDetail(null); setPayment({ order: detailOrder, split: false }) }}
       split={() => { setDetail(null); setPayment({ order: detailOrder, split: true }) }}
       edit={() => onEdit(detailOrder)}
