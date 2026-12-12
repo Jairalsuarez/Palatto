@@ -6,20 +6,24 @@ import type { ReceiptPhoto } from './lib/receipts'
 export function ReceiptPreviewThumb({ app, path, alt }: { app: Restaurant; path: string; alt: string }) {
   const cached = app.peekReceiptUrl(path)
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
-  const src = cached || loadedSrc
-  const { receiptDisplayUrl } = app
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const src = [loadedSrc, cached].find(url => url && url !== failedSrc)
+  const { receiptUrl } = app
 
   useEffect(() => {
     if (cached) return
     let alive = true
-    void receiptDisplayUrl(path).then(({ displayUrl }) => {
-      if (alive) setLoadedSrc(displayUrl)
+    void receiptUrl(path).then(url => {
+      if (alive) setLoadedSrc(url)
     }).catch(() => undefined)
     return () => { alive = false }
-  }, [cached, path, receiptDisplayUrl])
+  }, [cached, path, receiptUrl])
 
   return <span className="receipt-attachment-thumb">
-    {src ? <img src={src} alt={alt} loading="eager" decoding="async"/> : <ImageIcon size={18} aria-hidden="true"/>}
+    {src ? <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => {
+      setFailedSrc(src)
+      if (src.startsWith('blob:')) void app.receiptUrl(path).then(setLoadedSrc).catch(() => undefined)
+    }}/> : <ImageIcon size={18} aria-hidden="true"/>}
   </span>
 }
 
@@ -31,6 +35,7 @@ export function ReceiptPage({ app, photo, back }: { app: Restaurant; photo: Rece
     return peek && !peek.startsWith('blob:') ? peek : null
   })
   const [imageError, setImageError] = useState(false)
+  const [retry, setRetry] = useState(0)
   const [downloading, setDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState('')
   const [zoomed, setZoomed] = useState(false)
@@ -47,10 +52,10 @@ export function ReceiptPage({ app, photo, back }: { app: Restaurant; photo: Rece
       setExternalUrl(result.externalUrl)
     }).catch(() => {
       if (!alive) return
-      if (!cachedDisplay) setImageError(true)
+      if (!cachedDisplay || retry) setImageError(true)
     })
     return () => { alive = false }
-  }, [cachedDisplay, photo.path, receiptDisplayUrl])
+  }, [cachedDisplay, photo.path, receiptDisplayUrl, retry])
 
   async function handleDownload() {
     setDownloading(true)
@@ -85,6 +90,11 @@ export function ReceiptPage({ app, photo, back }: { app: Restaurant; photo: Rece
         ? <div className="receipt-loading is-error">
             <ImageOff size={28}/>
             <span>No se pudo cargar la foto.</span>
+            <button type="button" className="btn btn-ghost" onClick={() => {
+              setFetchedDisplay(null)
+              setImageError(false)
+              setRetry(value => value + 1)
+            }}>Reintentar</button>
           </div>
         : displayUrl && <img
             src={displayUrl}
@@ -93,7 +103,10 @@ export function ReceiptPage({ app, photo, back }: { app: Restaurant; photo: Rece
             decoding="async"
             fetchPriority="high"
             onClick={() => setZoomed(value => !value)}
-            onError={() => setImageError(true)}
+            onError={() => {
+              if (externalUrl && displayUrl !== externalUrl) setFetchedDisplay(externalUrl)
+              else setImageError(true)
+            }}
           />}
     </section>
 

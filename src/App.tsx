@@ -7,7 +7,7 @@ import { Fragment } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   ArrowLeftRight, ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, CalendarDays, Check, CheckCheck,
-  ChevronLeft, ClipboardList, Coffee, CreditCard, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
+  ChevronLeft, ClipboardList, Coffee, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
   Eye, EyeOff, ListFilter, Pencil, Plus, Power, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Trash2, Users, X, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
@@ -18,6 +18,7 @@ import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, Mo
 import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, shiftDay, TZ, type HistoryGrouping } from './lib/analytics'
 import { OrderList } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
+import { ReceiptUpload, type ReceiptUploadState } from './ReceiptUpload'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
 import { PaymentMethodIcon, PaymentMethodTag } from './PaymentMethodTag'
@@ -940,7 +941,7 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
                     <b>{money(payment.amount)}</b>
                     <PaymentMethodTag method={payment.method}/>
                     {payment.receipt && <div className="receipt-mini-group">
-                      <button type="button" className="receipt-mini" onClick={() => showReceipt(payment.receipt!, `Pedido #${number(order.number)} · ${payment.label}`, paymentFileName)}><ImageIcon size={13}/>Ver foto</button>
+                      <button type="button" className="receipt-mini" onClick={() => showReceipt(payment.receipt!, `Pedido #${number(order.number)} · ${payment.label}`, paymentFileName)}><ReceiptPreviewThumb app={app} path={payment.receipt} alt=""/>Ver foto</button>
                       <button type="button" className="receipt-mini is-download" onClick={() => void app.downloadReceipt(payment.receipt!, paymentFileName)} aria-label={`Descargar comprobante de ${payment.label}`} title="Descargar foto"><Download size={13}/></button>
                     </div>}
                   </span>
@@ -1250,38 +1251,6 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
       {app.busy ? 'Guardando…' : amount >= remaining ? 'Cobrar y cerrar cuenta' : 'Registrar pago'}<Check size={19}/>
     </button>
   </form>
-}
-
-type ReceiptUploadState = 'idle' | 'uploading' | 'failed'
-
-function ReceiptUpload({ app, value, onChange, title = 'Subir comprobante', uploadedLabel = 'Comprobante cargado', onUploadState, hint = 'Foto o archivo JPG, PNG o WebP · máximo 5 MB' }: { app: Restaurant; value: string | null; onChange: (value: string | null) => void; title?: string; uploadedLabel?: string; onUploadState?: (state: ReceiptUploadState) => void; hint?: string }) {
-  const [uploading, setUploading] = useState(false)
-  const [error, setError] = useState('')
-  return <div className="upload">
-    <label className={value ? 'upload-box done' : 'upload-box'}>
-      {value ? <><CheckCheck size={22}/><strong>{uploadedLabel}</strong><span>Toca para cambiar el archivo</span></> : <><CreditCard size={22}/><strong>{title}</strong><span>{hint}</span></>}
-      <input aria-label={title} type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading}
-        onChange={async event => {
-          const file = event.target.files?.[0]
-          if (!file) return
-          onChange(null)
-          event.currentTarget.value = ''
-          setUploading(true)
-          onUploadState?.('uploading')
-          setError('')
-          try {
-            onChange(await app.upload(file))
-            onUploadState?.('idle')
-          } catch (caught) {
-            setError(caught instanceof Error ? caught.message : 'No se pudo subir la imagen.')
-            onUploadState?.('failed')
-          } finally { setUploading(false) }
-        }}/>
-    </label>
-    {uploading && <p className="tiny center" role="status">Subiendo la imagen…</p>}
-    {error && <p className="alert alert-error" role="alert">{error}</p>}
-    {error && onUploadState && <button className="link-button" type="button" onClick={() => { setError(''); onUploadState('idle') }}>Continuar sin factura</button>}
-  </div>
 }
 
 /* ------------------------------------------------------------ Nuevo pedido */
@@ -1619,6 +1588,7 @@ function MovementAmount({ movement, order }: { movement: RegisterMovement; order
 function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }: { app: Restaurant; back: () => void; business?: Business; onSummary: () => void; onOrder: (id: string) => void; openPhoto: (photo: ReceiptPhoto) => void }) {
   const ordersById = useMemo(() => new Map(app.data.orders.map(order => [order.id, order])), [app.data.orders])
   const [form, setForm] = useState<'ingreso' | 'gasto' | 'retiro' | null>(null)
+  const [repeatExpense, setRepeatExpense] = useState<RegisterMovement>()
   const [selected, setSelected] = useState<RegisterMovement | null>(null)
   const archiveBefore = shiftDay(dayKey(new Date()), -6)
   const [kinds, setKinds] = useState<Movement['kind'][]>([])
@@ -1663,9 +1633,11 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
 
   function closeForm() {
     setForm(null)
+    setRepeatExpense(undefined)
   }
 
   function openForm(next: 'ingreso' | 'gasto' | 'retiro') {
+    setRepeatExpense(undefined)
     setForm(next)
     app.setError('')
   }
@@ -1767,12 +1739,13 @@ function Cash({ app, back, business = 'palatto', onSummary, onOrder, openPhoto }
       {visibleMovements.length > movementLimit && <button type="button" className="btn btn-ghost" onClick={() => setMovementLimit(limit => limit + 50)}>Cargar más movimientos</button>}
     </section>
 
-    {form && <CashMovementForm key={form} app={app} business={business} cashOnly={cashOnly} form={form} close={closeForm}/>}
+    {form && <CashMovementForm key={form} app={app} business={business} cashOnly={cashOnly} form={form} initial={repeatExpense} close={closeForm}/>}
 
     {transferMode === 'transferir' && <CashTransfers app={app} balances={{ efectivo: balance('efectivo'), transferencia: balance('transferencia'), ganancia: reservedGain }} close={() => setTransferMode(null)}/>}
     {transferMode === 'retirar' && <GainWithdrawal app={app} available={reservedGain} close={() => setTransferMode(null)}/>}
 
-    {selected && <MovementDetail app={app} movement={selected} close={() => setSelected(null)} onOrder={onOrder} onReceipt={photo => { setSelected(null); openPhoto(photo) }}/>}
+    {selected && <MovementDetail app={app} movement={selected} close={() => setSelected(null)} onOrder={onOrder} onReceipt={photo => { setSelected(null); openPhoto(photo) }}
+      onRepeat={movement => { openForm('gasto'); setRepeatExpense(movement); setSelected(null) }}/>}
   </>
 }
 
@@ -1877,21 +1850,23 @@ function CashTransfers({ app, balances, close }: { app: Restaurant; balances: Re
   </Modal>
 }
 
-function CashMovementForm({ app, business, cashOnly, form, close }: { app: Restaurant; business: Business; cashOnly: boolean; form: 'ingreso' | 'gasto' | 'retiro'; close: () => void }) {
-  const [method, setMethod] = useState<Method>('efectivo')
-  const [amount, setAmount] = useState('')
-  const [reason, setReason] = useState('')
+function CashMovementForm({ app, business, cashOnly, form, close, initial }: { app: Restaurant; business: Business; cashOnly: boolean; form: 'ingreso' | 'gasto' | 'retiro'; close: () => void; initial?: RegisterMovement }) {
+  const [method, setMethod] = useState<Method>(initial?.method === 'transferencia' && !cashOnly ? 'transferencia' : 'efectivo')
+  const [amount, setAmount] = useState(initial ? (Math.abs(initial.amount) / 100).toFixed(2) : '')
+  const [reason, setReason] = useState(initial?.reason ?? '')
   const [receipt, setReceipt] = useState<string | null>(null)
   const [receiptState, setReceiptState] = useState<ReceiptUploadState>('idle')
+  const requiresReceipt = method === 'transferencia'
+  const validReceipt = receiptState === 'idle' && (!requiresReceipt || Boolean(receipt))
   const references = useRef(new Map<string, string>())
   const title = form === 'ingreso' ? 'Ingresar dinero' : form === 'gasto' ? 'Registrar gasto' : 'Retirar de caja'
   return <Modal title={title} close={() => { if (!app.busy) close() }} page>
     <form className="form-stack" onSubmit={async event => {
       event.preventDefault()
-      if (app.busy || receiptState !== 'idle') return
+      if (app.busy || !validReceipt) return
       const value = cents(amount)
       const signedAmount = form === 'ingreso' ? value : -value
-      const attachment = form === 'gasto' ? receipt : null
+      const attachment = form === 'gasto' || requiresReceipt ? receipt : null
       const key = JSON.stringify([business, signedAmount, method, reason.trim(), form, attachment])
       const reference = references.current.get(key) ?? crypto.randomUUID()
       references.current.set(key, reference)
@@ -1901,12 +1876,14 @@ function CashMovementForm({ app, business, cashOnly, form, close }: { app: Resta
       <label>Importe ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" max="1000000" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" autoFocus/></label>
       {!cashOnly && <div className="form-stack">
         <span>Medio de pago</span>
-        <CashMethodOptions method={method} onChange={setMethod} label="Medio de pago" transferLabel={form === 'retiro' ? undefined : 'Transferencias'}/>
+        <CashMethodOptions method={method} onChange={next => { setMethod(next); setReceiptState('idle') }} label="Medio de pago" transferLabel={form === 'retiro' ? undefined : 'Transferencias'} disabled={receiptState === 'uploading' || app.busy}/>
       </div>}
       <label>Motivo<textarea rows={2} required minLength={3} maxLength={450} value={reason} onChange={event => setReason(event.target.value)} placeholder={form === 'ingreso' ? 'Fondo para dar suelto' : form === 'gasto' ? 'Compra de hielo, proveedor…' : 'Retiro del dueño'}/></label>
-      {form === 'gasto' && <ReceiptUpload app={app} value={receipt} onChange={setReceipt} title="Subir factura" uploadedLabel="Factura cargada" onUploadState={setReceiptState} hint="Opcional · foto o archivo JPG, PNG o WebP"/>}
+      {(form === 'gasto' || requiresReceipt) && <ReceiptUpload app={app} value={receipt} onChange={setReceipt}
+        title={requiresReceipt ? 'Subir comprobante' : 'Subir factura'} uploadedLabel={requiresReceipt ? 'Comprobante cargado' : 'Factura cargada'}
+        onUploadState={setReceiptState} optional={!requiresReceipt}/>}
       {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-      <button className="btn btn-primary btn-lg btn-block" disabled={app.busy || receiptState !== 'idle'}>{app.busy ? 'Guardando…' : receiptState === 'uploading' ? 'Subiendo factura…' : title}<Check size={18}/></button>
+      <button className="btn btn-primary btn-lg btn-block" disabled={app.busy || !validReceipt}>{app.busy ? 'Guardando…' : receiptState === 'uploading' ? 'Subiendo foto…' : title}<Check size={18}/></button>
     </form>
   </Modal>
 }
@@ -1920,7 +1897,7 @@ function PaymentAmounts({ movements, amounts }: { movements: Movement[]; amounts
   </dl>
 }
 
-function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Restaurant; movement: RegisterMovement; close: () => void; onOrder: (id: string) => void; onReceipt: (photo: ReceiptPhoto) => void }) {
+function MovementDetail({ app, movement, close, onOrder, onReceipt, onRepeat }: { app: Restaurant; movement: RegisterMovement; close: () => void; onOrder: (id: string) => void; onReceipt: (photo: ReceiptPhoto) => void; onRepeat?: (movement: RegisterMovement) => void }) {
   const order = movement.order_id ? app.data.orders.find(item => item.id === movement.order_id) : undefined
   const actor = movement.actor ? app.data.profiles.find(person => person.id === movement.actor) : undefined
   const { prefetchReceipts } = app
@@ -1967,10 +1944,12 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt }: { app: Res
         </dl>
       </section>}
       {order && <button className="btn btn-primary btn-block" onClick={() => { close(); onOrder(order.id) }}><Receipt size={17}/>Ver pedido #{number(order.number)}</button>}
+      {movement.kind === 'gasto' && !movement.order_id && canCash(app.role, movement.business) && onRepeat &&
+        <button type="button" className="btn btn-ghost btn-block" onClick={() => onRepeat(movement)}><RefreshCw size={17}/>Repetir gasto</button>}
       {photo && <div className="receipt-attachment-card">
         <button type="button" className="receipt-attachment" onClick={() => onReceipt(photo)}>
           <ReceiptPreviewThumb app={app} path={photo.path} alt={`Factura de ${movement.reason}`}/>
-          <span className="receipt-attachment-copy"><strong>Factura del movimiento</strong><small>Toca para abrir en otra página</small></span>
+          <span className="receipt-attachment-copy"><strong>{movement.method === 'transferencia' ? 'Comprobante de transferencia' : 'Factura del movimiento'}</strong><small>Ver foto completa</small></span>
           <ArrowRight size={16}/>
         </button>
         <button type="button" className="receipt-attachment-download" onClick={() => void app.downloadReceipt(photo.path, photo.name)} aria-label="Descargar foto de la factura" title="Descargar foto">

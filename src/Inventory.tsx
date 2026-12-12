@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Download, Image as ImageIcon, Pencil, Plus, Receipt } from 'lucide-react'
+import { Check, Download, Image as ImageIcon, Pencil, Plus } from 'lucide-react'
 import { Modal } from './Modal'
+import { ReceiptUpload, type ReceiptUploadState } from './ReceiptUpload'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
 import type { FormEvent } from 'react'
@@ -15,34 +16,22 @@ function AddSupplyExpense({ app, supplies, onSave, close, saving }: { app: Resta
   const [paid, setPaid] = useState(false)
   const [method, setMethod] = useState<'efectivo' | 'transferencia'>('efectivo')
   const [receipt, setReceipt] = useState<string | null>(null)
-  const [uploading, setUploading] = useState(false)
+  const [receiptState, setReceiptState] = useState<ReceiptUploadState>('idle')
   const value = cents(amount)
   const supply = supplies.find(item => item.name.toLocaleLowerCase() === name.trim().toLocaleLowerCase() && item.active)
   return <Modal title="Agregar insumo" close={close}>
     <form className="form-stack" onSubmit={async (event: FormEvent) => {
       event.preventDefault()
-      if (saving || uploading || value <= 0 || !name.trim()) return
+      if (saving || receiptState !== 'idle' || value <= 0 || !name.trim()) return
       if (await onSave({ supply_id: supply?.id || '', supply_name: name.trim(), quantity: 1, unit_cost: value, supplier: '', paid, payment_method: paid ? method : null, received: false, receipt })) close()
     }}>
       <label>Insumo<input autoFocus required maxLength={120} list="supply-name-options" value={name} onChange={event => setName(event.target.value)} placeholder="Ej. Papa"/></label>
       <datalist id="supply-name-options">{supplies.filter(item => item.active).map(item => <option key={item.id} value={item.name}/>)}</datalist>
       <label>Valor ($)<input required type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00"/></label>
       {paid && <label>Se pagó con<select value={method} onChange={event => setMethod(event.target.value as 'efectivo' | 'transferencia')}><option value="efectivo">💵 Efectivo</option><option value="transferencia">Banco Pichincha · Transferencia</option></select></label>}
-      <label className={receipt ? 'upload-box done' : 'upload-box'}>
-        {receipt ? <><Check size={20}/><strong>Factura cargada</strong><span>Toca para cambiarla</span></> : <><Receipt size={20}/><strong>Subir factura</strong><span>Opcional · foto o archivo</span></>}
-        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} aria-label="Factura de la compra"
-          onChange={async event => {
-            const file = event.target.files?.[0]
-            if (!file) return
-            setUploading(true)
-            try { setReceipt(await app.upload(file)) }
-            catch (error) { app.setError(error instanceof Error ? error.message : 'No se pudo subir la factura.') }
-            finally { setUploading(false) }
-          }}/>
-      </label>
-      {uploading && <p className="tiny center">Subiendo la foto de la factura…</p>}
+      <ReceiptUpload app={app} value={receipt} onChange={setReceipt} title="Subir factura" uploadedLabel="Factura cargada" onUploadState={setReceiptState} optional/>
       <label className="check-row"><input type="checkbox" checked={paid} onChange={event => setPaid(event.target.checked)}/>Ya está pagado</label>
-      <button className="btn btn-primary btn-block" disabled={saving || !name.trim() || value <= 0 || uploading}>{saving ? 'Guardando…' : 'Guardar insumo'}<Check size={18}/></button>
+      <button className="btn btn-primary btn-block" disabled={saving || !name.trim() || value <= 0 || receiptState !== 'idle'}>{saving ? 'Guardando…' : 'Guardar insumo'}<Check size={18}/></button>
     </form>
   </Modal>
 }

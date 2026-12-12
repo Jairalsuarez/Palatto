@@ -1395,6 +1395,15 @@ dialog.native-dialog.dialog-large {
 .change-box.has-change { background: var(--green-soft); color: var(--green); }
 
 .upload { display: grid; gap: 6px; }
+.receipt-source-options:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; }
+.receipt-source-options > button { flex: 1 1 132px; }
+.receipt-upload-preview { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); color: var(--ink); text-align: left; cursor: pointer; }
+.receipt-upload-preview .receipt-attachment-thumb { width: 72px; height: 64px; }
+.receipt-upload-preview strong { display: flex; align-items: center; gap: 5px; }
+.receipt-upload-preview small { display: block; color: var(--muted); }
+.receipt-upload-preview.is-expanded { flex-direction: column; align-items: stretch; }
+.receipt-upload-preview.is-expanded .receipt-attachment-thumb { width: 100%; height: min(45vh, 370px); }
+.receipt-upload-preview.is-expanded img { object-fit: contain; }
 .upload-box {
   position: relative;
   display: grid;
@@ -2481,6 +2490,7 @@ dialog.native-dialog.dialog-large {
 .receipt-mini-group { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; }
 .receipt-mini { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--copper-dark); font-size: .68rem; font-weight: 750; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
 .receipt-mini.is-download { padding: 2px 6px; color: var(--ink-soft); }
+.receipt-mini .receipt-attachment-thumb { width: 32px; height: 32px; border-radius: 5px; }
 .receipt-mini:hover { border-color: var(--copper); background: var(--copper-soft); color: var(--copper-dark); }
 
 /* Palatto appearance preferences */
@@ -2846,7 +2856,7 @@ dialog.native-dialog.dialog-large {
   height: 66px;
   margin-bottom: -66px;
 }
-.order-card-body:has(.order-card-pickup) { min-height: 120px; }
+.order-card-body:has(.order-card-pickup) { min-height: 128px; }
 .order-card-pickup {
   display: grid;
   grid-area: 1 / 1;
@@ -2858,7 +2868,7 @@ dialog.native-dialog.dialog-large {
   margin: 0 14px 0 0;
 }
 .order-card-body:has(.order-card-pickup) .order-header-clock { display: grid; justify-items: center; min-width: 90px; }
-.order-card-pickup { position: relative; top: 6px; }
+.order-card-pickup { position: relative; bottom: 2px; }
 .order-card-pickup .order-pickup-code { white-space: nowrap; }
 .order-card-pickup .pickup-share-action { width: 32px; height: 32px; }
 .order-card .order-foot-actions > .order-pay-action {

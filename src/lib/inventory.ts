@@ -254,6 +254,10 @@ export function useInventory(profile: Profile | null, role: Role) {
     return profile?.name || 'Equipo'
   }
 
+  function syncInventory() {
+    void load().catch(() => setError('Guardado. No se pudo actualizar la vista de Insumos.'))
+  }
+
   async function saveSupply(input: SupplyInput, id?: string): Promise<boolean> {
     if (!canWrite(role)) { setError('Tu rol solo puede consultar el inventario.'); return false }
     if (input.name.trim().length < 2) { setError('Escribe el nombre del insumo.'); return false }
@@ -282,7 +286,7 @@ export function useInventory(profile: Profile | null, role: Role) {
         writeLocal(SUPPLY_KEY, list)
       }
       void notifyActivity('supply_saved', { actorName: actorName(), name: input.name.trim(), paid: input.active })
-      await load()
+      syncInventory()
       setNotice(id ? 'Insumo actualizado.' : 'Insumo agregado.')
       return true
     } catch (caught) {
@@ -331,7 +335,7 @@ export function useInventory(profile: Profile | null, role: Role) {
         amount: quantity,
         reason: reason.trim(),
       })
-      await load()
+      syncInventory()
       setNotice(kind === 'entrada' ? 'Entrada registrada.' : kind === 'salida' ? 'Consumo registrado.' : 'Stock ajustado.')
       return true
     } catch (caught) {
@@ -349,7 +353,7 @@ export function useInventory(profile: Profile | null, role: Role) {
     try {
       const { error } = await supabase.rpc('merge_supplies', { p_source: sourceId, p_target: targetId })
       if (error) throw error
-      await load()
+      syncInventory()
       setNotice('Insumos unidos.')
       return true
     } catch (caught) {
@@ -404,7 +408,7 @@ export function useInventory(profile: Profile | null, role: Role) {
         actorName: actorName(), name: input.supply_name?.trim() || 'Insumo', amount: purchaseTotal,
         paid: input.paid, received: input.received, reason: input.supplier.trim() || undefined,
       })
-      await load()
+      syncInventory()
       setNotice(input.paid ? 'Compra registrada como pagada.' : 'Compra pendiente registrada.')
       return true
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'No se pudo registrar la compra.'); return false }
@@ -436,7 +440,7 @@ export function useInventory(profile: Profile | null, role: Role) {
       }
       const activity = action === 'paid' ? 'supply_purchase_paid' : action === 'unpaid' ? 'supply_purchase_pending' : 'supply_purchase_received'
       void notifyActivity(activity, { actorName: actorName(), paid: action === 'paid' })
-      await load()
+      syncInventory()
       setNotice(action === 'paid' ? 'Compra marcada como pagada.' : action === 'unpaid' ? 'Compra devuelta a pendiente.' : 'Compra marcada como recibida y stock actualizado.')
       return true
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'No se pudo actualizar la compra.'); return false }

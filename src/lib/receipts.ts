@@ -5,6 +5,9 @@ export type ReceiptPhoto = {
   name: string
 }
 
+export const receiptSizeLimit = 5 * 1024 * 1024
+export const receiptTypes = ['image/jpeg', 'image/png', 'image/webp']
+
 export const receiptName = (path: string, base: string) => {
   const cleanBase = base
     .toLowerCase()
@@ -33,16 +36,16 @@ export function triggerBlobDownload(blob: Blob, filename: string) {
  */
 export async function compressReceiptImage(file: File): Promise<File> {
   if (typeof document === 'undefined' || !file.type.startsWith('image/')) return file
-  // Small files (< 180 KB) are already fast to upload and view.
-  if (file.size <= 180 * 1024) return file
+  let decoded = false
   try {
     const maxDimension = 1440
     let width = 0
     let height = 0
     let draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void
 
-    if (typeof createImageBitmap === 'function') {
-      const bitmap = await createImageBitmap(file)
+    const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(file).catch(() => null) : null
+    if (bitmap) {
+      decoded = true
       width = bitmap.width
       height = bitmap.height
       draw = (ctx, w, h) => {
@@ -51,19 +54,20 @@ export async function compressReceiptImage(file: File): Promise<File> {
       }
     } else {
       const objectUrl = URL.createObjectURL(file)
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const element = new Image()
-        element.onload = () => resolve(element)
-        element.onerror = () => reject(new Error('No se pudo leer la imagen'))
-        element.src = objectUrl
-      })
-      URL.revokeObjectURL(objectUrl)
+      const img = new Image()
+      try {
+        img.src = objectUrl
+        await img.decode()
+        decoded = true
+      } finally {
+        URL.revokeObjectURL(objectUrl)
+      }
       width = img.naturalWidth
       height = img.naturalHeight
       draw = (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h)
     }
 
-    if (!width || !height) return file
+    if (!width || !height) throw new Error('La foto no tiene un tamaño válido.')
     const scale = Math.min(1, maxDimension / Math.max(width, height))
     const targetWidth = Math.max(1, Math.round(width * scale))
     const targetHeight = Math.max(1, Math.round(height * scale))
@@ -71,16 +75,20 @@ export async function compressReceiptImage(file: File): Promise<File> {
     canvas.width = targetWidth
     canvas.height = targetHeight
     const context = canvas.getContext('2d')
-    if (!context) return file
+    if (!context) {
+      bitmap?.close()
+      return file
+    }
     draw(context, targetWidth, targetHeight)
 
     const targetType = file.type === 'image/png' ? 'image/webp' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg'
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, targetType, 0.78))
-    if (!blob || blob.size >= file.size * 0.92) return file
-    const ext = targetType === 'image/webp' ? 'webp' : 'jpg'
+    if (!blob || (receiptTypes.includes(file.type) && blob.size >= file.size && file.size <= receiptSizeLimit)) return file
+    const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg'
     const nextName = file.name.replace(/\.[^.]+$/, '') + `.${ext}`
-    return new File([blob], nextName, { type: targetType, lastModified: file.lastModified })
+    return new File([blob], nextName, { type: blob.type, lastModified: file.lastModified })
   } catch {
+    if (!decoded) throw new Error('No se pudo abrir la imagen. Elige otra foto.')
     return file
   }
 }
