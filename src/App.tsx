@@ -8,7 +8,7 @@ import type { FormEvent, ReactNode } from 'react'
 import {
   ArrowLeftRight, ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, CalendarDays, Check, CheckCheck,
   ChevronLeft, ClipboardList, Coffee, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
-  Eye, EyeOff, ListFilter, Pencil, Plus, Power, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Trash2, Users, X, WalletCards, Image as ImageIcon,
+  Eye, EyeOff, ListFilter, Pencil, Plus, Power, QrCode, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Trash2, Users, X, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
@@ -49,7 +49,9 @@ function pickupUrl(token: string) {
   return url.href
 }
 
-function PickupPinShare({ app, orderId, orderNumber, exit }: { app: Restaurant; orderId: string; orderNumber: number; exit: () => void }) {
+function PickupPinShare({ app, orderId, orderNumber, exit, compact = false, whatsapp = true }: {
+  app: Restaurant; orderId: string; orderNumber: number; exit: () => void; compact?: boolean; whatsapp?: boolean
+}) {
   const [qrOpen, setQrOpen] = useState(false)
   const [qr, setQr] = useState<string>()
   const [error, setError] = useState('')
@@ -59,16 +61,18 @@ function PickupPinShare({ app, orderId, orderNumber, exit }: { app: Restaurant; 
     setQr(undefined)
     setError('')
     try {
-      const result = await supabase?.rpc('share_pickup_tracking', { p_order_id: orderId })
-      if (result?.error || !result?.data?.token || !result.data.code) throw new Error('PIN no disponible')
-      const { toDataURL } = await import('qrcode')
+      const [result, { toDataURL }] = await Promise.all([
+        supabase?.rpc('share_pickup_tracking', { p_order_id: orderId }),
+        import('qrcode'),
+      ])
+      if (result?.error || !result?.data?.token || (!compact && !result.data.code)) throw new Error('Enlace no disponible')
       setQr(await toDataURL(pickupUrl(result.data.token), { width: 280, margin: 4, errorCorrectionLevel: 'M' }))
     } catch { setError('No se pudo generar el QR.') }
   }
 
   return <>
-    <button className="btn btn-primary btn-block" type="button" onClick={() => void sharePickupCode(app, { id: orderId, number: orderNumber }, true)}><WhatsAppIcon size={20} aria-hidden={true}/>Enviar por WhatsApp</button>
-    <button type="button" className="btn btn-ghost btn-block" onClick={() => void showQr()}>Mostrar QR</button>
+    {whatsapp && <button className={compact ? 'btn btn-ghost btn-sm' : 'btn btn-primary btn-block'} type="button" onClick={() => void sharePickupCode(app, { id: orderId, number: orderNumber }, true)}><WhatsAppIcon size={compact ? 16 : 20} aria-hidden={true}/>Enviar por WhatsApp</button>}
+    <button type="button" className={compact ? 'btn btn-ghost btn-sm' : 'btn btn-ghost btn-block'} onClick={() => void showQr()}><QrCode size={17} aria-hidden="true"/>Mostrar QR</button>
     {qrOpen && <Modal title="QR del pedido" close={exit} backdropClose hideClose lockScroll={false}>
       <div className="form-stack">
         <div className="pickup-qr-preview">
@@ -818,6 +822,7 @@ function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDr
 
 function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showReceipt }: { app: Restaurant; order: Order; close: () => void; pay: () => void; split: () => void; edit: () => void; sharePickup: () => void; showReceipt: (path: string, title?: string, fileName?: string) => void }) {
   const [extending, setExtending] = useState(false)
+  const [customTime, setCustomTime] = useState(false)
   const [extraMinutes, setExtraMinutes] = useState('5')
   const minutes = Number(extraMinutes)
   const validMinutes = Number.isInteger(minutes) && minutes >= 1 && minutes <= 120
@@ -830,12 +835,9 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
   const [changingMethod, setChangingMethod] = useState(false)
   const [deliveryConfirming, setDeliveryConfirming] = useState(false)
   const [reason, setReason] = useState('Pedido cancelado')
-  const [createdPin, setCreatedPin] = useState<string>()
-  const pin = createdPin ?? (order.security_code_enabled ? order.security_code : null)
-  const canCreatePin = !order.delivered_at && order.items.some(item => (item.takeaway_quantity || 0) > 0)
-    && (order.created_by === app.profile?.id || canMenu(app.role))
   const owed = orderTotal(order)
-  const payments = app.data.order_payments.filter(payment => payment.order_id === order.id).sort((a, b) => a.created_at.localeCompare(b.created_at))
+  const payments = useMemo(() => app.data.order_payments.filter(payment => payment.order_id === order.id)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at)), [app.data.order_payments, order.id])
   const paid = payments.reduce((sum, payment) => sum + payment.amount, 0)
   const remaining = Math.max(0, owed - paid)
   const paidMethods = Array.from(new Set(payments.length ? payments.map(payment => payment.method) : order.method ? [order.method] : []))
@@ -848,6 +850,9 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
   const creator = app.data.profiles.find(person => person.id === order.created_by)
 
   const { prefetchReceipts } = app
+  async function addTime(value: number) {
+    if (!app.busy && await app.extendKitchenQueue(order, value)) setExtending(false)
+  }
   useEffect(() => {
     const paths = [order.receipt, ...payments.map(payment => payment.receipt)].filter((value): value is string => Boolean(value))
     if (paths.length) void prefetchReceipts(paths)
@@ -889,16 +894,19 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
             <span className={`chip ${finalized || ready ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : ready ? 'Listo' : order.paid ? 'Pagado · En preparación' : 'En proceso'}</span>
           </div>
           {creator && <div className="actor-line"><span className="actor-avatar">{creator.avatar_path ? <img src={app.profilePhotoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por <strong>{creator.name}</strong></div>}
-          {pin && <section className="pickup-code pickup-code-detail"><span><b>Código de retiro</b><small>Confírmalo al entregar el pedido.</small></span><strong>{pin}</strong></section>}
-          {canTakeOrders(app.role) && !order.delivered_at && <div className="stack">
-            {pin ? <PickupPinShare app={app} orderId={order.id} orderNumber={order.number} exit={close}/> : <>
-              {canCreatePin && <button type="button" className="btn btn-primary btn-block" disabled={app.busy} onClick={async () => { const code = await app.enablePickupCode(order.id); if (code) setCreatedPin(code) }}>Crear PIN</button>}
-              <button type="button" className="btn btn-ghost btn-block" onClick={sharePickup}>Compartir enlace</button>
-            </>}
-            {ready && <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => void app.resendPickupReady(order.id)}><Bell size={18} aria-hidden="true"/>Volver a avisar que está listo</button>}
-            {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-          </div>}
-
+          <div className="detail-actions detail-primary-actions">
+            {!order.paid && canTakeOrders(app.role) && (payments.length
+              ? <button className="btn btn-money btn-lg btn-block" disabled={app.busy} onClick={split}><Users size={19}/>Cobrar el resto · {money(remaining)}</button>
+              : <>
+                  <button className="btn btn-money btn-lg btn-block" disabled={app.busy} onClick={pay}><Banknote size={19}/>Cobrar {money(owed)}</button>
+                  <button className="btn btn-ghost btn-block" onClick={split}><Users size={17}/>Dividir cuenta</button>
+                </>)}
+            {pickup && order.paid && !order.delivered_at && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
+            {pickup && !finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
+              disabled={app.busy || Boolean(order.prep_paused_at)} onClick={() => void app.advanceKitchenOrder(order)}><CheckCheck size={18}/>Marcar listo</button>}
+            {canExtend && <button className="btn btn-ghost btn-block" type="button" disabled={app.busy}
+              onClick={() => { app.setError(''); setCustomTime(false); setExtraMinutes('5'); setExtending(true) }}><Plus size={18}/>Aumentar tiempo</button>}
+          </div>
           <ul className="detail-items">
             {order.items.map(item => <li key={item.product_id}>
               <span>
@@ -966,33 +974,37 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
             </div>
           })()}
 
-          <div className="detail-actions">
-            {!order.paid && canTakeOrders(app.role) && (payments.length
-              ? <button className="btn btn-money btn-lg btn-block" disabled={app.busy} onClick={split}><Users size={19}/>Cobrar el resto · {money(remaining)}</button>
-              : <>
-                  <button className="btn btn-money btn-lg btn-block" disabled={app.busy} onClick={pay}><Banknote size={19}/>Cobrar {money(owed)}</button>
-                  <button className="btn btn-ghost btn-block" onClick={split}><Users size={17}/>Dividir cuenta</button>
-                </>)}
-            {pickup && order.paid && !order.delivered_at && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
-            {pickup && !finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
-              disabled={app.busy || Boolean(order.prep_paused_at)} onClick={() => void app.advanceKitchenOrder(order)}><CheckCheck size={18}/>Marcar listo</button>}
-            {canExtend && <button className="btn btn-ghost btn-block" type="button" disabled={app.busy}
-              onClick={() => { app.setError(''); setExtending(true) }}><Plus size={18}/>Aumentar tiempo</button>}
-            {order.paid && owed > 0 && canCash(app.role, 'palatto') && <button type="button" className="btn btn-ghost btn-block" disabled={app.busy}
+          <div className="detail-secondary-actions">
+            {order.paid && owed > 0 && canCash(app.role, 'palatto') && <button type="button" className="btn btn-ghost btn-sm" disabled={app.busy}
               onClick={() => { app.setError(''); setChangingMethod(true) }}><ArrowLeftRight size={17}/>Cambiar medio de pago</button>}
-            {(order.paid || !payments.length) && canEdit(app.role, order) && <button className="btn btn-ghost btn-block" onClick={edit}><Pencil size={17}/>Editar pedido</button>}
-            {!order.paid && !payments.length && canTakeOrders(app.role) && <button className="btn btn-danger-ghost btn-block" onClick={() => setConfirming(true)}><Trash2 size={17}/>Eliminar pedido</button>}
+            {(order.paid || !payments.length) && canEdit(app.role, order) && <button className="btn btn-ghost btn-sm" onClick={edit}><Pencil size={17}/>Editar pedido</button>}
+            {!order.paid && !payments.length && canTakeOrders(app.role) && <button className="btn btn-danger-ghost btn-sm" onClick={() => setConfirming(true)}><Trash2 size={17}/>Eliminar pedido</button>}
           </div>
+          {canTakeOrders(app.role) && !finalized && <div className="detail-secondary-actions detail-pickup-actions">
+            {pickup && <PickupPinShare app={app} orderId={order.id} orderNumber={order.number} exit={close}
+              compact whatsapp={Boolean(order.security_code_enabled && order.security_code)}/>}
+            {(!pickup || !order.security_code_enabled || !order.security_code) && <button type="button" className="btn btn-ghost btn-sm" onClick={sharePickup}>Compartir enlace</button>}
+            {pickup && ready && <button type="button" className="btn btn-ghost btn-sm" disabled={app.busy} onClick={() => void app.resendPickupReady(order.id)}><Bell size={16} aria-hidden="true"/>Volver a avisar que está listo</button>}
+          </div>}
           {extending && <Modal title="Aumentar tiempo" lockScroll={false} close={() => { if (!app.busy) setExtending(false) }}>
             <form className="form-stack" onSubmit={async event => {
               event.preventDefault()
-              if (validMinutes && !app.busy && await app.extendKitchenQueue(order, minutes)) setExtending(false)
+              if (customTime && validMinutes) await addTime(minutes)
             }}>
               <p>Se sumarán los mismos minutos a este pedido y a los siguientes que aún estén en cocina.</p>
-              <label>Minutos adicionales<input type="number" inputMode="numeric" min="1" max="120" step="1" required value={extraMinutes}
-                disabled={app.busy} onChange={event => setExtraMinutes(event.target.value)}/></label>
+              {!customTime ? <>
+                <div className="prep-extra-options" role="group" aria-label="Minutos adicionales">
+                  {[5, 10, 15].map(value => <button key={value} type="button" className="btn btn-ghost" disabled={app.busy}
+                    onClick={() => void addTime(value)}>+{value} min</button>)}
+                </div>
+                <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => setCustomTime(true)}>Personalizar</button>
+              </> : <>
+                <label>Minutos adicionales<input type="number" inputMode="numeric" min="1" max="120" step="1" required value={extraMinutes}
+                  disabled={app.busy} onChange={event => setExtraMinutes(event.target.value)}/></label>
+                <button className="btn btn-primary btn-block" disabled={app.busy || !validMinutes}>Aplicar tiempo</button>
+                <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => setCustomTime(false)}>Volver a las opciones</button>
+              </>}
               {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-              <button className="btn btn-primary btn-block" disabled={app.busy || !validMinutes}>Aumentar tiempo</button>
             </form>
           </Modal>}
 
@@ -2064,12 +2076,74 @@ function PaymentBreakdown({ amounts }: { amounts: Record<Method, number> }) {
 
 /* ------------------------------------------------------------------ Menú */
 
+function MenuProduct({ app, product, day, edit, remove }: {
+  app: Restaurant; product: Product; day: string; edit: () => void; remove: () => void
+}) {
+  const swipe = useRef<{ x: number; y: number; id: number } | null>(null)
+  const card = useRef<HTMLDivElement>(null)
+  const editable = canMenu(app.role)
+  const soldOut = product.sold_out_on === day
+  const pending = app.productAvailabilityPending(product.id)
+  const canSwipe = editable && product.active && !pending && !soldOut
+  function resetSwipe() {
+    swipe.current = null
+    card.current?.classList.remove('is-dragging')
+    card.current?.style.removeProperty('--menu-swipe-x')
+  }
+
+  return <li className={`menu-product${canSwipe ? ' can-swipe' : ''}`}
+    onPointerDown={event => {
+      if (!canSwipe || event.pointerType !== 'touch' || (event.target as HTMLElement).closest('button')) return
+      swipe.current = { x: event.clientX, y: event.clientY, id: event.pointerId }
+    }}
+    onPointerMove={event => {
+      const start = swipe.current
+      if (!start || start.id !== event.pointerId) return
+      const x = event.clientX - start.x
+      const y = Math.abs(event.clientY - start.y)
+      if (y > 12 && y >= Math.abs(x)) { resetSwipe(); return }
+      if (x > -10) return
+      if (!event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.setPointerCapture(event.pointerId)
+      card.current?.classList.add('is-dragging')
+      card.current?.style.setProperty('--menu-swipe-x', `${Math.max(-118, x)}px`)
+    }}
+    onPointerUp={event => {
+      const start = swipe.current
+      if (!start || start.id !== event.pointerId) return
+      resetSwipe()
+      const distance = start.x - event.clientX
+      if (canSwipe && distance >= 76 && distance > Math.abs(event.clientY - start.y) * 1.5) {
+        void app.setProductSoldOut(product.id, true)
+      }
+    }}
+    onPointerCancel={resetSwipe} onLostPointerCapture={resetSwipe}>
+    {canSwipe && <span className="menu-swipe-hint" aria-hidden="true"><Minus size={18}/>Agotar</span>}
+    <div ref={card} className={`menu-row ${product.active ? '' : 'is-hidden'}`}>
+      <ProductPhoto app={app} product={product}/>
+      <div className="menu-info">
+        <strong>{product.name}</strong>
+        <small>{product.is_drink ? 'Agua o cola' : 'Comida'}{product.takeaway_fee ? ` · +${money(product.takeaway_fee)} para llevar` : ''}</small>
+        {soldOut && <small className="chip">Agotado por hoy</small>}
+      </div>
+      <b className="menu-price">{money(product.price)}</b>
+      {editable ? <div className="menu-actions">
+        {product.active && <button type="button" className="btn btn-ghost btn-sm" disabled={pending} onClick={() => void app.setProductSoldOut(product.id, !soldOut)}>
+          {soldOut ? 'Habilitar hoy' : 'Agotar por hoy'}
+        </button>}
+        <button className="icon-button" aria-label={`Editar ${product.name}`} onClick={edit}><Pencil size={17}/></button>
+        <button className="icon-button danger" aria-label={`Eliminar ${product.name}`} onClick={remove}><Trash2 size={17}/></button>
+      </div> : <span className={`chip ${product.active ? 'chip-on' : 'chip-off'}`}><i/>{product.active ? 'Activo' : 'Oculto'}</span>}
+    </div>
+  </li>
+}
+
 function Menu({ app }: { app: Restaurant }) {
   const [editing, setEditing] = useState<Product | null>(null)
   const [deleting, setDeleting] = useState<Product | null>(null)
   const [search, setSearch] = useState('')
   const blank: Product = { id: '', name: '', price: 0, business: 'palatto', category: 'General', active: true, is_drink: false }
   const products = app.data.products.filter(product => product.name.toLowerCase().includes(search.trim().toLowerCase()))
+  const day = dayKey(new Date())
 
   return <>
     <div className="page-head">
@@ -2087,22 +2161,8 @@ function Menu({ app }: { app: Restaurant }) {
           {search ? 'Prueba con otro nombre.' : 'Agrega los productos y sus precios.'}
         </Empty>
       : <ul className="menu-list">
-          {products.map(product => <li className={`menu-row ${product.active ? '' : 'is-hidden'}`} key={product.id}>
-            <ProductPhoto app={app} product={product}/>
-            <div className="menu-info">
-              <strong>{product.name}</strong>
-              <small>{product.is_drink ? 'Agua o cola' : 'Comida'}{product.takeaway_fee ? ` · +${money(product.takeaway_fee)} para llevar` : ''}</small>
-              {product.sold_out_on === dayKey(new Date()) && <small className="chip">Agotado por hoy</small>}
-            </div>
-            <b className="menu-price">{money(product.price)}</b>
-            {canMenu(app.role)
-              ? <div className="menu-actions">
-                  {product.active && <button type="button" className="btn btn-ghost btn-sm" disabled={app.busy} onClick={() => void app.setProductSoldOut(product.id, product.sold_out_on !== dayKey(new Date()))}>{product.sold_out_on === dayKey(new Date()) ? 'Habilitar hoy' : 'Agotar por hoy'}</button>}
-                  <button className="icon-button" aria-label={`Editar ${product.name}`} onClick={() => setEditing(product)}><Pencil size={17}/></button>
-                  <button className="icon-button danger" aria-label={`Eliminar ${product.name}`} onClick={() => setDeleting(product)}><Trash2 size={17}/></button>
-                </div>
-              : <span className={`chip ${product.active ? 'chip-on' : 'chip-off'}`}><i/>{product.active ? 'Activo' : 'Oculto'}</span>}
-          </li>)}
+          {products.map(product => <MenuProduct key={product.id} app={app} product={product} day={day}
+            edit={() => setEditing(product)} remove={() => setDeleting(product)}/>)}
         </ul>}
 
     {editing && <ProductForm key={editing.id} app={app} product={editing} close={() => setEditing(null)}/>}
@@ -2404,7 +2464,7 @@ function ProfilePhotoCropper({ app, file, close, onSaved }: { app: Restaurant; f
 
 
 function AccountPage({ app, installPrompt, installed, navigate, appearance, onAppearanceChange, onInstall }: { app: Restaurant; installPrompt: Event | null; installed: boolean; navigate: (page: Page) => void; appearance: { theme: string; accent: string }; onAppearanceChange: (key: 'theme' | 'accent', value: string) => void; onInstall: () => void }) {
-  const [section, setSection] = useState<'inicio' | 'seguridad' | 'notificaciones' | 'instalar' | 'personalizacion'>('inicio')
+  const [section, setSection] = useState<'inicio' | 'seguridad' | 'notificaciones' | 'instalar' | 'personalizacion' | 'parche'>('inicio')
   const [passwordOpen, setPasswordOpen] = useState(false)
   const [nameEditing, setNameEditing] = useState(false)
   const [profileName, setProfileName] = useState(app.profile!.name)
@@ -2473,12 +2533,14 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
     } catch (error) { setPushMessage(error instanceof Error ? error.message : 'No se pudieron actualizar las notificaciones.') }
     finally { setPushBusy(false) }
   }
-  const sectionTitles = { seguridad: 'Seguridad', notificaciones: 'Notificaciones', instalar: 'Instalar Palatto', personalizacion: 'Personalización' } as const
+  const patchTitle = 'Parche 1.inc'
+  const sectionTitles = { seguridad: 'Seguridad', notificaciones: 'Notificaciones', instalar: 'Instalar Palatto', personalizacion: 'Personalización', parche: patchTitle } as const
   const settingItems = [
     { id: 'seguridad' as const, title: 'Seguridad', description: 'Contraseña y acceso a tu cuenta', icon: ShieldCheck, tone: 'green' },
     { id: 'notificaciones' as const, title: 'Notificaciones', description: pushEnabled ? 'Avisos activados en este dispositivo' : 'Configura los avisos de Palatto', icon: Bell, tone: 'orange' },
     { id: 'instalar' as const, title: 'Instalar aplicación', description: installed ? 'Palatto está instalada' : 'Acceso directo desde tu pantalla de inicio', icon: Download, tone: 'blue' },
     { id: 'personalizacion' as const, title: 'Personalización', description: 'Tema y color de la aplicación', icon: Pencil, tone: 'purple' },
+    { id: 'parche' as const, title: 'Ver parche 1.inc', description: 'Cambios de la versión instalada', icon: ClipboardList, tone: 'blue' },
   ]
   return <div className="settings-page profile-page">
     <div className="page-head settings-heading">{section !== 'inicio' && <button className="btn btn-ghost btn-sm settings-back" type="button" onClick={() => setSection('inicio')}><ChevronLeft size={18}/>Ajustes</button>}<div><h1>{section === 'inicio' ? 'Ajustes' : sectionTitles[section]}</h1>{section === 'inicio' && <p>Tu cuenta y preferencias de Palatto</p>}</div></div>
@@ -2548,6 +2610,13 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
       <div className="settings-card-title"><Pencil size={20}/><div><h2>Personaliza Palatto</h2><p>Se guarda en este dispositivo y también se aplica en la app instalada.</p></div></div>
       <fieldset className="appearance-field"><legend>Tema</legend><div className="appearance-options">{[['system','Sistema'],['light','Claro'],['dark','Oscuro']].map(([value,label]) => <button key={value} type="button" className={`appearance-choice ${appearance.theme === value ? 'selected' : ''}`} aria-pressed={appearance.theme === value} onClick={() => onAppearanceChange('theme', value)}><span className={`theme-preview ${value}`} aria-hidden="true"><i/><i/><i/></span><strong>{label}</strong>{appearance.theme === value && <Check size={16}/>}</button>)}</div></fieldset>
       <fieldset className="appearance-field"><legend>Color de acento</legend><div className="accent-options">{[['copper','Cobre'],['green','Verde'],['blue','Azul'],['plum','Ciruela'],['rose','Rosa'],['teal','Turquesa'],['slate','Grafito'],['gold','Dorado']].map(([value,label]) => <button key={value} type="button" className={`accent-choice accent-${value} ${appearance.accent === value ? 'selected' : ''}`} aria-pressed={appearance.accent === value} onClick={() => onAppearanceChange('accent', value)}><i aria-hidden="true"/><span>{label}</span>{appearance.accent === value && <Check size={15}/>}</button>)}</div></fieldset>
+    </section>}
+    {section === 'parche' && <section className="settings-card">
+      <ul className="patch-notes" aria-label="Cambios de la versión">
+        <li><strong>Detalles del pedido</strong><p>Cobrar, dividir la cuenta y aumentar el tiempo aparecen arriba. El QR está al final y el código se consulta en la lista de pedidos.</p></li>
+        <li><strong>Tiempo de cocina</strong><p>Agrega 5, 10 o 15 minutos con un toque, o elige una cantidad personalizada.</p></li>
+        <li><strong>Disponibilidad del menú</strong><p>Toca Agotar por hoy o desliza un producto hacia la izquierda. El cambio aparece al instante.</p></li>
+      </ul>
     </section>}
   </div>
 }

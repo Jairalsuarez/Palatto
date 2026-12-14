@@ -5,6 +5,7 @@ import type { Business, CashAccount, Data, Item, Method, Movement, MovementKind,
 import { notifyActivity } from './push';
 import type { PushActivity, PushDetails } from './push';
 import { compressReceiptImage, receiptSizeLimit, receiptTypes, triggerBlobDownload } from './receipts';
+import { dayKey } from './analytics';
 type OrderChange = { id: string; order: Order | null };
 export type DrinkCount = {
     cash: number; transfer: number; total: number; last_added: number | null;
@@ -33,6 +34,8 @@ export function useRestaurant() {
     const refreshVersion = useRef(0);
     const refreshOrders = useRef<Map<string, OrderChange> | null>(null);
     const refreshMovements = useRef<Map<string, Movement> | null>(null);
+    const refreshProducts = useRef<Map<string, Product | null> | null>(null);
+    const availabilityWrites = useRef(new Map<string, { date: string | null }>());
     const latestRefresh = useRef<Promise<void> | null>(null);
     const queuedRefresh = useRef<Promise<void> | null>(null);
     const bootstrappedFor = useRef<string | null>(null);
@@ -61,6 +64,8 @@ export function useRestaurant() {
         ++refreshVersion.current;
         refreshOrders.current = null;
         refreshMovements.current = null;
+        refreshProducts.current = null;
+        availabilityWrites.current.clear();
         latestRefresh.current = null;
         queuedRefresh.current = null;
         bootstrappedFor.current = null;
@@ -78,8 +83,10 @@ export function useRestaurant() {
         const version = ++refreshVersion.current;
         const concurrentChanges = new Map<string, OrderChange>();
         const concurrentMovements = new Map<string, Movement>();
+        const concurrentProducts = new Map<string, Product | null>();
         refreshOrders.current = concurrentChanges;
         refreshMovements.current = concurrentMovements;
+        refreshProducts.current = concurrentProducts;
         const { data: { session } } = await supabase.auth.getSession();
         const user = session?.user;
         if (version !== refreshVersion.current)
@@ -88,6 +95,7 @@ export function useRestaurant() {
         if (!user) {
             refreshOrders.current = null;
             refreshMovements.current = null;
+            refreshProducts.current = null;
             bootstrappedFor.current = null;
             setProfile(null);
             setData(empty);
@@ -173,7 +181,16 @@ export function useRestaurant() {
         const movements = [...movementsById.values()];
         refreshOrders.current = null;
         refreshMovements.current = null;
-        const sortedProducts = [...products].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        refreshProducts.current = null;
+        const productsById = new Map((products as unknown as Product[]).map(product => [product.id, product]));
+        for (const [id, product] of concurrentProducts) {
+            if (product) productsById.set(id, product);
+            else productsById.delete(id);
+        }
+        const sortedProducts = [...productsById.values()].map(product => {
+            const pending = availabilityWrites.current.get(product.id);
+            return pending ? { ...product, sold_out_on: pending.date } : product;
+        }).sort((a, b) => a.name.localeCompare(b.name));
         notifications.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
         const me = verifyProfile(profiles);
         setProfile(me);
@@ -223,9 +240,29 @@ export function useRestaurant() {
             }
         });
         const channel = supabase.channel('restaurant');
-        for (const table of ['profiles', 'products', 'shifts', 'movements', 'order_payments', 'audits', 'app_settings', 'notifications', 'account_transfers']) {
+        for (const table of ['profiles', 'shifts', 'movements', 'order_payments', 'audits', 'app_settings', 'notifications', 'account_transfers']) {
             channel.on('postgres_changes', { event: '*', schema: 'public', table }, scheduleLoad);
         }
+        channel.on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, payload => {
+            if (!sessionUserId.current) return;
+            const row = (payload.eventType === 'DELETE' ? payload.old : payload.new) as Product;
+            if (!row.id || (payload.eventType !== 'DELETE' && typeof row.name !== 'string')) {
+                scheduleLoad();
+                return;
+            }
+            if (payload.eventType === 'DELETE') {
+                refreshProducts.current?.set(row.id, null);
+                setData(current => ({ ...current, products: current.products.filter(product => product.id !== row.id) }));
+                return;
+            }
+            refreshProducts.current?.set(row.id, row);
+            const pending = availabilityWrites.current.get(row.id);
+            const product = pending ? { ...row, sold_out_on: pending.date } : row;
+            setData(current => ({
+                ...current,
+                products: [...current.products.filter(entry => entry.id !== row.id), product].sort((a, b) => a.name.localeCompare(b.name)),
+            }));
+        });
         channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'movements' }, payload => {
             const movement = payload.new as Movement;
             if (!movement.id || !Number.isSafeInteger(movement.amount) || !movement.created_at) return;
@@ -279,7 +316,7 @@ export function useRestaurant() {
             void supabase?.removeChannel(channel);
         };
     }, [profileId, refresh]);
-    async function run(action: () => Promise<void> | void, message: string | (() => string), activity?: PushActivity | (() => { event: PushActivity; details?: PushDetails }), waitForRefresh = false) {
+    async function run(action: () => Promise<void> | void, message: string | (() => string), activity?: PushActivity | (() => { event: PushActivity; details?: PushDetails })) {
         if (lock.current)
             return false;
         lock.current = true;
@@ -315,12 +352,10 @@ export function useRestaurant() {
                 }
                 catch { /* la notificación nunca debe bloquear la operación */ }
             }
-            // Reload the snapshot in the background unless this action needs the refreshed data.
-            const sync = refresh(true).catch(() => {
+            void refresh(true).catch(() => {
                 setError('Guardado. La pantalla se actualizará en unos segundos; no repitas la operación.');
                 setLoading(false);
             });
-            if (waitForRefresh) await sync;
             setNotice(typeof message === 'function' ? message() : message);
             return true;
         }
@@ -693,10 +728,35 @@ export function useRestaurant() {
             event: 'order_deleted',
             details: { actorName: profile?.name, orderId: order.id, orderNumber: order.number, customer: order.customer, reason: reason.trim() },
         })),
-        setProductSoldOut: (id: string, soldOut: boolean) => run(async () => {
-            if (!canMenu(role)) throw new Error('No tienes permiso para editar el menú.');
-            await rpc('set_product_sold_out_today', { p_id: id, p_sold_out: soldOut });
-        }, soldOut ? 'Agotado por hoy.' : 'Producto disponible.', undefined, true),
+        productAvailabilityPending: (id: string) => availabilityWrites.current.has(id),
+        setProductSoldOut: async (id: string, soldOut: boolean) => {
+            const product = data.products.find(row => row.id === id && row.active);
+            if (!profileId || !product || !canMenu(role) || availabilityWrites.current.has(id)) return;
+            const change = { date: soldOut ? dayKey(new Date()) : null };
+            const patchAvailability = (date: string | null | undefined) => setData(current => ({
+                ...current,
+                products: current.products.map(row => row.id === id ? { ...row, sold_out_on: date } : row),
+            }));
+            availabilityWrites.current.set(id, change);
+            setError('');
+            patchAvailability(change.date);
+            try {
+                await rpc('set_product_sold_out_today', { p_id: id, p_sold_out: soldOut });
+                if (availabilityWrites.current.get(id) !== change) return;
+                if (!refreshProducts.current?.has(id)) refreshProducts.current?.set(id, { ...product, sold_out_on: change.date });
+                setNotice(soldOut ? 'Agotado por hoy.' : 'Producto disponible.');
+            } catch (error) {
+                if (availabilityWrites.current.get(id) !== change) return;
+                const latest = refreshProducts.current?.get(id);
+                patchAvailability(latest?.sold_out_on ?? product.sold_out_on);
+                setError(error && typeof error === 'object' && 'message' in error ? String(error.message) : 'No se pudo actualizar la disponibilidad.');
+            } finally {
+                if (availabilityWrites.current.get(id) === change) {
+                    availabilityWrites.current.delete(id);
+                    setData(current => ({ ...current }));
+                }
+            }
+        },
         resendPickupReady: (id: string) => run(async () => {
             await rpc('resend_pickup_ready', { p_order_id: id });
         }, 'Aviso de pedido listo reenviado.'),
