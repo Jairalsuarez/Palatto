@@ -2701,16 +2701,22 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
 }
 
 function ReleaseDetails() {
+  const releasedOn = new Intl.DateTimeFormat('es-EC', { day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ })
+    .format(new Date(__APP_RELEASE_DATE__))
   const groups = [
     { title: 'Novedades', icon: Sparkles, tone: 'blue', items: releaseNotes.features },
     { title: 'Correcciones', icon: Wrench, tone: 'orange', items: releaseNotes.fixes },
     { title: 'Optimizaciones', icon: Zap, tone: 'green', items: releaseNotes.optimizations },
   ]
-  return <section className="settings-card release-details" aria-label="Cambios de la versión">
-    <div className="release-build">
-      <span>Versión instalada</span>
-      <code>{__APP_BUILD_ID__.startsWith('local-') ? 'Vista previa' : __APP_BUILD_ID__.slice(0, 7)}</code>
-    </div>
+  return <section className="release-details" aria-label="Cambios de la versión">
+    <header className="release-identity">
+      <img src="/palatto-logo-small.png" alt="" width="64" height="64"/>
+      <div><h2>My Palatto</h2><p>Pedidos, caja e insumos</p></div>
+    </header>
+    <dl className="release-build">
+      <div><dt>Versión instalada</dt><dd>{__APP_VERSION__}</dd></div>
+      <div><dt>Publicada el</dt><dd><time dateTime={__APP_RELEASE_DATE__}>{releasedOn}</time></dd></div>
+    </dl>
     {groups.filter(group => group.items.length > 0).map(({ title, icon: Icon, tone, items }) => <section className="release-group" key={title}>
       <h2><span className={`settings-menu-icon ${tone}`}><Icon size={17} aria-hidden="true"/></span>{title}</h2>
       <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>

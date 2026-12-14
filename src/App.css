@@ -2975,12 +2975,19 @@ dialog.native-dialog.dialog-large {
 .menu-product-detail-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .pickup-qr-preview { display: grid; justify-items: center; gap: 8px; text-align: center; }
 .pickup-qr-preview img { display: block; max-width: 100%; height: auto; border-radius: 12px; }
-.release-build { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: .8rem; color: var(--muted); }
-.release-build code { padding: 4px 8px; border-radius: 7px; background: var(--surface-2); color: var(--ink); font-size: .76rem; }
-.release-group { padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
-.release-group h2 { display: flex; align-items: center; gap: 8px; font-size: .98rem; }
-.release-group .settings-menu-icon { width: 30px; height: 30px; border-radius: 9px; }
-.release-group ul { display: grid; gap: 6px; margin: 0; padding-inline-start: 20px; color: var(--ink-soft); font-size: .86rem; }
+.release-details { max-width: 45rem; padding: clamp(14px, 4vw, 24px); border-radius: 20px; border: 1px solid var(--line); background: var(--surface); }
+.release-identity { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.release-identity img { flex: 0 0 auto; border-radius: 15px; }
+.release-identity h2 { font-size: 1.48rem; line-height: 1.12; }
+.release-identity p { margin-top: 4px; color: var(--muted); font-size: .84rem; }
+.release-build { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 10px 20px; padding: 12px 0; margin: 0; border-top: 1px solid var(--line); }
+.release-build dt { color: var(--muted); font-size: .77rem; }
+.release-build dd { margin: 3px 0 0; color: var(--ink); font-size: .88rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.release-group { padding: 15px 0; border-top: 1px solid var(--line); display: grid; gap: 9px; }
+.release-group:last-child { padding-bottom: 2px; }
+.release-group h2 { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
+.release-group .settings-menu-icon { width: 28px; height: 28px; border-radius: 8px; }
+.release-group ul { display: grid; gap: 6px; margin: 0; padding-inline-start: 20px; color: var(--ink-soft); font-size: .87rem; }
 .release-group li::marker { color: var(--copper-dark); }
 
 .app-main[data-page='cajas'] > :is(.balance-card, .cash-actions) { margin-bottom: 16px; }
