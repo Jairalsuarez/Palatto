@@ -2076,49 +2076,82 @@ function PaymentBreakdown({ amounts }: { amounts: Record<Method, number> }) {
 
 /* ------------------------------------------------------------------ Menú */
 
-function MenuProduct({ app, product, day, edit, remove }: {
-  app: Restaurant; product: Product; day: string; edit: () => void; remove: () => void
+function MenuProduct({ app, product, day, exiting, swipeToSoldOut, edit, remove }: {
+  app: Restaurant; product: Product; day: string; exiting: boolean;
+  swipeToSoldOut: () => void; edit: () => void; remove: () => void
 }) {
-  const swipe = useRef<{ x: number; y: number; id: number } | null>(null)
-  const card = useRef<HTMLDivElement>(null)
+  const swipe = useRef<{ x: number; y: number; id: number; threshold: number; dragging: boolean } | null>(null)
+  const suppressClick = useRef(false)
+  const row = useRef<HTMLLIElement>(null)
   const editable = canMenu(app.role)
   const soldOut = product.sold_out_on === day
   const pending = app.productAvailabilityPending(product.id)
-  const canSwipe = editable && product.active && !pending && !soldOut
-  function resetSwipe() {
-    swipe.current = null
-    card.current?.classList.remove('is-dragging')
-    card.current?.style.removeProperty('--menu-swipe-x')
-  }
+  const canSwipe = editable && product.active && !pending && !soldOut && !exiting
 
-  return <li className={`menu-product${canSwipe ? ' can-swipe' : ''}`}
+  function clearDrag() {
+    row.current?.classList.remove('is-dragging', 'is-armed')
+    row.current?.style.removeProperty('--menu-swipe-x')
+    row.current?.style.removeProperty('--menu-swipe-progress')
+  }
+  function cancelSwipe() {
+    if (!swipe.current) return
+    swipe.current = null
+    clearDrag()
+  }
+  useEffect(() => {
+    if (!exiting) clearDrag()
+  }, [exiting])
+
+  return <li ref={row} className={`menu-product${canSwipe ? ' can-swipe' : ''}${exiting ? ' is-exiting' : ''}`}
+    onClickCapture={event => {
+      if (!suppressClick.current || event.detail === 0) return
+      suppressClick.current = false
+      event.preventDefault()
+      event.stopPropagation()
+    }}
+    onDragStart={event => { if (canSwipe) event.preventDefault() }}
     onPointerDown={event => {
-      if (!canSwipe || event.pointerType !== 'touch' || (event.target as HTMLElement).closest('button')) return
-      swipe.current = { x: event.clientX, y: event.clientY, id: event.pointerId }
+      if (!canSwipe || !event.isPrimary || event.button !== 0) return
+      suppressClick.current = false
+      swipe.current = {
+        x: event.clientX, y: event.clientY, id: event.pointerId, dragging: false,
+        threshold: Math.max(56, Math.min(90, event.currentTarget.clientWidth * .24)),
+      }
     }}
     onPointerMove={event => {
       const start = swipe.current
       if (!start || start.id !== event.pointerId) return
-      const x = event.clientX - start.x
-      const y = Math.abs(event.clientY - start.y)
-      if (y > 12 && y >= Math.abs(x)) { resetSwipe(); return }
-      if (x > -10) return
-      if (!event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.setPointerCapture(event.pointerId)
-      card.current?.classList.add('is-dragging')
-      card.current?.style.setProperty('--menu-swipe-x', `${Math.max(-118, x)}px`)
+      const distance = start.x - event.clientX
+      const vertical = Math.abs(event.clientY - start.y)
+      if (!start.dragging) {
+        if ((vertical > 10 && vertical >= Math.abs(distance)) || distance < -10) { cancelSwipe(); return }
+        if (distance < 9 || distance < vertical * 1.2) return
+        start.dragging = true
+        suppressClick.current = true
+        // Touch pointers already have implicit capture on the pressed element.
+        if (event.pointerType === 'mouse') event.currentTarget.setPointerCapture(event.pointerId)
+      }
+      const progress = Math.max(0, Math.min(1, distance / start.threshold))
+      event.currentTarget.classList.add('is-dragging')
+      event.currentTarget.classList.toggle('is-armed', distance >= start.threshold)
+      event.currentTarget.style.setProperty('--menu-swipe-progress', String(progress))
+      event.currentTarget.style.setProperty('--menu-swipe-x', `-${Math.max(0, Math.min(event.currentTarget.clientWidth, distance))}px`)
     }}
     onPointerUp={event => {
       const start = swipe.current
       if (!start || start.id !== event.pointerId) return
-      resetSwipe()
-      const distance = start.x - event.clientX
-      if (canSwipe && distance >= 76 && distance > Math.abs(event.clientY - start.y) * 1.5) {
-        void app.setProductSoldOut(product.id, true)
-      }
+      if (!canSwipe || !start.dragging || start.x - event.clientX < start.threshold) { cancelSwipe(); return }
+      swipe.current = null
+      event.currentTarget.classList.remove('is-dragging')
+      swipeToSoldOut()
     }}
-    onPointerCancel={resetSwipe} onLostPointerCapture={resetSwipe}>
-    {canSwipe && <span className="menu-swipe-hint" aria-hidden="true"><Minus size={18}/>Agotar</span>}
-    <div ref={card} className={`menu-row ${product.active ? '' : 'is-hidden'}`}>
+    onPointerCancel={cancelSwipe}
+    onLostPointerCapture={event => { if (event.target === event.currentTarget) cancelSwipe() }}
+    onPointerLeave={event => { if (event.pointerType === 'mouse' && !swipe.current?.dragging) cancelSwipe() }}>
+    {(canSwipe || exiting) && <span className="menu-swipe-hint" aria-hidden="true">
+      <Minus size={18}/><span className="menu-swipe-label">Agotar</span><span className="menu-swipe-armed-label">Soltar para agotar</span>
+    </span>}
+    <div className={`menu-row ${product.active ? '' : 'is-hidden'}`}>
       <ProductPhoto app={app} product={product}/>
       <div className="menu-info">
         <strong>{product.name}</strong>
@@ -2127,7 +2160,7 @@ function MenuProduct({ app, product, day, edit, remove }: {
       </div>
       <b className="menu-price">{money(product.price)}</b>
       {editable ? <div className="menu-actions">
-        {product.active && <button type="button" className="btn btn-ghost btn-sm" disabled={pending} onClick={() => void app.setProductSoldOut(product.id, !soldOut)}>
+        {product.active && <button type="button" className="btn btn-ghost btn-sm" disabled={pending || exiting} onClick={() => void app.setProductSoldOut(product.id, !soldOut)}>
           {soldOut ? 'Habilitar hoy' : 'Agotar por hoy'}
         </button>}
         <button className="icon-button" aria-label={`Editar ${product.name}`} onClick={edit}><Pencil size={17}/></button>
@@ -2141,9 +2174,37 @@ function Menu({ app }: { app: Restaurant }) {
   const [editing, setEditing] = useState<Product | null>(null)
   const [deleting, setDeleting] = useState<Product | null>(null)
   const [search, setSearch] = useState('')
+  const [exiting, setExiting] = useState<string[]>([])
+  const exitTimers = useRef(new Map<string, number>())
   const blank: Product = { id: '', name: '', price: 0, business: 'palatto', category: 'General', active: true, is_drink: false }
   const products = app.data.products.filter(product => product.name.toLowerCase().includes(search.trim().toLowerCase()))
   const day = dayKey(new Date())
+  const soldOut = products.filter(product => product.active && product.sold_out_on === day && !exiting.includes(product.id))
+  const soldOutIds = new Set(soldOut.map(product => product.id))
+  const menuProducts = products.filter(product => !soldOutIds.has(product.id))
+  useEffect(() => {
+    const timers = exitTimers.current
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer)
+      timers.clear()
+    }
+  }, [])
+
+  function swipeToSoldOut(id: string) {
+    if (exitTimers.current.has(id)) return
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setExiting(current => [...current, id])
+      exitTimers.current.set(id, window.setTimeout(() => {
+        exitTimers.current.delete(id)
+        setExiting(current => current.filter(entry => entry !== id))
+      }, 220))
+    }
+    void app.setProductSoldOut(id, true)
+  }
+  function renderProduct(product: Product) {
+    return <MenuProduct key={product.id} app={app} product={product} day={day} exiting={exiting.includes(product.id)}
+      swipeToSoldOut={() => swipeToSoldOut(product.id)} edit={() => setEditing(product)} remove={() => setDeleting(product)}/>
+  }
 
   return <>
     <div className="page-head">
@@ -2160,10 +2221,14 @@ function Menu({ app }: { app: Restaurant }) {
       ? <Empty title={search ? 'No encontramos ese producto' : 'Tu menú está vacío'} action={!search && canMenu(app.role) ? <button className="btn btn-primary" onClick={() => setEditing(blank)}><Plus size={18}/>Agregar producto</button> : undefined}>
           {search ? 'Prueba con otro nombre.' : 'Agrega los productos y sus precios.'}
         </Empty>
-      : <ul className="menu-list">
-          {products.map(product => <MenuProduct key={product.id} app={app} product={product} day={day}
-            edit={() => setEditing(product)} remove={() => setDeleting(product)}/>)}
-        </ul>}
+      : <>
+          {canMenu(app.role) && menuProducts.some(product => product.active) && <p className="menu-swipe-instruction"><ArrowDownLeft size={15} aria-hidden="true"/>Desliza hacia la izquierda para agotar.</p>}
+          {menuProducts.length > 0 && <ul className="menu-list">{menuProducts.map(renderProduct)}</ul>}
+          {soldOut.length > 0 && <section className="menu-sold-out" aria-labelledby="menu-sold-out-heading">
+            <h2 id="menu-sold-out-heading">Agotados por hoy</h2>
+            <ul className="menu-list">{soldOut.map(renderProduct)}</ul>
+          </section>}
+        </>}
 
     {editing && <ProductForm key={editing.id} app={app} product={editing} close={() => setEditing(null)}/>}
 
