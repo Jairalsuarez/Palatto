@@ -11,6 +11,7 @@ type Snapshot = {
   pausedAt: string | null
   expiresAt: string
   takeaway: boolean
+  requiresKitchenConfirmation?: boolean
   amountDue: number
   paid: boolean
   items: { name: string; quantity: number }[] | null
@@ -65,28 +66,26 @@ export function PickupTracking({ token }: { token: string }) {
   const seconds = snapshot?.readyAt && snapshot.status === 'preparing'
     ? Math.max(0, Math.ceil((Date.parse(snapshot.readyAt) - (snapshot.pausedAt ? Date.parse(snapshot.pausedAt) : now)) / 1000)) : null
   const status = snapshot?.status
+  const waitingForKitchen = status === 'preparing' && (snapshot?.requiresKitchenConfirmation ?? snapshot?.takeaway)
   const clockLabel = status === 'ready' ? '00:00' : seconds === null ? null
     : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
   const clockDescription = status === 'ready' ? 'Preparación terminada'
     : snapshot?.pausedAt ? 'Tiempo pausado' : 'Tiempo restante'
-  const estimatedTimeReached = seconds === 0 && !snapshot?.pausedAt
   useEffect(() => {
-    if (choice !== 'enabled' || !status || status === 'delivered' || !('Notification' in window) || Notification.permission !== 'granted') return
-    if (status !== 'ready' && !estimatedTimeReached) return
+    if (choice !== 'enabled' || status !== 'ready' || !('Notification' in window) || Notification.permission !== 'granted') return
     if (!navigator.serviceWorker) return
-    const ready = status === 'ready'
-    const tag = 'palatto-pickup-' + token + (ready ? '-ready' : '-estimate')
-    const version = ready ? snapshot?.readyRemindedAt || '1' : '1'
+    const tag = 'palatto-pickup-' + token + '-ready'
+    const version = `${snapshot?.readyAt ?? ''}:${snapshot?.readyRemindedAt ?? ''}`
     if (sessionStorage.getItem(tag) === version) return
     sessionStorage.setItem(tag, version)
     void navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(registration =>
-      registration.showNotification(ready ? 'Tu pedido está listo' : 'Se cumplió el tiempo estimado', {
-        body: ready ? 'Ya puedes pasar a retirarlo en Palatto.' : 'Consulta el seguimiento para confirmar si ya puedes retirarlo.',
+      registration.showNotification('Tu pedido está listo', {
+        body: (snapshot?.requiresKitchenConfirmation ?? snapshot?.takeaway) ? 'Ya puedes pasar a retirarlo en Palatto.' : 'Tu pedido está listo para servir.',
         tag,
         data: { url: window.location.href },
       }),
     ).catch(() => sessionStorage.removeItem(tag))
-  }, [choice, estimatedTimeReached, snapshot?.readyRemindedAt, status, token])
+  }, [choice, snapshot?.readyAt, snapshot?.readyRemindedAt, snapshot?.requiresKitchenConfirmation, snapshot?.takeaway, status, token])
 
   if (choice === null) return <main className="pickup-tracking stack">
     <section className="settings-card stack pickup-permission">
@@ -124,7 +123,7 @@ export function PickupTracking({ token }: { token: string }) {
     {snapshot && <article className={snapshot.paid ? 'order-card paid pickup-customer-card' : 'order-card pickup-customer-card'}>
       <div className="order-top">
         <span className={snapshot.status === 'ready' ? 'chip chip-done' : 'chip chip-live'}>
-          <i aria-hidden="true"/>{snapshot.status === 'ready' ? snapshot.takeaway ? 'Listo para retirar' : 'Listo para servir' : 'En preparación'}
+          <i aria-hidden="true"/>{snapshot.status === 'ready' ? (snapshot.requiresKitchenConfirmation ?? snapshot.takeaway) ? 'Listo para retirar' : 'Listo para servir' : 'En preparación'}
         </span>
         <span className="pickup-customer-clock">
           <Clock size={18} aria-hidden="true"/>
@@ -132,6 +131,7 @@ export function PickupTracking({ token }: { token: string }) {
         </span>
       </div>
       {snapshot.pausedAt && <p className="order-meta" role="status">Tiempo pausado · Esperando a cocina</p>}
+      {waitingForKitchen && <p className="order-meta">Espera a que el cocinero confirme que tu pedido está listo.</p>}
       <div className="order-meta pickup-ticket-heading"><Package size={15} aria-hidden="true"/>{snapshot.takeaway ? 'Para llevar' : 'Para servir'}</div>
       <ul className="pickup-customer-items" aria-label="Productos">
         {snapshot.items?.map((item, index) => <li key={index}><Receipt size={15} aria-hidden="true"/><span>{item.quantity} × {item.name}</span></li>)}

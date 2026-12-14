@@ -2,7 +2,7 @@ import { correctedOrderPayments, dayKey, historyGroup, historyGroupLabel, isOrde
 import { Fragment } from 'react'
 import { Banknote, Bell, CheckCheck, ChevronRight, Download, Image as ImageIcon, PackageCheck, Timer, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { displayNumber, displayNumericText, itemIsDrink, money, orderService, orderTotal } from './lib/domain'
+import { displayNumber, displayNumericText, itemIsDrink, money, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal } from './lib/domain'
 import type { Audit, Method, Movement, Order, OrderPayment, Profile } from './lib/domain'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
@@ -94,7 +94,10 @@ export function OrderList({
       const separator = (completed || historyGrouping) && (index === 0 || dateKey(orders[index - 1]) !== dateKey(order))
       const summary = order.items.map(item => `${displayNumber(item.quantity)} × ${item.name}`).join(' · ')
       const payable = !order.paid && canPay
-      const kitchenReady = order.status === 'completado' || !order.items.some(item => !itemIsDrink(item))
+      const pickup = orderHasPickup(order)
+      const ready = orderKitchenReady(order)
+      const finalized = orderFinalized(order)
+      const kitchenReady = ready || (!pickup && !order.items.some(item => !itemIsDrink(item)))
       const split = payments.filter(payment => payment.order_id === order.id)
       const splitPaid = split.reduce((sum, payment) => sum + payment.amount, 0)
       const orderValue = orderTotal(order)
@@ -141,8 +144,8 @@ export function OrderList({
           <span className="order-top">
             {receiptEntries.length > 0 && <ImageIcon size={14} className="order-photo-indicator" aria-label="Tiene foto"/>}
             <span className="order-number">#{number(order.number)}</span>
-            <span className={`chip ${order.delivered_at || order.status === 'completado' ? 'chip-done' : 'chip-live'}`}>
-              <i aria-hidden="true"/>{order.delivered_at ? 'Entregado' : order.status === 'completado' ? 'Listo' : order.paid ? 'Pagado' : 'En proceso'}
+            <span className={`chip ${finalized || ready ? 'chip-done' : 'chip-live'}`}>
+              <i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : ready ? 'Listo' : order.paid ? 'Pagado' : 'En proceso'}
             </span>
             {!order.delivered_at && (order.prep_paused_at || pendingPickupOrders?.has(order.id)) && <span className="order-pickup-request">
               <Bell size={13} aria-hidden="true"/>Solicitando cambios
@@ -186,8 +189,8 @@ export function OrderList({
             </button>}
           </div>
           {!order.delivered_at && (canPay || markReady) && <div className="order-foot-actions">
-            {!order.delivered_at && !kitchenReady && order.accepted_at && markReady && <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(order.prep_paused_at)} onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
-            {!order.delivered_at && order.paid && canPay && deliver && <button type="button" className="btn btn-primary btn-sm" title="Entregar pedido" onClick={() => deliver(order)}><PackageCheck size={16} aria-hidden={true}/>Entregar</button>}
+            {!order.delivered_at && !kitchenReady && (order.accepted_at || pickup) && markReady && <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(order.prep_paused_at)} onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
+            {pickup && !order.delivered_at && order.paid && canPay && deliver && <button type="button" className="btn btn-primary btn-sm" title="Entregar pedido" onClick={() => deliver(order)}><PackageCheck size={16} aria-hidden={true}/>Entregar</button>}
             {payable && <button type="button" className="btn btn-money btn-sm order-pay-action" onClick={() => pay(order)}>
               <Banknote size={17} aria-hidden="true"/>Cobrar
             </button>}

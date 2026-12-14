@@ -59,6 +59,18 @@ export function splitTotal(items: Item[], amount: number) {
 }
 export function orderSplit(order: Order) { return splitTotal(order.items, orderTotal(order)) }
 
+export function orderHasPickup(order: Order): boolean {
+  return Boolean(order.takeaway || order.items.some(item => (item.takeaway_quantity ?? 0) > 0))
+}
+
+export function orderKitchenReady(order: Order): boolean {
+  return order.status === 'completado' && !(order.auto_ready_at && orderHasPickup(order) && !order.delivered_at)
+}
+
+export function orderFinalized(order: Order): boolean {
+  return Boolean(order.delivered_at || (order.paid && orderKitchenReady(order) && !orderHasPickup(order)))
+}
+
 export function orderService(order: Order): string {
   const quantity = order.items.reduce((sum, item) => sum + item.quantity, 0)
   const takeaway = order.items.reduce((sum, item) => sum + Math.min(item.quantity, item.takeaway_quantity || 0), 0)

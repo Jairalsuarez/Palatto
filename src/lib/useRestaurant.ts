@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase';
-import { canCash, canEdit, canMenu, canTakeOrders, orderTotal, total, validatePayment } from './domain';
+import { canCash, canEdit, canMenu, canTakeOrders, orderHasPickup, orderTotal, total, validatePayment } from './domain';
 import type { Business, CashAccount, Data, Item, Method, Movement, MovementKind, Order, Product, Profile, Role } from './domain';
 import { notifyActivity } from './push';
 import type { PushActivity, PushDetails } from './push';
@@ -337,6 +337,7 @@ export function useRestaurant() {
     }
     function applySavedPayment(order: Order, amount: number, cash: number, transfer: number, receipt: string | null, deliver: boolean) {
         const savedAt = new Date().toISOString();
+        const closed = deliver || (!orderHasPickup(order) && (order.status === 'completado' || !order.ready_at));
         setData(current => {
             if (current.orders.some(existing => existing.id === order.id && existing.version > order.version)) return current;
             const updated: Order = {
@@ -345,8 +346,8 @@ export function useRestaurant() {
                 mixed_payment: cash > 0 && transfer > 0,
                 receipt: transfer > 0 ? receipt : null,
                 adjustment: amount - orderTotal({ ...order, adjustment: 0 }),
-                status: deliver ? 'completado' : order.status,
-                delivered_at: deliver ? savedAt : order.delivered_at,
+                status: closed ? 'completado' : order.status,
+                delivered_at: closed ? savedAt : order.delivered_at,
             };
             return { ...current, orders: applyOrderChanges(current.orders, [{ id: order.id, order: updated }]) };
         });
@@ -535,10 +536,17 @@ export function useRestaurant() {
             setData(current => ({
                 ...current,
                 orders: current.orders.map(candidate => candidate.id === order.id && candidate.version === order.version
-                    ? { ...candidate, status: 'completado', ready_at: readyAt, version: candidate.version + 1 }
+                    ? { ...candidate, status: 'completado', ready_at: readyAt, auto_ready_at: null,
+                        delivered_at: candidate.paid && !orderHasPickup(candidate) ? readyAt : candidate.delivered_at,
+                        version: candidate.version + 1 }
                     : candidate),
             }));
         }, 'Pedido marcado como listo.'),
+        extendKitchenQueue: (order: Order, minutes: number) => run(async () => {
+            const rows = await rpc('extend_kitchen_queue', { p_id: order.id, p_version: order.version, p_minutes: minutes }) as Order[];
+            const changes = rows.map(updated => ({ id: updated.id, order: updated }));
+            setData(current => ({ ...current, orders: applyOrderChanges(current.orders, changes) }));
+        }, 'Tiempo actualizado para el pedido y la cola.'),
         saveOrder: async (customer: string, notes: string, items: Item[], order?: Order, takeaway = false, prepMinutes?: number, requirePickupCode = false, correction?: { reason: string; amount: number; method: Method | null; receipt: string | null }) => {
             let savedId = order?.id || '';
             let updatedOrder: Order | null = null;
