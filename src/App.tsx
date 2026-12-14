@@ -7,8 +7,8 @@ import { Fragment } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   ArrowLeftRight, ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, CalendarDays, Check, CheckCheck,
-  ChevronLeft, ClipboardList, Coffee, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
-  Eye, EyeOff, ListFilter, Pencil, Plus, Power, QrCode, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Trash2, Users, X, WalletCards, Image as ImageIcon,
+  ChevronLeft, ChevronRight, ClipboardList, Coffee, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
+  Eye, EyeOff, ListFilter, Pencil, Plus, Power, QrCode, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Sparkles, Trash2, Users, Wrench, X, Zap, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
@@ -24,6 +24,7 @@ import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
 import { PaymentMethodIcon, PaymentMethodTag } from './PaymentMethodTag'
 import { WhatsAppIcon } from './WhatsAppIcon'
+import { releaseNotes } from './releaseNotes'
 
 const Reports = lazy(() => import('./Reports').then(module => ({ default: module.Reports })))
 const Inventory = lazy(() => import('./Inventory').then(module => ({ default: module.Inventory })))
@@ -2076,9 +2077,9 @@ function PaymentBreakdown({ amounts }: { amounts: Record<Method, number> }) {
 
 /* ------------------------------------------------------------------ Menú */
 
-function MenuProduct({ app, product, day, exiting, swipeToSoldOut, edit, remove }: {
+function MenuProduct({ app, product, day, exiting, swipeToSoldOut, open }: {
   app: Restaurant; product: Product; day: string; exiting: boolean;
-  swipeToSoldOut: () => void; edit: () => void; remove: () => void
+  swipeToSoldOut: () => void; open: () => void
 }) {
   const swipe = useRef<{ x: number; y: number; id: number; threshold: number; dragging: boolean } | null>(null)
   const suppressClick = useRef(false)
@@ -2151,34 +2152,36 @@ function MenuProduct({ app, product, day, exiting, swipeToSoldOut, edit, remove 
     {(canSwipe || exiting) && <span className="menu-swipe-hint" aria-hidden="true">
       <Minus size={18}/><span className="menu-swipe-label">Agotar</span><span className="menu-swipe-armed-label">Soltar para agotar</span>
     </span>}
-    <div className={`menu-row ${product.active ? '' : 'is-hidden'}`}>
+    <button type="button" className={`menu-row ${product.active ? '' : 'is-hidden'}`}
+      aria-label={`Ver detalles de ${product.name}`} aria-haspopup="dialog"
+      aria-keyshortcuts={canSwipe ? 'ArrowLeft' : undefined} disabled={exiting} onClick={open}
+      onKeyDown={event => {
+        if (event.key !== 'ArrowLeft' || event.repeat || !canSwipe) return
+        event.preventDefault()
+        swipeToSoldOut()
+      }}>
       <ProductPhoto app={app} product={product}/>
-      <div className="menu-info">
+      <span className="menu-info">
         <strong>{product.name}</strong>
-        <small>{product.is_drink ? 'Agua o cola' : 'Comida'}{product.takeaway_fee ? ` · +${money(product.takeaway_fee)} para llevar` : ''}</small>
-        {soldOut && <small className="chip">Agotado por hoy</small>}
-      </div>
+        <small>{soldOut ? 'Agotado por hoy' : !product.active ? 'Oculto' : product.is_drink ? 'Agua o cola' : 'Comida'}{!soldOut && product.active && product.takeaway_fee ? ` · +${money(product.takeaway_fee)} para llevar` : ''}</small>
+      </span>
       <b className="menu-price">{money(product.price)}</b>
-      {editable ? <div className="menu-actions">
-        {product.active && <button type="button" className="btn btn-ghost btn-sm" disabled={pending || exiting} onClick={() => void app.setProductSoldOut(product.id, !soldOut)}>
-          {soldOut ? 'Habilitar hoy' : 'Agotar por hoy'}
-        </button>}
-        <button className="icon-button" aria-label={`Editar ${product.name}`} onClick={edit}><Pencil size={17}/></button>
-        <button className="icon-button danger" aria-label={`Eliminar ${product.name}`} onClick={remove}><Trash2 size={17}/></button>
-      </div> : <span className={`chip ${product.active ? 'chip-on' : 'chip-off'}`}><i/>{product.active ? 'Activo' : 'Oculto'}</span>}
-    </div>
+      <ChevronRight className="menu-row-chevron" size={17} aria-hidden="true"/>
+    </button>
   </li>
 }
 
 function Menu({ app }: { app: Restaurant }) {
   const [editing, setEditing] = useState<Product | null>(null)
   const [deleting, setDeleting] = useState<Product | null>(null)
+  const [productDetailId, setProductDetailId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [exiting, setExiting] = useState<string[]>([])
   const exitTimers = useRef(new Map<string, number>())
   const blank: Product = { id: '', name: '', price: 0, business: 'palatto', category: 'General', active: true, is_drink: false }
   const products = app.data.products.filter(product => product.name.toLowerCase().includes(search.trim().toLowerCase()))
   const day = dayKey(new Date())
+  const productDetail = app.data.products.find(product => product.id === productDetailId)
   const soldOut = products.filter(product => product.active && product.sold_out_on === day && !exiting.includes(product.id))
   const soldOutIds = new Set(soldOut.map(product => product.id))
   const menuProducts = products.filter(product => !soldOutIds.has(product.id))
@@ -2203,7 +2206,7 @@ function Menu({ app }: { app: Restaurant }) {
   }
   function renderProduct(product: Product) {
     return <MenuProduct key={product.id} app={app} product={product} day={day} exiting={exiting.includes(product.id)}
-      swipeToSoldOut={() => swipeToSoldOut(product.id)} edit={() => setEditing(product)} remove={() => setDeleting(product)}/>
+      swipeToSoldOut={() => swipeToSoldOut(product.id)} open={() => setProductDetailId(product.id)}/>
   }
 
   return <>
@@ -2230,6 +2233,24 @@ function Menu({ app }: { app: Restaurant }) {
           </section>}
         </>}
 
+    {productDetail && !editing && !deleting && <Modal title="Detalle del producto" close={() => setProductDetailId(null)}>
+      <div className="form-stack">
+        <div className="menu-product-detail">
+          <ProductPhoto app={app} product={productDetail}/>
+          <div><strong>{productDetail.name}</strong><span>{productDetail.is_drink ? 'Agua o cola' : 'Comida'} · {productDetail.sold_out_on === day ? 'Agotado por hoy' : productDetail.active ? 'Disponible' : 'Oculto'}</span></div>
+        </div>
+        <div className="detail-total"><span>Precio</span><strong>{money(productDetail.price)}</strong></div>
+        {!!productDetail.takeaway_fee && <div className="detail-total"><span>Recargo para llevar</span><strong>{money(productDetail.takeaway_fee)}</strong></div>}
+        {canMenu(app.role) && <>
+          {productDetail.active && productDetail.sold_out_on === day && <button type="button" className="btn btn-primary btn-block"
+            disabled={app.productAvailabilityPending(productDetail.id)} onClick={() => void app.setProductSoldOut(productDetail.id, false)}>Habilitar hoy</button>}
+          <div className="menu-product-detail-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setEditing(productDetail)}><Pencil size={17}/>Editar</button>
+            <button type="button" className="btn btn-danger-ghost" onClick={() => setDeleting(productDetail)}><Trash2 size={17}/>Eliminar</button>
+          </div>
+        </>}
+      </div>
+    </Modal>}
     {editing && <ProductForm key={editing.id} app={app} product={editing} close={() => setEditing(null)}/>}
 
     {deleting && <Modal title="Eliminar producto" close={() => setDeleting(null)}>
@@ -2239,7 +2260,7 @@ function Menu({ app }: { app: Restaurant }) {
           <div><strong>{deleting.name}</strong><p>Dejará de aparecer en el menú. Los pedidos anteriores conservan su nombre y precio.</p></div>
         </div>
         {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-        <button className="btn btn-danger btn-block btn-lg" disabled={app.busy} onClick={async () => { if (await app.deleteProduct(deleting)) setDeleting(null) }}>
+        <button className="btn btn-danger btn-block btn-lg" disabled={app.busy} onClick={async () => { if (await app.deleteProduct(deleting)) { setDeleting(null); setProductDetailId(null) } }}>
           <Trash2 size={18}/>{app.busy ? 'Eliminando…' : 'Sí, eliminar producto'}
         </button>
         <button className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => setDeleting(null)}>Volver</button>
@@ -2529,7 +2550,7 @@ function ProfilePhotoCropper({ app, file, close, onSaved }: { app: Restaurant; f
 
 
 function AccountPage({ app, installPrompt, installed, navigate, appearance, onAppearanceChange, onInstall }: { app: Restaurant; installPrompt: Event | null; installed: boolean; navigate: (page: Page) => void; appearance: { theme: string; accent: string }; onAppearanceChange: (key: 'theme' | 'accent', value: string) => void; onInstall: () => void }) {
-  const [section, setSection] = useState<'inicio' | 'seguridad' | 'notificaciones' | 'instalar' | 'personalizacion' | 'parche'>('inicio')
+  const [section, setSection] = useState<'inicio' | 'seguridad' | 'notificaciones' | 'instalar' | 'personalizacion' | 'version'>('inicio')
   const [passwordOpen, setPasswordOpen] = useState(false)
   const [nameEditing, setNameEditing] = useState(false)
   const [profileName, setProfileName] = useState(app.profile!.name)
@@ -2598,14 +2619,13 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
     } catch (error) { setPushMessage(error instanceof Error ? error.message : 'No se pudieron actualizar las notificaciones.') }
     finally { setPushBusy(false) }
   }
-  const patchTitle = 'Parche 1.inc'
-  const sectionTitles = { seguridad: 'Seguridad', notificaciones: 'Notificaciones', instalar: 'Instalar Palatto', personalizacion: 'Personalización', parche: patchTitle } as const
+  const sectionTitles = { seguridad: 'Seguridad', notificaciones: 'Notificaciones', instalar: 'Instalar Palatto', personalizacion: 'Personalización', version: 'Detalles de la última actualización' } as const
   const settingItems = [
     { id: 'seguridad' as const, title: 'Seguridad', description: 'Contraseña y acceso a tu cuenta', icon: ShieldCheck, tone: 'green' },
     { id: 'notificaciones' as const, title: 'Notificaciones', description: pushEnabled ? 'Avisos activados en este dispositivo' : 'Configura los avisos de Palatto', icon: Bell, tone: 'orange' },
     { id: 'instalar' as const, title: 'Instalar aplicación', description: installed ? 'Palatto está instalada' : 'Acceso directo desde tu pantalla de inicio', icon: Download, tone: 'blue' },
     { id: 'personalizacion' as const, title: 'Personalización', description: 'Tema y color de la aplicación', icon: Pencil, tone: 'purple' },
-    { id: 'parche' as const, title: 'Ver parche 1.inc', description: 'Cambios de la versión instalada', icon: ClipboardList, tone: 'blue' },
+    { id: 'version' as const, title: 'Detalles de la versión', description: 'Novedades, correcciones y optimizaciones', icon: ClipboardList, tone: 'blue' },
   ]
   return <div className="settings-page profile-page">
     <div className="page-head settings-heading">{section !== 'inicio' && <button className="btn btn-ghost btn-sm settings-back" type="button" onClick={() => setSection('inicio')}><ChevronLeft size={18}/>Ajustes</button>}<div><h1>{section === 'inicio' ? 'Ajustes' : sectionTitles[section]}</h1>{section === 'inicio' && <p>Tu cuenta y preferencias de Palatto</p>}</div></div>
@@ -2676,14 +2696,26 @@ function AccountPage({ app, installPrompt, installed, navigate, appearance, onAp
       <fieldset className="appearance-field"><legend>Tema</legend><div className="appearance-options">{[['system','Sistema'],['light','Claro'],['dark','Oscuro']].map(([value,label]) => <button key={value} type="button" className={`appearance-choice ${appearance.theme === value ? 'selected' : ''}`} aria-pressed={appearance.theme === value} onClick={() => onAppearanceChange('theme', value)}><span className={`theme-preview ${value}`} aria-hidden="true"><i/><i/><i/></span><strong>{label}</strong>{appearance.theme === value && <Check size={16}/>}</button>)}</div></fieldset>
       <fieldset className="appearance-field"><legend>Color de acento</legend><div className="accent-options">{[['copper','Cobre'],['green','Verde'],['blue','Azul'],['plum','Ciruela'],['rose','Rosa'],['teal','Turquesa'],['slate','Grafito'],['gold','Dorado']].map(([value,label]) => <button key={value} type="button" className={`accent-choice accent-${value} ${appearance.accent === value ? 'selected' : ''}`} aria-pressed={appearance.accent === value} onClick={() => onAppearanceChange('accent', value)}><i aria-hidden="true"/><span>{label}</span>{appearance.accent === value && <Check size={15}/>}</button>)}</div></fieldset>
     </section>}
-    {section === 'parche' && <section className="settings-card">
-      <ul className="patch-notes" aria-label="Cambios de la versión">
-        <li><strong>Detalles del pedido</strong><p>Cobrar, dividir la cuenta y aumentar el tiempo aparecen arriba. El QR está al final y el código se consulta en la lista de pedidos.</p></li>
-        <li><strong>Tiempo de cocina</strong><p>Agrega 5, 10 o 15 minutos con un toque, o elige una cantidad personalizada.</p></li>
-        <li><strong>Disponibilidad del menú</strong><p>Toca Agotar por hoy o desliza un producto hacia la izquierda. El cambio aparece al instante.</p></li>
-      </ul>
-    </section>}
+    {section === 'version' && <ReleaseDetails/>}
   </div>
+}
+
+function ReleaseDetails() {
+  const groups = [
+    { title: 'Novedades', icon: Sparkles, tone: 'blue', items: releaseNotes.features },
+    { title: 'Correcciones', icon: Wrench, tone: 'orange', items: releaseNotes.fixes },
+    { title: 'Optimizaciones', icon: Zap, tone: 'green', items: releaseNotes.optimizations },
+  ]
+  return <section className="settings-card release-details" aria-label="Cambios de la versión">
+    <div className="release-build">
+      <span>Versión instalada</span>
+      <code>{__APP_BUILD_ID__.startsWith('local-') ? 'Vista previa' : __APP_BUILD_ID__.slice(0, 7)}</code>
+    </div>
+    {groups.filter(group => group.items.length > 0).map(({ title, icon: Icon, tone, items }) => <section className="release-group" key={title}>
+      <h2><span className={`settings-menu-icon ${tone}`}><Icon size={17} aria-hidden="true"/></span>{title}</h2>
+      <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>
+    </section>)}
+  </section>
 }
 
 function decodeVapidKey(key: string) {

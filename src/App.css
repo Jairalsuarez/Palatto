@@ -2951,28 +2951,37 @@ dialog.native-dialog.dialog-large {
 }
 .app-main[data-page='menu'] .menu-row {
   display: grid;
-  grid-template-columns: 54px minmax(0, 1fr) auto auto;
-  gap: 10px;
-  padding: 12px;
+  grid-template-columns: 42px minmax(0, 1fr) auto 17px;
+  gap: 8px;
+  width: 100%;
+  min-height: 58px;
+  padding: 7px 10px;
   border: 1px solid var(--line);
   border-radius: 15px;
   background: var(--surface);
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
 }
-.app-main[data-page='menu'] .menu-row .product-photo { width: 54px; height: 54px; }
+.app-main[data-page='menu'] .menu-row:focus-visible { outline: 2px solid var(--copper); outline-offset: -2px; }
+.app-main[data-page='menu'] .menu-row .product-photo { width: 42px; height: 42px; border-radius: 11px; }
+.menu-row-chevron { color: var(--muted); }
 .app-main[data-page='menu'] .menu-row.is-hidden { opacity: 1; background: var(--surface-2); }
 .app-main[data-page='menu'] .menu-info strong { overflow-wrap: anywhere; }
-.app-main[data-page='menu'] .menu-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.menu-product-detail { display: flex; align-items: center; gap: 12px; }
+.menu-product-detail .product-photo { width: 62px; height: 62px; flex: 0 0 62px; border-radius: 14px; }
+.menu-product-detail strong, .menu-product-detail > div > span { display: block; }
+.menu-product-detail > div > span { color: var(--muted); font-size: .82rem; }
+.menu-product-detail-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .pickup-qr-preview { display: grid; justify-items: center; gap: 8px; text-align: center; }
 .pickup-qr-preview img { display: block; max-width: 100%; height: auto; border-radius: 12px; }
-.app-main[data-page='menu'] .menu-actions .icon-button { width: 44px; height: 44px; }
-.patch-notes { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
-.patch-notes li + li { padding-top: 12px; border-top: 1px solid var(--line); }
-.patch-notes p { margin-top: 4px; color: var(--muted); }
-@media (max-width: 440px) {
-  .app-main[data-page='menu'] .menu-row { grid-template-columns: 50px minmax(0, 1fr) auto; gap: 5px 10px; }
-  .app-main[data-page='menu'] .menu-row .product-photo { grid-row: span 2; width: 50px; height: 50px; }
-  .app-main[data-page='menu'] .menu-row > :is(.menu-actions, .chip) { grid-column: 2 / -1; justify-self: end; }
-}
+.release-build { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: .8rem; color: var(--muted); }
+.release-build code { padding: 4px 8px; border-radius: 7px; background: var(--surface-2); color: var(--ink); font-size: .76rem; }
+.release-group { padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
+.release-group h2 { display: flex; align-items: center; gap: 8px; font-size: .98rem; }
+.release-group .settings-menu-icon { width: 30px; height: 30px; border-radius: 9px; }
+.release-group ul { display: grid; gap: 6px; margin: 0; padding-inline-start: 20px; color: var(--ink-soft); font-size: .86rem; }
+.release-group li::marker { color: var(--copper-dark); }
 
 .app-main[data-page='cajas'] > :is(.balance-card, .cash-actions) { margin-bottom: 16px; }
 .app-main[data-page='cajas'] .movement-controls { width: 100%; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
