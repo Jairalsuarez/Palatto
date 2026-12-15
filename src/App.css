@@ -2674,7 +2674,7 @@ dialog.native-dialog.dialog-large {
 .basket li { flex-wrap: wrap; }
 .order-editor-basket > li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 9.25rem;
   gap: 8px 6px;
   padding-block: 12px;
 }
@@ -2719,32 +2719,25 @@ dialog.native-dialog.dialog-large {
 .app-switch.is-on > span { transform: translateX(18px); }
 .app-switch:focus-visible { outline: 3px solid color-mix(in oklab, var(--green) 38%, transparent); outline-offset: 3px; }
 .takeaway-control {
-  grid-area: 2 / 2;
-  justify-self: end;
-  min-width: 0;
-  font-size: .74rem;
-  font-weight: 700;
-}
-.takeaway-control summary {
   display: flex;
   align-items: center;
-  justify-self: end;
+  justify-content: space-between;
+  grid-area: 2 / 2;
   gap: 5px;
   min-height: 44px;
   padding-inline: 7px;
-  list-style: none;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
   color: var(--ink-soft);
+  font-size: .74rem;
+  font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
-.takeaway-control summary::-webkit-details-marker { display: none; }
-.takeaway-control summary svg { flex: none; }
-.takeaway-control summary:hover { background: var(--surface-2); color: var(--ink); }
-.takeaway-control[open] { display: contents; }
-.takeaway-control[open] summary { grid-area: 2 / 2; }
-.takeaway-control[open] summary svg:last-child { transform: rotate(90deg); }
+.takeaway-control svg { flex: none; }
+.takeaway-control:hover { background: var(--surface-2); color: var(--ink); }
+.takeaway-control[aria-expanded="true"] svg:last-child { transform: rotate(90deg); }
 .takeaway-item-edit {
   grid-area: 3 / 1 / 4 / -1;
   display: grid;
@@ -2754,22 +2747,25 @@ dialog.native-dialog.dialog-large {
   border-radius: 12px;
   background: var(--surface-2);
 }
+.takeaway-item-edit[hidden] { display: none; }
 .takeaway-item-edit button {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2ch 15px;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px;
+  gap: 6px;
   min-height: 44px;
-  padding-inline: 10px;
+  padding-inline: 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
   color: var(--ink);
-  font-size: inherit;
-  font-weight: inherit;
+  font-size: .8rem;
+  font-weight: 700;
+  text-align: start;
+  white-space: nowrap;
 }
 .takeaway-item-edit button:not(:disabled):hover { border-color: var(--copper-dark); }
-.takeaway-item-edit strong { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
+.takeaway-item-edit strong { text-align: center; font-variant-numeric: tabular-nums; }
 
 .editor-foot-actions {
   display: grid;

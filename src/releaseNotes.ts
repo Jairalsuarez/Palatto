@@ -2,8 +2,8 @@
 export const releaseNotes = {
   features: [],
   fixes: [
-    'Pedidos nuevos con número automático y sin campo de nombre',
-    'Número confirmado al compartir un pedido para llevar',
+    'Selección para servir y llevar al bajar la cantidad',
+    'Contadores fijos al repartir unidades de un producto',
   ],
   optimizations: [],
 }

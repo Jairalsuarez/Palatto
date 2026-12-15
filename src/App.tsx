@@ -1280,8 +1280,13 @@ function SplitPayment({ app, order, payments, close, view }: { app: Restaurant; 
 
 /* ------------------------------------------------------------ Nuevo pedido */
 
+function isEntireOrderTakeaway(items: Item[]) {
+  return items.length > 0 && items.every(item => (item.takeaway_quantity ?? 0) >= item.quantity)
+}
+
 function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?: Order; back: () => void; done: () => void; pay: (order: string | Order) => void }) {
   const [picker, setPicker] = useState(false)
+  const [expandedService, setExpandedService] = useState<string | null>(null)
   const [showNotes, setShowNotes] = useState(Boolean(order?.notes))
   const [items, setItems] = useState<Item[]>(order?.items || [])
   const [notes, setNotes] = useState(order?.notes || '')
@@ -1297,7 +1302,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const [queueMinutes, setQueueMinutes] = useState(10)
   const [queueCharge, setQueueCharge] = useState(false)
 
-  const allTakeaway = items.length > 0 && items.every(item => (item.takeaway_quantity || 0) >= item.quantity)
+  const allTakeaway = isEntireOrderTakeaway(items)
   const itemsTotal = total(items)
   const takeawayFee = items.reduce((sum, item) => sum + (item.takeaway_fee || 0) * (item.takeaway_quantity || 0), 0)
   const subtotal = itemsTotal - takeawayFee
@@ -1323,12 +1328,13 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   function add(product: Product) {
     setPicker(false)
     setItems(current => {
+      const packAll = isEntireOrderTakeaway(current)
       const found = current.find(item => item.product_id === product.id)
       return found
         ? current.map(item => {
             if (item.product_id !== product.id) return item
             const quantity = Math.min(99, item.quantity + 1)
-            return { ...item, quantity, takeaway_quantity: allTakeaway ? quantity : Math.min(quantity, item.takeaway_quantity || 0) }
+            return { ...item, quantity, takeaway_quantity: packAll ? quantity : Math.min(quantity, item.takeaway_quantity || 0) }
           })
         : [...current, {
             product_id: product.id,
@@ -1336,7 +1342,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
             price: product.price,
             base_price: product.price,
             takeaway_fee: product.takeaway_fee || 0,
-            takeaway_quantity: allTakeaway ? 1 : 0,
+            takeaway_quantity: packAll ? 1 : 0,
             is_drink: Boolean(product.is_drink),
             business: product.business,
             quantity: 1,
@@ -1344,11 +1350,14 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
     })
   }
   function quantity(id: string, delta: number) {
-    setItems(current => current.map(item => {
-      if (item.product_id !== id) return item
-      const next = Math.min(99, item.quantity + delta)
-      return { ...item, quantity: next, takeaway_quantity: allTakeaway ? next : Math.min(next, item.takeaway_quantity || 0) }
-    }).filter(item => item.quantity > 0))
+    setItems(current => {
+      const packAll = isEntireOrderTakeaway(current)
+      return current.map(item => {
+        if (item.product_id !== id) return item
+        const next = Math.min(99, item.quantity + delta)
+        return { ...item, quantity: next, takeaway_quantity: packAll ? next : Math.min(next, item.takeaway_quantity || 0) }
+      }).filter(item => item.quantity > 0)
+    })
   }
   function takeaway(id: string, delta: number) {
     setItems(current => current.map(item => item.product_id === id
@@ -1419,6 +1428,8 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
                 {items.map(item => {
                   const packed = item.takeaway_quantity ?? 0
                   const serving = item.quantity - packed
+                  const serviceOpen = expandedService === item.product_id
+                  const serviceId = `order-service-${item.product_id}`
                   const service = packed === 0 ? 'Para servir' : serving === 0 ? 'Para llevar' : `${displayNumber(serving)} servir · ${displayNumber(packed)} llevar`
                   return <li key={item.product_id}>
                     <div className="basket-info"><strong>{item.name}</strong></div>
@@ -1429,22 +1440,21 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
                       <button type="button" aria-label={`Añadir uno de ${item.name}`} onClick={() => quantity(item.product_id, 1)}
                         disabled={item.quantity >= 99 || !app.data.products.find(product => product.id === item.product_id)?.active}><Plus size={16}/></button>
                     </div>
-                    <details className="takeaway-control">
-                      <summary aria-label={`Cambiar servicio de ${item.name}: ${service}`}>
-                        {packed > 0 ? <ShoppingBag size={15} aria-hidden="true"/> : <Receipt size={15} aria-hidden="true"/>}
-                        <span>{service}</span><ChevronRight size={14} aria-hidden="true"/>
-                      </summary>
-                      <div className="takeaway-item-edit" role="group" aria-label={`Repartir ${item.name}`}>
-                        <button type="button" disabled={packed === 0} onClick={() => takeaway(item.product_id, -1)}
-                          aria-label={`Pasar uno de ${item.name} a servir`}>
-                          <span>Servir <strong>{displayNumber(serving)}</strong></span><Plus size={15} aria-hidden="true"/>
-                        </button>
-                        <button type="button" disabled={serving === 0} onClick={() => takeaway(item.product_id, 1)}
-                          aria-label={`Pasar uno de ${item.name} a llevar`}>
-                          <span>Llevar <strong>{displayNumber(packed)}</strong></span><Plus size={15} aria-hidden="true"/>
-                        </button>
-                      </div>
-                    </details>
+                    <button type="button" className="takeaway-control" aria-label={`Cambiar servicio de ${item.name}: ${service}`}
+                      aria-controls={serviceId} aria-expanded={serviceOpen} onClick={() => setExpandedService(serviceOpen ? null : item.product_id)}>
+                      {packed > 0 ? <ShoppingBag size={15} aria-hidden="true"/> : <Receipt size={15} aria-hidden="true"/>}
+                      <span>{service}</span><ChevronRight size={14} aria-hidden="true"/>
+                    </button>
+                    <div id={serviceId} className="takeaway-item-edit" hidden={!serviceOpen} role="group" aria-label={`Repartir ${item.name}`}>
+                      <button type="button" disabled={packed === 0} onClick={() => takeaway(item.product_id, -1)}
+                        aria-label={`Pasar uno de ${item.name} a servir`}>
+                        <span>Servir</span><strong>{displayNumber(serving)}</strong><Plus size={15} aria-hidden="true"/>
+                      </button>
+                      <button type="button" disabled={serving === 0} onClick={() => takeaway(item.product_id, 1)}
+                        aria-label={`Pasar uno de ${item.name} a llevar`}>
+                        <span>Llevar</span><strong>{displayNumber(packed)}</strong><Plus size={15} aria-hidden="true"/>
+                      </button>
+                    </div>
                   </li>
                 })}
               </ul>
