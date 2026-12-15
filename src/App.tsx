@@ -1285,7 +1285,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const [showNotes, setShowNotes] = useState(Boolean(order?.notes))
   const [items, setItems] = useState<Item[]>(order?.items || [])
   const [notes, setNotes] = useState(order?.notes || '')
-  const [customer, setCustomer] = useState(order?.customer ?? '')
+  const [orderName, setOrderName] = useState(order?.customer ?? '')
   const [correctionReason, setCorrectionReason] = useState('')
   const [correctedAmount, setCorrectedAmount] = useState(() => order?.paid ? (orderTotal(order) / 100).toFixed(2) : '')
   const [correctionMethod, setCorrectionMethod] = useState<Method | null>(null)
@@ -1299,13 +1299,16 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
 
   const allTakeaway = items.length > 0 && items.every(item => (item.takeaway_quantity || 0) >= item.quantity)
   const itemsTotal = total(items)
+  const takeawayFee = items.reduce((sum, item) => sum + (item.takeaway_fee || 0) * (item.takeaway_quantity || 0), 0)
+  const subtotal = itemsTotal - takeawayFee
   const originalPaid = order?.paid ? orderTotal(order) : 0
   const newPaid = correctedAmount.trim() ? cents(correctedAmount) : NaN
   const delta = Number.isSafeInteger(newPaid) ? newPaid - originalPaid : 0
   const needsReceipt = delta > 0 && correctionMethod === 'transferencia'
   const validCorrection = !order?.paid || (Number.isSafeInteger(newPaid) && newPaid >= 0 && newPaid <= 100_000_000
     && correctionReason.trim().length >= 3 && (delta === 0 || (correctionMethod && correctionConfirmed && (!needsReceipt || correctionReceipt))))
-  const takeawayFee = items.reduce((sum, item) => sum + (item.takeaway_fee || 0) * (item.takeaway_quantity || 0), 0)
+  const finalTotal = order?.paid && Number.isSafeInteger(newPaid) ? newPaid : itemsTotal
+  const priceAdjustment = finalTotal - itemsTotal
   const quantityTotal = items.reduce((sum, item) => sum + item.quantity, 0)
   const nextNumber = order?.number ?? Math.max(0, ...app.data.orders.filter(item => dayKey(item.created_at) === dayKey(new Date())).map(item => item.number)) + 1
   const hasKitchenItems = items.some(item => !itemIsDrink(item))
@@ -1355,7 +1358,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
     if (!items.length) { app.setError('Añade al menos un producto.'); return }
     if (!validCorrection || app.busy) return
     const correction = order?.paid ? { amount: newPaid, reason: correctionReason, method: delta ? correctionMethod : null, receipt: needsReceipt ? correctionReceipt : null } : undefined
-    const saved = await app.saveOrder(order ? customer : 'Pedido', notes, items, order, allTakeaway, prepMinutes, false, correction)
+    const saved = await app.saveOrder(orderName.trim() || 'Pedido', notes, items, order, allTakeaway, prepMinutes, false, correction)
     if (!saved) return
     if (order?.paid) { done(); return }
     const continueFlow = () => {
@@ -1393,55 +1396,57 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   return <div className="editor">
     <header className="editor-bar">
       <button className="icon-button" onClick={back} aria-label="Volver"><ChevronLeft size={22}/></button>
-      <div><p className="eyebrow">{order ? 'Corregir' : 'Nuevo'}</p><h1>{order ? `Pedido #${number(order.number)}` : `Pedido #${number(nextNumber)}`}</h1></div>
+      <div><p className="eyebrow">{order?.paid ? 'Corregir' : order ? 'Editar' : 'Nuevo'}</p><h1>Pedido #{number(nextNumber)}</h1></div>
       <button className="btn btn-ghost btn-sm" onClick={back}>Cancelar</button>
     </header>
 
     <form className="editor-form" onSubmit={event => { event.preventDefault(); void submit(false) }}>
-      {order && <section className="editor-section"><label>Cliente<input value={customer} onChange={event => setCustomer(event.target.value)} maxLength={120} required/></label></section>}
+      <section className="editor-section"><label>Nombre del pedido<input value={orderName} onChange={event => setOrderName(event.target.value)} maxLength={120} placeholder="Pedido"/></label></section>
       <section className="editor-section">
-        <div className="section-top"><p className="field-label">Productos</p>{items.length > 0 && <span className="muted small">{displayNumber(quantityTotal)} artículos</span>}</div>
+        <div className="section-top"><p className="field-label">Productos</p>{items.length > 0 && <span className="muted small">{displayNumber(quantityTotal)} {quantityTotal === 1 ? 'artículo' : 'artículos'}</span>}</div>
         {items.length === 0
           ? <div className="add-first-hint">Aún no has agregado productos.</div>
           : <>
               <div className="takeaway-summary">
-                <span>¿Para llevar?</span>
+                <span>Todo para llevar</span>
                 <button type="button" className={`app-switch ${allTakeaway ? 'is-on' : ''}`} role="switch" aria-checked={allTakeaway} aria-label="Para llevar todo el pedido" onClick={() => setAllTakeaway(!allTakeaway)}><span/></button>
               </div>
-              <ul className="basket">
-                {items.map(item => <li key={item.product_id} className={item.takeaway_quantity ? 'has-takeaway' : ''}>
-                  <div className="basket-info">
-                    <strong>{item.name}</strong>
-                    <small>{itemIsDrink(item) ? 'Agua o cola' : 'Comida'}{item.takeaway_fee ? ` · +${money(item.takeaway_fee)} para llevar` : ''}</small>
-                  </div>
-                  <div className="stepper">
-                    <button type="button" aria-label={`Quitar uno de ${item.name}`} onClick={() => quantity(item.product_id, -1)}><Minus size={16}/></button>
-                    <span>{displayNumber(item.quantity)}</span>
-                    <button type="button" aria-label={`Añadir uno de ${item.name}`} onClick={() => quantity(item.product_id, 1)}
-                      disabled={item.quantity >= 99 || !app.data.products.find(product => product.id === item.product_id)?.active}><Plus size={16}/></button>
-                  </div>
-                  <b className="basket-price">{money(itemTotal(item))}</b>
-                  <details className="takeaway-control">
-                    <summary aria-label={`Editar servicio de ${item.name}`}>
-                      <span>{item.takeaway_quantity ? `${displayNumber(item.takeaway_quantity)}/${displayNumber(item.quantity)} llevar` : 'Servicio'}</span>
-                    </summary>
-                    <div className="takeaway-item-edit">
-                      <span>Para llevar</span>
-                      <div className="stepper stepper-sm">
-                        <button type="button" aria-label={`Quitar uno para llevar de ${item.name}`} onClick={() => takeaway(item.product_id, -1)} disabled={!item.takeaway_quantity}><Minus size={12}/></button>
-                        <span>{displayNumber(item.takeaway_quantity || 0)}</span>
-                        <button type="button" aria-label={`Añadir uno para llevar de ${item.name}`} onClick={() => takeaway(item.product_id, 1)} disabled={(item.takeaway_quantity || 0) >= item.quantity}><Plus size={12}/></button>
-                      </div>
-                      {(item.takeaway_fee || 0) > 0 && <small>+{money(item.takeaway_fee || 0)} por unidad</small>}
+              <ul className="basket order-editor-basket">
+                {items.map(item => {
+                  const packed = item.takeaway_quantity ?? 0
+                  const serving = item.quantity - packed
+                  const service = packed === 0 ? 'Para servir' : serving === 0 ? 'Para llevar' : `${displayNumber(serving)} servir · ${displayNumber(packed)} llevar`
+                  return <li key={item.product_id}>
+                    <div className="basket-info"><strong>{item.name}</strong></div>
+                    <b className="basket-price">{money(item.price * item.quantity)}</b>
+                    <div className="stepper">
+                      <button type="button" aria-label={`Quitar uno de ${item.name}`} onClick={() => quantity(item.product_id, -1)}><Minus size={16}/></button>
+                      <span>{displayNumber(item.quantity)}</span>
+                      <button type="button" aria-label={`Añadir uno de ${item.name}`} onClick={() => quantity(item.product_id, 1)}
+                        disabled={item.quantity >= 99 || !app.data.products.find(product => product.id === item.product_id)?.active}><Plus size={16}/></button>
                     </div>
-                  </details>
-                </li>)}
+                    <details className="takeaway-control">
+                      <summary aria-label={`Cambiar servicio de ${item.name}: ${service}`}>
+                        {packed > 0 ? <ShoppingBag size={15} aria-hidden="true"/> : <Receipt size={15} aria-hidden="true"/>}
+                        <span>{service}</span><ChevronRight size={14} aria-hidden="true"/>
+                      </summary>
+                      <div className="takeaway-item-edit" role="group" aria-label={`Repartir ${item.name}`}>
+                        <button type="button" disabled={packed === 0} onClick={() => takeaway(item.product_id, -1)}
+                          aria-label={`Pasar uno de ${item.name} a servir`}>
+                          <span>Servir <strong>{displayNumber(serving)}</strong></span><Plus size={15} aria-hidden="true"/>
+                        </button>
+                        <button type="button" disabled={serving === 0} onClick={() => takeaway(item.product_id, 1)}
+                          aria-label={`Pasar uno de ${item.name} a llevar`}>
+                          <span>Llevar <strong>{displayNumber(packed)}</strong></span><Plus size={15} aria-hidden="true"/>
+                        </button>
+                      </div>
+                    </details>
+                  </li>
+                })}
               </ul>
             </>}
         <button type="button" className="btn btn-ghost btn-block" onClick={() => setPicker(true)}><Plus size={18}/>Agregar producto</button>
       </section>
-
-      {takeawayFee > 0 && <p className="note-line">Incluye {money(takeawayFee)} de adicional para llevar.</p>}
 
       <section className="editor-section">
         <button type="button" className="section-toggle" aria-expanded={showNotes} onClick={() => setShowNotes(!showNotes)}>
@@ -1454,7 +1459,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
         <h2>Corrección del pedido cobrado</h2>
         <div className="split-total"><span>Cobrado hasta ahora</span><strong>{money(originalPaid)}</strong></div>
         <label>Total final del pedido ($)<input type="number" inputMode="decimal" min="0" max="1000000" step="0.01" required value={correctedAmount} onChange={event => { setCorrectedAmount(event.target.value); setCorrectionConfirmed(false) }}/></label>
-        <button type="button" className="link-button" onClick={() => { setCorrectedAmount((itemsTotal / 100).toFixed(2)); setCorrectionConfirmed(false) }}>Usar subtotal de productos · {money(itemsTotal)}</button>
+        <button type="button" className="link-button" onClick={() => { setCorrectedAmount((itemsTotal / 100).toFixed(2)); setCorrectionConfirmed(false) }}>Usar total calculado · {money(itemsTotal)}</button>
         {delta !== 0 && <>
           <div className="split-total"><span>{delta > 0 ? 'Cobro adicional' : 'Devolución'}</span><strong>{money(Math.abs(delta))}</strong></div>
           <label>Medio de {delta > 0 ? 'cobro' : 'devolución'}<select required value={correctionMethod ?? ''} onChange={event => { setCorrectionMethod((event.target.value || null) as Method | null); setCorrectionConfirmed(false) }}>
@@ -1471,7 +1476,12 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
       {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
 
       <div className="editor-foot">
-        <div><small>{order?.paid ? 'Total final' : 'Total'}</small><strong>{money(order?.paid && Number.isSafeInteger(newPaid) ? newPaid : itemsTotal)}</strong></div>
+        <dl className="editor-costs">
+          <div><dt>Subtotal</dt><dd>{money(subtotal)}</dd></div>
+          {takeawayFee > 0 && <div><dt>Recargo para llevar</dt><dd>+{money(takeawayFee)}</dd></div>}
+          {priceAdjustment !== 0 && <div><dt>Ajuste del pedido</dt><dd>{priceAdjustment > 0 ? '+' : ''}{money(priceAdjustment)}</dd></div>}
+          <div className="editor-costs-total"><dt>{order?.paid ? 'Total final' : 'Total'}</dt><dd>{money(finalTotal)}</dd></div>
+        </dl>
         <div className="editor-foot-actions">
           {!order?.paid && <button type="button" className="btn btn-money btn-lg" disabled={app.busy || !items.length} onClick={() => void submit(true)}>
             {app.busy ? 'Guardando…' : 'Cobrar ahora'}<Banknote size={18}/>
@@ -1574,7 +1584,7 @@ function ProductPicker({ app, selected, add }: { app: Restaurant; selected: Item
               <span className="product-row-photo"><ProductPhoto app={app} product={product}/></span>
               <span className="product-row-info">
                 <strong>{product.name}</strong>
-                {soldOut ? <small className="product-row-availability">Agotado por hoy</small> : <small>{product.is_drink ? 'Agua o cola' : 'Comida'}{product.takeaway_fee ? ` · +${money(product.takeaway_fee)} para llevar` : ''}{filter === 'vendidos' && sold.get(product.id) ? ` · ${displayNumber(sold.get(product.id)!)} vendidos` : ''}</small>}
+                {soldOut ? <small className="product-row-availability">Agotado por hoy</small> : filter === 'vendidos' && sold.get(product.id) ? <small>{displayNumber(sold.get(product.id)!)} vendidos</small> : null}
               </span>
               {count ? <span className="product-row-count">{count}</span> : null}
               <b className="product-row-price">{money(product.price)}</b>

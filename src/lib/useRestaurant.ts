@@ -589,7 +589,7 @@ export function useRestaurant() {
                 orderWriter();
                 checkItems(items, order?.items);
                 if (!customer.trim())
-                    throw new Error('Escribe la mesa o el nombre del cliente.');
+                    throw new Error('Escribe el nombre del pedido.');
                 if (order && !canEdit(role, order))
                     throw new Error('No tienes permiso para editar este pedido.');
                 const args = {
