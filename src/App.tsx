@@ -51,7 +51,7 @@ function pickupUrl(token: string) {
 }
 
 function PickupPinShare({ app, orderId, orderNumber, exit, compact = false, whatsapp = true }: {
-  app: Restaurant; orderId: string; orderNumber: number; exit: () => void; compact?: boolean; whatsapp?: boolean
+  app: Restaurant; orderId: string; orderNumber?: number; exit: () => void; compact?: boolean; whatsapp?: boolean
 }) {
   const [qrOpen, setQrOpen] = useState(false)
   const [qr, setQr] = useState<string>()
@@ -84,7 +84,7 @@ function PickupPinShare({ app, orderId, orderNumber, exit, compact = false, what
     </Modal>}
   </>
 }
-async function sharePickupCode(app: Restaurant, order: { id: string; number: number; security_code?: string | null }, whatsapp = false) {
+async function sharePickupCode(app: Restaurant, order: { id: string; number?: number; security_code?: string | null }, whatsapp = false) {
   const composer = whatsapp ? window.open('about:blank', '_blank') : null
   if (composer) composer.opener = null
   const result = await supabase?.rpc('share_pickup_tracking', { p_order_id: order.id })
@@ -108,7 +108,7 @@ async function sharePickupCode(app: Restaurant, order: { id: string; number: num
     return
   }
   try {
-    await navigator.share({ title: `Seguimiento · Pedido #${number(order.number)}`, text })
+    await navigator.share({ title: order.number === undefined ? 'Seguimiento del pedido' : `Seguimiento · Pedido #${number(order.number)}`, text })
     if (code) await app.markPickupCodeShared(order.id)
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return
@@ -1292,7 +1292,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const [correctionReceipt, setCorrectionReceipt] = useState<string | null>(null)
   const [correctionConfirmed, setCorrectionConfirmed] = useState(false)
   const [queuePrompt, setQueuePrompt] = useState(false)
-  const [pickupFollowup, setPickupFollowup] = useState<{ orderId: string; orderNumber: number; next: () => void; code?: string; edited?: boolean } | null>(null)
+  const [pickupFollowup, setPickupFollowup] = useState<{ orderId: string; orderNumber?: number; next: () => void; code?: string; edited?: boolean } | null>(null)
   const [customizeQueueTime, setCustomizeQueueTime] = useState(false)
   const [queueMinutes, setQueueMinutes] = useState(10)
   const [queueCharge, setQueueCharge] = useState(false)
@@ -1310,7 +1310,11 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const finalTotal = order?.paid && Number.isSafeInteger(newPaid) ? newPaid : itemsTotal
   const priceAdjustment = finalTotal - itemsTotal
   const quantityTotal = items.reduce((sum, item) => sum + item.quantity, 0)
-  const nextNumber = order?.number ?? Math.max(0, ...app.data.orders.filter(item => dayKey(item.created_at) === dayKey(new Date())).map(item => item.number)) + 1
+  const orderDay = dayKey(new Date())
+  const nextNumber = order?.number ?? app.data.orders.reduce((last, item) =>
+    (item.order_day ?? dayKey(item.created_at)) === orderDay ? Math.max(last, item.number) : last, 0) + 1
+  const pickupNumber = pickupFollowup?.orderNumber
+    ?? (pickupFollowup ? app.data.orders.find(item => item.id === pickupFollowup.orderId)?.number : undefined)
   const hasKitchenItems = items.some(item => !itemIsDrink(item))
   const learnedTimes = useMemo(() => learnPreparationTimes(app.data.orders, app.data.audits), [app.data.orders, app.data.audits])
   const prepProducts = useMemo(() => new Map(app.data.products.map(product => [product.id, product])), [app.data.products])
@@ -1358,7 +1362,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
     if (!items.length) { app.setError('Añade al menos un producto.'); return }
     if (!validCorrection || app.busy) return
     const correction = order?.paid ? { amount: newPaid, reason: correctionReason, method: delta ? correctionMethod : null, receipt: needsReceipt ? correctionReceipt : null } : undefined
-    const saved = await app.saveOrder(orderName.trim() || 'Pedido', notes, items, order, allTakeaway, prepMinutes, false, correction)
+    const saved = await app.saveOrder(order ? orderName.trim() || 'Pedido' : 'Pedido', notes, items, order, allTakeaway, prepMinutes, false, correction)
     if (!saved) return
     if (order?.paid) { done(); return }
     const continueFlow = () => {
@@ -1369,7 +1373,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
       const updated = typeof saved === 'string' ? order : saved
       setPickupFollowup({
         orderId: updated?.id ?? String(saved),
-        orderNumber: updated?.number ?? nextNumber,
+        orderNumber: updated?.number,
         next: continueFlow,
         code: updated?.security_code_enabled ? updated.security_code ?? undefined : undefined,
         edited: Boolean(order),
@@ -1396,12 +1400,12 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   return <div className="editor">
     <header className="editor-bar">
       <button className="icon-button" onClick={back} aria-label="Volver"><ChevronLeft size={22}/></button>
-      <div><p className="eyebrow">{order?.paid ? 'Corregir' : order ? 'Editar' : 'Nuevo'}</p><h1>Pedido #{number(nextNumber)}</h1></div>
+      <div><p className="eyebrow">{order?.paid ? 'Corregir' : order ? 'Editar' : 'Nuevo'}</p><h1>{order || app.dataReady ? `Pedido #${number(nextNumber)}` : 'Pedido'}</h1></div>
       <button className="btn btn-ghost btn-sm" onClick={back}>Cancelar</button>
     </header>
 
     <form className="editor-form" onSubmit={event => { event.preventDefault(); void submit(false) }}>
-      <section className="editor-section"><label>Nombre del pedido<input value={orderName} onChange={event => setOrderName(event.target.value)} maxLength={120} placeholder="Pedido"/></label></section>
+      {order && <section className="editor-section"><label>Nombre del pedido<input value={orderName} onChange={event => setOrderName(event.target.value)} maxLength={120} placeholder="Pedido"/></label></section>}
       <section className="editor-section">
         <div className="section-top"><p className="field-label">Productos</p>{items.length > 0 && <span className="muted small">{displayNumber(quantityTotal)} {quantityTotal === 1 ? 'artículo' : 'artículos'}</span>}</div>
         {items.length === 0
@@ -1500,15 +1504,15 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
     {pickupFollowup && <Modal title={pickupFollowup.code ? 'Compartir PIN y enlace' : pickupFollowup.edited ? 'Pedido actualizado' : 'Pedido en cola'} close={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>
       <div className="queue-time-prompt">
         {!pickupFollowup.code ? <>
-          <p>El pedido <strong>#{number(pickupFollowup.orderNumber)}</strong> {pickupFollowup.edited ? 'se actualizó.' : 'ya está en cola.'} ¿Quieres crear un PIN y compartir el enlace de seguimiento?</p>
+          <p>El pedido{pickupNumber !== undefined && <> <strong>#{number(pickupNumber)}</strong></>} {pickupFollowup.edited ? 'se actualizó.' : 'ya está en cola.'} ¿Quieres crear un PIN y compartir el enlace de seguimiento?</p>
           {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
           <button type="button" className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={async () => { const code = await app.enablePickupCode(pickupFollowup.orderId); if (code) setPickupFollowup(current => current ? { ...current, code } : current) }}>{app.busy ? 'Creando código…' : 'Crear y compartir código'}</button>
-          <button type="button" className="btn btn-ghost btn-block" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupFollowup.orderNumber })}>Compartir enlace sin PIN</button>
+          <button type="button" className="btn btn-ghost btn-block" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupNumber })}>Compartir enlace sin PIN</button>
           <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar sin PIN</button>
         </> : <>
           <p>Comparte este código con el cliente para que pueda retirar su pedido.</p>
           <strong className="queue-time-picked pickup-followup-code">{pickupFollowup.code}</strong>
-          <PickupPinShare app={app} orderId={pickupFollowup.orderId} orderNumber={pickupFollowup.orderNumber} exit={() => { setPickupFollowup(null); done() }}/>
+          <PickupPinShare app={app} orderId={pickupFollowup.orderId} orderNumber={pickupNumber} exit={() => { setPickupFollowup(null); done() }}/>
           <button type="button" className="btn btn-ghost btn-block" onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar</button>
         </>}
       </div>
