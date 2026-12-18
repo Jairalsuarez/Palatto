@@ -1718,6 +1718,13 @@ function ProductPicker({ app, selected, add }: { app: Restaurant; selected: Item
 /* ----------------------------------------------------------------- Cajas */
 
 type RegisterMovement = Omit<Movement, 'method'> & { method: CashAccount }
+type ManualMovementKind = 'ingreso' | 'gasto' | 'retiro'
+
+function isEditableCashMovement(movement: RegisterMovement): movement is Movement & { kind: ManualMovementKind } {
+  if (movement.method === 'ganancia' || movement.order_id || movement.transfer_id || movement.deleted_order_id) return false
+  return (movement.kind === 'ingreso' && movement.amount > 0)
+    || ((movement.kind === 'gasto' || movement.kind === 'retiro') && movement.amount < 0)
+}
 
 function gainWithdrawalMovements(transfers: AccountTransfer[]): RegisterMovement[] {
   return transfers.filter(entry => entry.source_account === 'ganancia' && entry.target_account === 'retiro')
@@ -1970,7 +1977,7 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
     {transferMode === 'transferir' && <CashTransfers app={app} balances={{ efectivo: balance('efectivo'), transferencia: balance('transferencia'), ganancia: reservedGain }} close={() => setTransferMode(null)}/>}
     {transferMode === 'retirar' && <GainWithdrawal app={app} available={reservedGain} close={() => setTransferMode(null)}/>}
 
-    {selected && <MovementDetail app={app} movement={selected} close={() => setSelected(null)} onOrder={onOrder} onReceipt={photo => { setSelected(null); openPhoto(photo) }}
+    {selected && <MovementDetail app={app} movement={registerMovements.find(movement => movement.id === selected.id) ?? selected} close={() => setSelected(null)} onOrder={onOrder} onReceipt={photo => { setSelected(null); openPhoto(photo) }}
       onRepeat={movement => { openForm('gasto'); setRepeatExpense(movement); setSelected(null) }}/>}
   </>
 }
@@ -2076,40 +2083,62 @@ function CashTransfers({ app, balances, close }: { app: Restaurant; balances: Re
   </Modal>
 }
 
-function CashMovementForm({ app, business, cashOnly, form, close, initial }: { app: Restaurant; business: Business; cashOnly: boolean; form: 'ingreso' | 'gasto' | 'retiro'; close: () => void; initial?: RegisterMovement }) {
-  const [method, setMethod] = useState<Method>(initial?.method === 'transferencia' && !cashOnly ? 'transferencia' : 'efectivo')
-  const [amount, setAmount] = useState(initial ? (Math.abs(initial.amount) / 100).toFixed(2) : '')
-  const [reason, setReason] = useState(initial?.reason ?? '')
-  const [receipt, setReceipt] = useState<string | null>(null)
+function CashMovementForm({ app, business, cashOnly, form, close, initial, editing }: {
+  app: Restaurant; business: Business; cashOnly: boolean; form: ManualMovementKind; close: () => void; initial?: RegisterMovement; editing?: Movement
+}) {
+  const original = editing ?? initial
+  const [kind, setKind] = useState(form)
+  const [method, setMethod] = useState<Method>(original?.method === 'transferencia' && !cashOnly ? 'transferencia' : 'efectivo')
+  const [amount, setAmount] = useState(original ? (Math.abs(original.amount) / 100).toFixed(2) : '')
+  const [reason, setReason] = useState(original?.reason ?? '')
+  const [receipt, setReceipt] = useState<string | null>(editing?.receipt ?? null)
   const [receiptState, setReceiptState] = useState<ReceiptUploadState>('idle')
-  const requiresReceipt = method === 'transferencia'
+  const requiresReceipt = method === 'transferencia' && (!editing || editing.method !== method || Boolean(editing.receipt))
   const validReceipt = receiptState === 'idle' && (!requiresReceipt || Boolean(receipt))
   const references = useRef(new Map<string, string>())
-  const title = form === 'ingreso' ? 'Ingresar dinero' : form === 'gasto' ? 'Registrar gasto' : 'Retirar de caja'
+  const title = editing ? 'Editar movimiento' : kind === 'ingreso' ? 'Ingresar dinero' : kind === 'gasto' ? 'Registrar gasto' : 'Retirar de caja'
   return <Modal title={title} close={() => { if (!app.busy) close() }} page>
     <form className="form-stack" onSubmit={async event => {
       event.preventDefault()
       if (app.busy || !validReceipt) return
       const value = cents(amount)
-      const signedAmount = form === 'ingreso' ? value : -value
-      const attachment = form === 'gasto' || requiresReceipt ? receipt : null
-      const key = JSON.stringify([business, signedAmount, method, reason.trim(), form, attachment])
+      if (!Number.isSafeInteger(value) || value <= 0 || value > 100_000_000 || reason.trim().length < 3) return
+      const signedAmount = kind === 'ingreso' ? value : -value
+      if (editing) {
+        if (await app.editCashMovement(editing, signedAmount, method, reason, kind, receipt)) close()
+        return
+      }
+      const attachment = kind === 'gasto' || requiresReceipt ? receipt : null
+      const key = JSON.stringify([business, signedAmount, method, reason.trim(), kind, attachment])
       const reference = references.current.get(key) ?? crypto.randomUUID()
       references.current.set(key, reference)
-      const saved = await app.cash(reference, business, signedAmount, method, reason, form, attachment)
+      const saved = await app.cash(reference, business, signedAmount, method, reason, kind, attachment)
       if (saved) close()
     }}>
+      {editing && <fieldset className="stack">
+        <legend>Tipo de movimiento</legend>
+        <div className="segmented">
+          {(['ingreso', 'gasto', 'retiro'] as const).map(option => <button type="button" key={option}
+            className={kind === option ? 'active' : ''} aria-pressed={kind === option} onClick={() => setKind(option)} disabled={app.busy}>
+            {movementKindLabel(option)}
+          </button>)}
+        </div>
+      </fieldset>}
       <label>Importe ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" max="1000000" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" autoFocus/></label>
       {!cashOnly && <div className="form-stack">
         <span>Medio de pago</span>
-        <CashMethodOptions method={method} onChange={next => { setMethod(next); setReceiptState('idle') }} label="Medio de pago" transferLabel={form === 'retiro' ? undefined : 'Transferencias'} disabled={receiptState === 'uploading' || app.busy}/>
+        <CashMethodOptions method={method} onChange={next => {
+          setMethod(next)
+          if (editing?.method === 'efectivo' && next === 'transferencia' && receipt === editing.receipt) setReceipt(null)
+          setReceiptState('idle')
+        }} label="Medio de pago" transferLabel={kind === 'retiro' && !editing ? undefined : 'Transferencias'} disabled={receiptState === 'uploading' || app.busy}/>
       </div>}
-      <label>Motivo<textarea rows={2} required minLength={3} maxLength={450} value={reason} onChange={event => setReason(event.target.value)} placeholder={form === 'ingreso' ? 'Fondo para dar suelto' : form === 'gasto' ? 'Compra de hielo, proveedor…' : 'Retiro del dueño'}/></label>
-      {(form === 'gasto' || requiresReceipt) && <ReceiptUpload app={app} value={receipt} onChange={setReceipt}
-        title={requiresReceipt ? 'Subir comprobante' : 'Subir factura'} uploadedLabel={requiresReceipt ? 'Comprobante cargado' : 'Factura cargada'}
+      <label>Motivo<textarea rows={2} required minLength={3} maxLength={450} value={reason} onChange={event => setReason(event.target.value)} placeholder={kind === 'ingreso' ? 'Fondo para dar suelto' : kind === 'gasto' ? 'Compra de hielo, proveedor…' : 'Retiro del dueño'}/></label>
+      {(editing || kind === 'gasto' || requiresReceipt) && <ReceiptUpload app={app} value={receipt} onChange={setReceipt}
+        title={method === 'transferencia' ? 'Subir comprobante' : 'Subir factura'} uploadedLabel={method === 'transferencia' ? 'Comprobante cargado' : 'Factura cargada'}
         onUploadState={setReceiptState} optional={!requiresReceipt}/>}
       {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-      <button className="btn btn-primary btn-lg btn-block" disabled={app.busy || !validReceipt}>{app.busy ? 'Guardando…' : receiptState === 'uploading' ? 'Subiendo foto…' : title}<Check size={18}/></button>
+      <button className="btn btn-primary btn-lg btn-block" disabled={app.busy || !validReceipt}>{app.busy ? 'Guardando…' : receiptState === 'uploading' ? 'Subiendo foto…' : editing ? 'Guardar cambios' : title}<Check size={18}/></button>
     </form>
   </Modal>
 }
@@ -2124,6 +2153,7 @@ function PaymentAmounts({ movements, amounts }: { movements: Movement[]; amounts
 }
 
 function MovementDetail({ app, movement, close, onOrder, onReceipt, onRepeat }: { app: Restaurant; movement: RegisterMovement; close: () => void; onOrder: (id: string) => void; onReceipt: (photo: ReceiptPhoto) => void; onRepeat?: (movement: RegisterMovement) => void }) {
+  const [editing, setEditing] = useState<(Movement & { kind: ManualMovementKind }) | null>(null)
   const order = movement.order_id ? app.data.orders.find(item => item.id === movement.order_id) : undefined
   const actor = movement.actor ? app.data.profiles.find(person => person.id === movement.actor) : undefined
   const { prefetchReceipts } = app
@@ -2144,6 +2174,9 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt, onRepeat }: 
         name: receiptName(movement.receipt, `factura-${movement.reason}`),
       }
     : null
+  if (editing) return <CashMovementForm app={app} business={editing.business} cashOnly={false} form={editing.kind} editing={editing}
+    close={() => { app.setError(''); setEditing(null) }}/>
+  const canEdit = canCash(app.role, movement.business) && isEditableCashMovement(movement)
   return <Modal title={movement.method === 'ganancia' ? movement.reason : movementKindLabel(movement.kind)} close={close} page>
     <div className="movement-detail">
       <div className={`movement-detail-total ${movement.amount < 0 ? 'negative' : 'positive'}`}>
@@ -2170,6 +2203,7 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt, onRepeat }: 
         </dl>
       </section>}
       {order && <button className="btn btn-primary btn-block" onClick={() => { close(); onOrder(order.id) }}><Receipt size={17}/>Ver pedido #{number(order.number)}</button>}
+      {canEdit && <button type="button" className="btn btn-primary btn-block" onClick={() => { app.setError(''); setEditing(movement) }}><Pencil size={17}/>Editar movimiento</button>}
       {movement.kind === 'gasto' && !movement.order_id && canCash(app.role, movement.business) && onRepeat &&
         <button type="button" className="btn btn-ghost btn-block" onClick={() => onRepeat(movement)}><RefreshCw size={17}/>Repetir gasto</button>}
       {photo && <div className="receipt-attachment-card">

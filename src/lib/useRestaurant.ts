@@ -21,6 +21,13 @@ function applyOrderChanges(orders: Order[], changes: Iterable<OrderChange>): Ord
     return [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.number - b.number);
 }
 
+function applyMovementChange(movements: Movement[], movement: Movement): Movement[] {
+    const index = movements.findIndex(row => row.id === movement.id);
+    if (index < 0) return [...movements, movement];
+    if ((movements[index].version ?? 0) > (movement.version ?? 0)) return movements;
+    return movements.with(index, movement);
+}
+
 const empty: Data = { products: [], orders: [], shifts: [], movements: [], order_payments: [], profiles: [], audits: [], settings: [], notifications: [], accountTransfers: [] };
 export function useRestaurant() {
     const [profile, setProfile] = useState<Profile | null>(null);
@@ -177,7 +184,9 @@ export function useRestaurant() {
         const [orderRows, shifts, movementRows, orderPayments, audits, accountTransfers] = results;
         const orders = applyOrderChanges(orderRows as unknown as Order[], concurrentChanges.values());
         const movementsById = new Map((movementRows as unknown as Movement[]).map(row => [row.id, row]));
-        for (const [id, movement] of concurrentMovements) movementsById.set(id, movement);
+        for (const [id, movement] of concurrentMovements) {
+            if ((movementsById.get(id)?.version ?? 0) <= (movement.version ?? 0)) movementsById.set(id, movement);
+        }
         const movements = [...movementsById.values()];
         refreshOrders.current = null;
         refreshMovements.current = null;
@@ -267,12 +276,10 @@ export function useRestaurant() {
             if (payload.eventType === 'DELETE') return;
             const movement = payload.new as Movement;
             if (!movement.id || !Number.isSafeInteger(movement.amount) || !movement.created_at) return;
-            refreshMovements.current?.set(movement.id, movement);
-            setData(current => {
-                const index = current.movements.findIndex(row => row.id === movement.id);
-                const movements = index < 0 ? [...current.movements, movement] : current.movements.with(index, movement);
-                return { ...current, movements };
-            });
+            if ((refreshMovements.current?.get(movement.id)?.version ?? 0) <= (movement.version ?? 0)) {
+                refreshMovements.current?.set(movement.id, movement);
+            }
+            setData(current => ({ ...current, movements: applyMovementChange(current.movements, movement) }));
         });
         channel.subscribe();
         const refreshVisible = () => { if (!document.hidden) load(); };
@@ -807,6 +814,17 @@ export function useRestaurant() {
                 details: { actorName: profile?.name, movementId: movementId || undefined, amount, method, kind, reason: reason.trim() },
             }));
         },
+        editCashMovement: (movement: Movement, amount: number, method: Method, reason: string, kind: MovementKind, receipt: string | null) => run(async () => {
+            if (!canCash(role, movement.business)) throw new Error('No puedes ajustar esta caja.');
+            const updated = await rpc('edit_cash_movement', {
+                p_id: movement.id, p_version: movement.version ?? 1, p_amount: amount,
+                p_method: method, p_reason: reason.trim(), p_kind: kind, p_receipt: receipt,
+            }) as Movement;
+            if ((refreshMovements.current?.get(updated.id)?.version ?? 0) <= (updated.version ?? 0)) {
+                refreshMovements.current?.set(updated.id, updated);
+            }
+            setData(current => ({ ...current, movements: applyMovementChange(current.movements, updated) }));
+        }, 'Movimiento actualizado. Caja ajustada.'),
         transferFunds: (reference: string, from: CashAccount, to: CashAccount | 'retiro', amount: number) => run(async () => {
             await rpc('move_palatto_funds', { p_id: reference, p_from: from, p_to: to, p_amount: amount });
         }, to === 'retiro' ? 'Retiro de ganancias registrado.' : 'Transferencia registrada.'),

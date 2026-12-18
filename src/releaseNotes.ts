@@ -1,6 +1,6 @@
 // When preparing a release, run npm run release:next and replace these lists.
 export const releaseNotes = {
-  features: ['Tiempo y turno de cocina para productos agregados a un pedido que ya terminó'],
+  features: ['Edición de gastos, retiros e ingresos con ajuste de saldos e historial'],
   fixes: [],
   optimizations: [],
 }
