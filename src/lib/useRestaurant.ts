@@ -605,21 +605,23 @@ export function useRestaurant() {
                     })),
                 };
                 if (order) {
-                    if (order.paid) {
-                        if (!correction) throw new Error('Completa los datos de la corrección.');
-                        await rpc('correct_completed_order', {
-                            p_id: order.id, p_version: order.version, p_customer: customer, p_notes: notes,
-                            p_items: args.p_items, p_total: correction.amount, p_reason: correction.reason,
-                            p_method: correction.method, p_receipt: correction.receipt,
-                        });
-                    } else await rpc('edit_order', { ...args, p_id: order.id, p_version: order.version });
-                    const { data: refreshed, error } = await supabase!.from('orders').select('*').eq('id', order.id).single();
-                    if (error) throw error;
-                    updatedOrder = refreshed as Order;
+                    if (order.paid && !correction) throw new Error('Completa los datos de la corrección.');
+                    const updated = await rpc('save_order_edit', {
+                        ...args, p_id: order.id, p_version: order.version, p_prep_minutes: prepMinutes ?? null,
+                        p_total: correction?.amount ?? null, p_reason: correction?.reason ?? null,
+                        p_method: correction?.method ?? null, p_receipt: correction?.receipt ?? null,
+                    }) as Order;
+                    updatedOrder = updated;
+                    setData(current => ({ ...current, orders: applyOrderChanges(current.orders, [{ id: updated.id, order: updated }]) }));
                 } else {
                     savedId = String(await rpc('create_order_with_pickup_code', { ...args, p_prep_minutes: prepMinutes ?? null, p_ask_kitchen: false, p_require_pickup_code: requirePickupCode }));
                 }
-            }, order ? 'Pedido actualizado' : 'Pedido puesto en cola', () => ({
+            }, () => {
+                if (!order) return 'Pedido puesto en cola';
+                return updatedOrder?.reopened_at && updatedOrder.reopened_at !== order.reopened_at
+                    ? 'Cambios guardados. El pedido volvió a la cola.'
+                    : 'Pedido actualizado';
+            }, () => ({
                 event: order ? 'order_updated' : 'order_created',
                 details: {
                     actorName: profile?.name,

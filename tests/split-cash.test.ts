@@ -169,6 +169,54 @@ test('Las cuentas divididas conservan el cobro y el seguimiento de Colas incluso
     )
     assert.deepEqual((await db.query('select paid,version from orders where id=$1', [inconsistentId])).rows, [{ paid: false, version: 2 }])
     assert.deepEqual((await db.query('select amount from movements where order_id=$1', [inconsistentId])).rows, [{ amount: 350 }])
+
+    await t.test('Un pedido agotado se encola detrás de los activos solo por las unidades nuevas', async () => {
+      const three = JSON.stringify([{ product_id: burger, quantity: 3, takeaway_quantity: 3 }])
+      const four = JSON.stringify([{ product_id: burger, quantity: 4, takeaway_quantity: 4 }])
+      const { rows: [{ id: finished }] } = await db.query<{ id: string }>(
+        "select create_order('Pedido','',$1::jsonb,true,10,false) as id", [three],
+      )
+      await db.query('select collect_order($1,1,1125,0,1125,null,1125,false)', [finished])
+      await db.exec('reset role')
+      await db.query("update orders set ready_at=clock_timestamp()-interval '1 minute' where id=$1", [finished])
+      await db.exec('set role authenticated')
+      const { rows: [{ id: ahead }] } = await db.query<{ id: string }>(
+        "select create_order('Pedido','',$1::jsonb,false,15,false) as id", [remainingBurger],
+      )
+
+      const { rows: [{ edited: fourItems }] } = await db.query<{ edited: {
+        status: string; paid: boolean; prep_minutes: number; accepted_at: string; ready_at: string;
+        reopened_at: string; items: { quantity: number }[]; version: number
+      } }>("select save_order_edit($1,2,'Pedido','',$2::jsonb,true,null,1125,'Agregar una hamburguesa') as edited", [finished, four])
+      const aheadTime = (await db.query<{ ready_at: Date }>('select ready_at from orders where id=$1', [ahead])).rows[0].ready_at
+      assert.equal(fourItems.status, 'en_proceso')
+      assert.equal(fourItems.paid, true)
+      assert.equal(fourItems.items[0].quantity, 4)
+      assert.equal(fourItems.prep_minutes, 10)
+      assert.equal(Date.parse(fourItems.accepted_at), aheadTime.getTime())
+      assert.equal(Date.parse(fourItems.ready_at) - Date.parse(fourItems.accepted_at), 600_000)
+      assert.deepEqual((await db.query('select amount from movements where order_id=$1', [finished])).rows, [{ amount: 1125 }])
+
+      const { rows: extended } = await db.query<{ id: string }>('select id from extend_kitchen_queue($1,$2,5)', [finished, fourItems.version])
+      assert.deepEqual(extended.map(row => row.id), [finished])
+      assert.equal((await db.query<{ ready_at: Date }>('select ready_at from orders where id=$1', [ahead])).rows[0].ready_at.getTime(), aheadTime.getTime())
+    })
+
+    await t.test('Cambiar notas o agregar bebidas no reinicia un pedido que ya terminó', async () => {
+      const { rows: [{ id: done }] } = await db.query<{ id: string }>(
+        "select create_order('Pedido','',$1::jsonb,true,10,false) as id", [remainingBurger],
+      )
+      await db.exec('reset role')
+      await db.query("update orders set status='completado',ready_at=clock_timestamp()-interval '1 minute' where id=$1", [done])
+      await db.exec('set role authenticated')
+      const itemsWithDrink = JSON.stringify([{ product_id: burger, quantity: 1 }, { product_id: drink, quantity: 1 }])
+      const { rows: [{ edited }] } = await db.query<{ edited: { status: string; reopened_at: string | null; notes: string } }>(
+        "select save_order_edit($1,1,'Pedido','Sin salsa',$2::jsonb,false,10) as edited", [done, itemsWithDrink],
+      )
+      assert.equal(edited.notes, 'Sin salsa')
+      assert.equal(edited.status, 'completado')
+      assert.equal(edited.reopened_at, null)
+    })
   } finally {
     await db.close()
   }

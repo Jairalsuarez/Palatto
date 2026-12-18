@@ -13,7 +13,7 @@ import {
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
 import type { DrinkCount, Restaurant } from './lib/useRestaurant'
-import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
+import { additionalKitchenItems, preparationWindowEnded, itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, isOrderVoid, shiftDay, TZ, type DateRange, type HistoryGrouping } from './lib/analytics'
 import { createMovementMatcher, movementKindLabel } from './lib/movementSearch'
@@ -1375,6 +1375,11 @@ function isEntireOrderTakeaway(items: Item[]) {
   return items.length > 0 && items.every(item => (item.takeaway_quantity ?? 0) >= item.quantity)
 }
 
+function formatQueueTime(minutes: number) {
+  const rest = String(minutes % 60).padStart(2, '0')
+  return minutes < 60 ? `${rest} min` : `${Math.floor(minutes / 60)} h ${rest} min`
+}
+
 function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?: Order; back: () => void; done: () => void; pay: (order: string | Order) => void }) {
   const [picker, setPicker] = useState(false)
   const [expandedService, setExpandedService] = useState<string | null>(null)
@@ -1411,10 +1416,14 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
     (item.order_day ?? dayKey(item.created_at)) === orderDay ? Math.max(last, item.number) : last, 0) + 1
   const pickupNumber = pickupFollowup?.orderNumber
     ?? (pickupFollowup ? app.data.orders.find(item => item.id === pickupFollowup.orderId)?.number : undefined)
-  const hasKitchenItems = items.some(item => !itemIsDrink(item))
+  const kitchenItemsToPrepare = order ? additionalKitchenItems(order.items, items) : items
+  const hasKitchenItems = kitchenItemsToPrepare.some(item => !itemIsDrink(item))
+  const shouldQueue = hasKitchenItems && (!order || preparationWindowEnded(order))
   const learnedTimes = useMemo(() => learnPreparationTimes(app.data.orders, app.data.audits), [app.data.orders, app.data.audits])
   const prepProducts = useMemo(() => new Map(app.data.products.map(product => [product.id, product])), [app.data.products])
-  const queueRecommendation = estimatePreparation({ id: order?.id || 'new', number: nextNumber, customer: 'Pedido', notes, items, status: 'en_proceso', paid: false, method: null, receipt: null, created_at: new Date().toISOString(), version: 1 }, app.data.orders, learnedTimes, prepProducts)
+  const queueRecommendation = estimatePreparation({ id: order?.id || 'new', items: kitchenItemsToPrepare }, app.data.orders, learnedTimes, prepProducts, !order)
+  const displayedQueueMinutes = order ? queueMinutes + queueRecommendation.queueMinutes : queueMinutes
+  const queueAction = order ? 'Volver a poner en cola' : 'Poner en cola'
 
   function add(product: Product) {
     setPicker(false)
@@ -1464,6 +1473,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
     const correction = order?.paid ? { amount: newPaid, reason: correctionReason, method: delta ? correctionMethod : null, receipt: needsReceipt ? correctionReceipt : null } : undefined
     const saved = await app.saveOrder(order?.customer?.trim() || 'Pedido', notes, items, order, allTakeaway, prepMinutes, false, correction)
     if (!saved) return
+    setQueuePrompt(false)
     if (order?.paid) { done(); return }
     const continueFlow = () => {
       if (charge) pay(saved)
@@ -1487,8 +1497,8 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
     await continueSubmit(charge)
   }
   async function continueSubmit(charge: boolean) {
-    if (!order && hasKitchenItems) {
-      setQueueMinutes(queueRecommendation.minutes)
+    if (hasKitchenItems && (!order || preparationWindowEnded(order))) {
+      setQueueMinutes(order ? queueRecommendation.prepMinutes : queueRecommendation.minutes)
       setQueueCharge(charge)
       setCustomizeQueueTime(false)
       setQueuePrompt(true)
@@ -1550,6 +1560,9 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
               </ul>
             </>}
         <button type="button" className="btn btn-ghost btn-block" onClick={() => setPicker(true)}><Plus size={18}/>Agregar producto</button>
+        {order && shouldQueue && <p className="muted small">
+          Tiempo estimado para lo agregado · {queueRecommendation.minutes} min
+        </p>}
       </section>
 
       <section className="editor-section">
@@ -1593,7 +1606,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
             {app.busy ? 'Guardando…' : 'Cobrar ahora'}<Banknote size={18}/>
           </button>}
           <button type="submit" className="btn btn-primary btn-lg" disabled={app.busy || !items.length || !validCorrection}>
-            {app.busy ? 'Guardando…' : order ? 'Guardar cambio' : hasKitchenItems ? 'Poner en cola' : 'Enviar pedido'}<ArrowRight size={19}/>
+            {app.busy ? 'Guardando…' : order ? 'Guardar cambio' : shouldQueue ? 'Poner en cola' : 'Enviar pedido'}<ArrowRight size={19}/>
           </button>
         </div>
       </div>
@@ -1622,17 +1635,18 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
 
     {queuePrompt && <Modal title={customizeQueueTime ? 'Personalizar tiempo' : 'Tiempo de preparación'} close={() => setQueuePrompt(false)}>
       {!customizeQueueTime ? <div className="queue-time-prompt">
-        <div className="queue-time-recommended"><span>Tiempo recomendado</span><strong>{queueMinutes < 60 ? `${String(queueMinutes).padStart(2,'0')} min` : `${String(Math.floor(queueMinutes / 60)).padStart(2,'0')} h ${String(queueMinutes % 60).padStart(2,'0')} min`}</strong></div>
-        <p className="muted small">{queueRecommendation.queueMinutes > 0 ? `Preparación: ${queueRecommendation.prepMinutes} min · Espera en cola: ${queueRecommendation.queueMinutes} min.` : 'Sin espera en cola. Tiempo estimado para preparar este pedido.'}</p>
+        <div className="queue-time-recommended"><span>Tiempo recomendado</span><strong>{formatQueueTime(displayedQueueMinutes)}</strong></div>
+        <p className="muted small">{queueRecommendation.queueMinutes > 0 ? `Preparación: ${order ? queueMinutes : queueRecommendation.prepMinutes} min · Espera en cola: ${queueRecommendation.queueMinutes} min.` : order ? 'Tiempo para preparar las unidades agregadas.' : 'Sin espera en cola. Tiempo estimado para preparar este pedido.'}</p>
         {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
         <button type="button" className="btn btn-ghost btn-block queue-time-customize" onClick={() => setCustomizeQueueTime(true)}>Personalizar tiempo</button>
-        <button type="button" className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => void save(queueCharge, queueMinutes)}>{app.busy ? 'Enviando…' : 'Poner en cola'}<ArrowRight size={18}/></button>
+        <button type="button" className="btn btn-primary btn-lg btn-block" disabled={app.busy || queueMinutes < 1} onClick={() => void save(queueCharge, queueMinutes)}>{app.busy ? 'Enviando…' : queueAction}<ArrowRight size={18}/></button>
       </div> : <div className="queue-time-prompt queue-time-wheel-view">
-        <p>Desliza los números para elegir cuánto tardará.</p>
+        <p>{order ? 'Elige cuánto tarda la preparación de lo agregado.' : 'Desliza los números para elegir cuánto tardará.'}</p>
         <div className="time-wheel-group"><TimeWheel label="Horas" value={Math.floor(queueMinutes / 60)} max={4} onChange={value => setQueueMinutes(Math.min(240, value * 60 + Math.min(queueMinutes % 60, value === 4 ? 0 : 59)))}/><span className="time-wheel-unit">h</span><TimeWheel label="Minutos" value={queueMinutes % 60} max={Math.floor(queueMinutes / 60) === 4 ? 0 : 59} onChange={value => setQueueMinutes(Math.min(240, Math.floor(queueMinutes / 60) * 60 + value))}/><span className="time-wheel-unit">min</span></div>
-        <strong className="queue-time-picked">{queueMinutes < 60 ? `${String(queueMinutes).padStart(2,'0')} min` : `${String(Math.floor(queueMinutes / 60)).padStart(2,'0')} h ${String(queueMinutes % 60).padStart(2,'0')} min`}</strong>
+        <strong className="queue-time-picked">{formatQueueTime(queueMinutes)}</strong>
+        {order && queueRecommendation.queueMinutes > 0 && <small className="muted">Total con espera en cola · {formatQueueTime(displayedQueueMinutes)}</small>}
         {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-        <button type="button" className="btn btn-primary btn-lg btn-block" disabled={app.busy || queueMinutes < 1} onClick={() => void save(queueCharge, queueMinutes)}>{app.busy ? 'Enviando…' : 'Poner en cola'}<ArrowRight size={18}/></button>
+        <button type="button" className="btn btn-primary btn-lg btn-block" disabled={app.busy || queueMinutes < 1} onClick={() => void save(queueCharge, queueMinutes)}>{app.busy ? 'Enviando…' : queueAction}<ArrowRight size={18}/></button>
         <button type="button" className="btn btn-ghost btn-block" onClick={() => setCustomizeQueueTime(false)}>Volver</button>
       </div>}
     </Modal>}

@@ -43,7 +43,8 @@ export const canKitchen = (role: Role) => role === 'cocinero'
 export const canMenu = (role: Role) => ['superadmin', 'administrador', 'cocinero'].includes(role)
 export const canCash = (role: Role, _b: Business) => role === 'superadmin' || role === 'administrador' || role === 'cocinero'
 export const canEdit = (role: Role, order: Order) => order.paid
-  ? canCash(role, 'palatto') && (order.status === 'completado' || Boolean(order.delivered_at) || isReopenedOrderInProcess(order))
+  ? canCash(role, 'palatto') && (order.status === 'completado' || Boolean(order.delivered_at)
+    || isReopenedOrderInProcess(order) || Boolean(order.ready_at && preparationWindowEnded(order)))
   : canTakeOrders(role)
 export function validatePayment(amount: number, method: Method, received: number, receipt: string | null) {
   if (method === 'efectivo' && amount > 0 && (!Number.isSafeInteger(received) || received < amount)) throw new Error('El efectivo recibido no cubre el importe.')
@@ -73,6 +74,22 @@ export function orderFinalized(order: Order): boolean {
 
 export function isReopenedOrderInProcess(order: Order): boolean {
   return Boolean(order.reopened_at && order.status === 'en_proceso' && !order.delivered_at)
+}
+
+export function additionalKitchenItems(previous: Item[], next: Item[]): Item[] {
+  const previousQuantities = new Map<string, number>()
+  for (const item of previous) {
+    previousQuantities.set(item.product_id, (previousQuantities.get(item.product_id) ?? 0) + item.quantity)
+  }
+  return preparationLines(next).flatMap(item => {
+    const quantity = item.quantity - (previousQuantities.get(item.product_id) ?? 0)
+    return quantity > 0 ? [{ ...item, quantity }] : []
+  })
+}
+
+export function preparationWindowEnded(order: Order, now = Date.now()): boolean {
+  return !order.prep_paused_at && Boolean(order.delivered_at || order.status === 'completado'
+    || !order.ready_at || Date.parse(order.ready_at) <= now)
 }
 
 export function orderService(order: Order): string {
@@ -141,7 +158,7 @@ export function orderPrepWorkload(items: Item[], learned: ReadonlyMap<string, { 
   return Math.max(...batches) + 5 * (lines.length - 1)
 }
 
-export function estimatePreparation(order: Order, orders: Order[], learned: ReadonlyMap<string, { median: number; samples: number }>, products: ReadonlyMap<string, Product>) {
+export function estimatePreparation(order: Pick<Order, 'id' | 'items'>, orders: Order[], learned: ReadonlyMap<string, { median: number; samples: number }>, products: ReadonlyMap<string, Product>, capTotal = true) {
   const own = orderPrepWorkload(order.items, learned, products)
   if (!own) return { minutes: 0, prepMinutes: 0, queueMinutes: 0 }
   const now = Date.now()
@@ -154,6 +171,7 @@ export function estimatePreparation(order: Order, orders: Order[], learned: Read
     if (readyAt > now) queueEnd = Math.max(queueEnd, readyAt)
   }
   const prepMinutes = Math.min(240, Math.round(own))
-  const queueMinutes = Math.min(240 - prepMinutes, Math.ceil((queueEnd - now) / 60_000))
+  const wait = Math.ceil((queueEnd - now) / 60_000)
+  const queueMinutes = capTotal ? Math.min(240 - prepMinutes, wait) : wait
   return { minutes: prepMinutes + queueMinutes, prepMinutes, queueMinutes }
 }
