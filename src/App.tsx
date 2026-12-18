@@ -2,13 +2,13 @@ import { useInventory } from './lib/inventory'
 import { KitchenAdditions, usePendingPickupOrders } from './PickupAdditions'
 import { supabase } from './lib/supabase'
 import { notificationActions, normalizePreferences, type NotificationPreferences } from '../supabase/functions/_shared/notificationPreferences'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Fragment } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
-  ArrowLeftRight, ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, CalendarDays, Check, CheckCheck,
-  ChevronLeft, ChevronRight, ClipboardList, Coffee, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
-  Eye, EyeOff, ListFilter, Pencil, Plus, Power, QrCode, Receipt, RefreshCw, RotateCcw, Search, ShieldCheck, ShoppingBag, Sparkles, Trash2, Users, Wrench, X, Zap, WalletCards, Image as ImageIcon,
+  ArrowLeftRight, ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, Boxes, CalendarDays, ChartNoAxesCombined, Check, CheckCheck,
+  ChevronLeft, ChevronRight, ClipboardList, Coffee, Download, Flame, History, House, KeyRound, LogOut, Minus, Moon, PackageOpen,
+  Eye, EyeOff, ListFilter, Pencil, Plus, Power, QrCode, Receipt, RefreshCw, RotateCcw, Search, ShieldCheck, ShoppingBag, Sparkles, Sun, Trash2, Users, Utensils, Wrench, X, Zap, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
@@ -27,11 +27,21 @@ import { PaymentMethodIcon, PaymentMethodTag } from './PaymentMethodTag'
 import { WhatsAppIcon } from './WhatsAppIcon'
 import { releaseNotes } from './releaseNotes'
 
-const Reports = lazy(() => import('./Reports').then(module => ({ default: module.Reports })))
-const Inventory = lazy(() => import('./Inventory').then(module => ({ default: module.Inventory })))
+const loadReports = () => import('./Reports')
+const loadInventory = () => import('./Inventory')
+const Reports = lazy(() => loadReports().then(module => ({ default: module.Reports })))
+const Inventory = lazy(() => loadInventory().then(module => ({ default: module.Inventory })))
 
 type Page = 'pedidos' | 'nuevo' | 'cajas' | 'menu' | 'equipo' | 'reportes' | 'insumos' | 'cuenta' | 'resumen' | 'bebidas' | 'notificaciones' | 'foto'
 type Route = { page: Page; cashBusiness: Business | null; photo?: ReceiptPhoto | null }
+
+const tabs = [
+  { id: 'pedidos', label: 'Inicio', icon: House },
+  { id: 'insumos', label: 'Insumos', icon: Boxes, preload: loadInventory },
+  { id: 'nuevo', label: 'Nuevo', icon: Plus },
+  { id: 'reportes', label: 'Reportes', icon: ChartNoAxesCombined, preload: loadReports },
+  { id: 'menu', label: 'Menú', icon: Utensils },
+] as const
 
 const number = (n: number) => displayNumber(n)
 const dateTime = (d: string) => displayNumericText(new Date(d).toLocaleString('es-EC', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))
@@ -167,6 +177,12 @@ export default function App() {
     theme: localStorage.getItem('palatto:theme') || 'light',
     accent: localStorage.getItem('palatto:accent') || 'copper',
   }))
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
+  const darkAppearance = appearance.theme === 'dark' || (appearance.theme === 'system' && systemDark)
+  const mainRef = useRef<HTMLElement>(null)
+  const previousPage = useRef(page)
+  const resetPageScroll = useRef(false)
+  const skipPageMotion = useRef(false)
   const [editing, setEditing] = useState<Order | undefined>()
   const [cashBusiness, setCashBusiness] = useState<Business | null>(null)
   const [activePhoto, setActivePhoto] = useState<ReceiptPhoto | null>(null)
@@ -188,11 +204,43 @@ export default function App() {
   useEffect(() => { setSensitiveValuesHidden(hideValues) }, [hideValues])
 
   useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const update = () => setSystemDark(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+
+  useLayoutEffect(() => {
+    const previous = previousPage.current
+    previousPage.current = page
+    const skipMotion = skipPageMotion.current
+    skipPageMotion.current = false
+    if (resetPageScroll.current) {
+      resetPageScroll.current = false
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    }
+    if (page === previous || skipMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const from = tabs.findIndex(tab => tab.id === previous)
+    const to = tabs.findIndex(tab => tab.id === page)
+    const offset = from >= 0 && to >= 0 ? `${to > from ? 9 : -9}px 0` : '0 5px'
+    const transition = mainRef.current?.animate?.([
+      { opacity: 0.78, translate: offset },
+      { opacity: 1, translate: '0 0' },
+    ], { duration: 175, easing: 'cubic-bezier(.23, 1, .32, 1)' })
+    return () => transition?.cancel()
+  }, [page, cashBusiness])
+
+  useEffect(() => {
     document.documentElement.dataset.theme = appearance.theme
     document.documentElement.dataset.accent = appearance.accent
     localStorage.setItem('palatto:theme', appearance.theme)
     localStorage.setItem('palatto:accent', appearance.accent)
   }, [appearance])
+
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', darkAppearance ? '#171512' : '#f7f2e9')
+  }, [darkAppearance])
 
   useEffect(() => {
     const userId = app.profile?.id
@@ -415,20 +463,18 @@ export default function App() {
   if (app.profile.must_change_password) return <PasswordChange app={app} mandatory/>
 
   const pending = app.data.orders.filter(order => !orderFinalized(order) && !orderKitchenReady(order)).length
-  const tabs = [
-    { id: 'pedidos', label: 'Inicio', icon: ClipboardList },
-    { id: 'insumos', label: 'Insumos', icon: PackageOpen },
-    { id: 'nuevo', label: 'Nuevo', icon: Plus },
-    { id: 'reportes', label: 'Reportes', icon: BarChart3 },
-    { id: 'menu', label: 'Menú', icon: BookOpen },
-  ] as const
+  const pendingLabel = displayNumber(pending > 99 ? '99+' : pending)
+  const activeTab = page === 'cajas' || page === 'bebidas' || page === 'resumen' ? 'pedidos' : page
 
   function pushCurrent() {
     setHistory(current => [...current, { page, cashBusiness, photo: activePhoto }])
     window.history.pushState({ palatto: true }, '', window.location.href)
   }
   function go(next: Page, cash: Business | null = next === 'cajas' ? 'palatto' : null) {
-    if (page !== next || cashBusiness !== cash) pushCurrent()
+    if (page !== next || cashBusiness !== cash) {
+      resetPageScroll.current = true
+      pushCurrent()
+    }
     setPage(next)
     setCashBusiness(cash)
     setActivePhoto(null)
@@ -494,14 +540,14 @@ export default function App() {
     openNotifications()
   }
 
-  return <div className={`app-shell ${hideValues ? 'privacy-values-hidden' : ''}`}>
+  return <div className={`app-shell ${hideValues ? 'privacy-values-hidden' : ''}`} data-appearance={darkAppearance ? 'dark' : 'light'}>
     <header className="app-bar">
       <button className="app-brand" onClick={() => navigate('pedidos')} aria-label="Ir a inicio">
         <img src="/palatto-logo-small.png" alt=""/>
         <span><strong>Palatto</strong></span>
       </button>
       <div className="app-bar-right">
-        {pending > 0 && page !== 'pedidos' && <span className="pending-dot" aria-label={`${pending} pedidos en proceso`}>{displayNumber(pending)}</span>}
+        {pending > 0 && page !== 'pedidos' && <span className="pending-dot" aria-label={`${pending} pedidos en proceso`}>{pendingLabel}</span>}
         <button className="privacy-toggle" type="button" aria-label={hideValues ? 'Mostrar valores numéricos' : 'Ocultar valores numéricos'} aria-pressed={hideValues} title={hideValues ? 'Mostrar valores' : 'Ocultar valores'} onClick={() => {
           const next = !hideValues
           sessionStorage.setItem('palatto-hide-values', next ? '1' : '0')
@@ -511,6 +557,12 @@ export default function App() {
         <button className="notification-button" onClick={toggleNotifications} aria-label={page === 'notificaciones' ? 'Cerrar notificaciones' : unreadNotifications ? `Notificaciones, ${unreadNotifications} sin leer` : 'Notificaciones'} aria-pressed={page === 'notificaciones'}>
           <Bell size={19}/>
           {unreadNotifications > 0 && <i className="notification-badge">{displayNumber(unreadNotifications > 9 ? '9+' : unreadNotifications)}</i>}
+        </button>
+        <button type="button" className="theme-toggle" aria-label="Modo oscuro" aria-pressed={darkAppearance}
+          title={darkAppearance ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+          onClick={() => setAppearance(current => ({ ...current, theme: darkAppearance ? 'light' : 'dark' }))}>
+          <Sun size={19} className="theme-toggle-sun" aria-hidden="true"/>
+          <Moon size={19} className="theme-toggle-moon" aria-hidden="true"/>
         </button>
         <button className="avatar-button" onClick={() => navigate('cuenta')} aria-label="Tu cuenta y ajustes">
           {app.profile.avatar_path ? <img src={app.profilePhotoUrl(app.profile.avatar_path)} alt=""/> : app.profile.name.slice(0, 1)}
@@ -522,7 +574,7 @@ export default function App() {
       <RefreshCw size={17} aria-hidden="true"/><span><strong>Nueva actualización disponible</strong><small>Toca para recargar Palatto</small></span><ArrowRight size={17} aria-hidden="true"/>
     </button>}
 
-    <main data-page={page} className={`app-main ${page === 'nuevo' ? 'app-main-flush' : ''}`}>
+    <main ref={mainRef} data-page={page} className={`app-main ${page === 'nuevo' ? 'app-main-flush' : ''}`}>
       {app.error && <div className="alert alert-error global-alert" role="alert">
         <span>{app.error}</span>
         <button className="icon-button icon-sm" onClick={() => app.setError('')} aria-label="Cerrar aviso"><X size={16}/></button>
@@ -561,12 +613,17 @@ export default function App() {
     </main>
 
     {page !== 'nuevo' && page !== 'cuenta' && page !== 'foto' && <nav className="tabbar" aria-label="Navegación principal">
-      {tabs.map(tab => <button key={tab.id}
-        className={`tab ${page === tab.id || (page === 'resumen' && tab.id === 'pedidos') ? 'active' : ''} ${tab.id === 'nuevo' ? 'tab-new' : ''}`}
-        aria-current={page === tab.id || (page === 'resumen' && tab.id === 'pedidos') ? 'page' : undefined}
-        onClick={() => navigate(tab.id)}>
-        <span className="tab-icon"><tab.icon size={tab.id === 'nuevo' ? 26 : 22} aria-hidden="true"/>
-          {tab.id === 'pedidos' && pending > 0 && <i className="tab-badge">{displayNumber(pending)}</i>}
+      {tabs.map(tab => <button key={tab.id} type="button"
+        className={`tab ${activeTab === tab.id ? 'active' : ''} ${tab.id === 'nuevo' ? 'tab-new' : ''}`}
+        aria-current={activeTab === tab.id ? 'page' : undefined}
+        onPointerEnter={'preload' in tab ? () => void tab.preload().catch(() => undefined) : undefined}
+        onFocus={'preload' in tab ? () => void tab.preload().catch(() => undefined) : undefined}
+        onClick={event => {
+          if (tab.id !== page && event.detail === 0) skipPageMotion.current = true
+          navigate(tab.id)
+        }}>
+        <span className="tab-icon"><tab.icon size={tab.id === 'nuevo' ? 26 : 23} strokeWidth={1.85} aria-hidden="true"/>
+          {tab.id === 'pedidos' && pending > 0 && <i className="tab-badge">{pendingLabel}</i>}
         </span>
         <span className="tab-label">{tab.label}</span>
       </button>)}
