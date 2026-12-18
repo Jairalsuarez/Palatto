@@ -1290,7 +1290,6 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const [showNotes, setShowNotes] = useState(Boolean(order?.notes))
   const [items, setItems] = useState<Item[]>(order?.items || [])
   const [notes, setNotes] = useState(order?.notes || '')
-  const [orderName, setOrderName] = useState(order?.customer ?? '')
   const [correctionReason, setCorrectionReason] = useState('')
   const [correctedAmount, setCorrectedAmount] = useState(() => order?.paid ? (orderTotal(order) / 100).toFixed(2) : '')
   const [correctionMethod, setCorrectionMethod] = useState<Method | null>(null)
@@ -1371,7 +1370,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
     if (!items.length) { app.setError('Añade al menos un producto.'); return }
     if (!validCorrection || app.busy) return
     const correction = order?.paid ? { amount: newPaid, reason: correctionReason, method: delta ? correctionMethod : null, receipt: needsReceipt ? correctionReceipt : null } : undefined
-    const saved = await app.saveOrder(order ? orderName.trim() || 'Pedido' : 'Pedido', notes, items, order, allTakeaway, prepMinutes, false, correction)
+    const saved = await app.saveOrder(order?.customer?.trim() || 'Pedido', notes, items, order, allTakeaway, prepMinutes, false, correction)
     if (!saved) return
     if (order?.paid) { done(); return }
     const continueFlow = () => {
@@ -1414,7 +1413,6 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
     </header>
 
     <form className="editor-form" onSubmit={event => { event.preventDefault(); void submit(false) }}>
-      {order && <section className="editor-section"><label>Nombre del pedido<input value={orderName} onChange={event => setOrderName(event.target.value)} maxLength={120} placeholder="Pedido"/></label></section>}
       <section className="editor-section">
         <div className="section-top"><p className="field-label">Productos</p>{items.length > 0 && <span className="muted small">{displayNumber(quantityTotal)} {quantityTotal === 1 ? 'artículo' : 'artículos'}</span>}</div>
         {items.length === 0
