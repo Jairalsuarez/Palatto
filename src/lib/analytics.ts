@@ -96,13 +96,17 @@ export function isOrderCharge(movement: Movement): movement is Movement & { orde
     && (movement.business !== 'carreta' || !movement.reason.startsWith('Seguimiento de Colas · '))
 }
 
-export function isOrderAmountCorrection(movement: Pick<Movement, 'order_id' | 'kind' | 'reason' | 'business'>): boolean {
-  return movement.order_id !== null && movement.business === 'palatto'
+export function isOrderAmountCorrection(movement: Pick<Movement, 'order_id' | 'deleted_order_id' | 'kind' | 'reason' | 'business'>): boolean {
+  return Boolean(movement.order_id || movement.deleted_order_id) && movement.business === 'palatto'
     && movement.kind === 'correccion' && movement.reason.startsWith('Corrección de importe #')
 }
 
 export function isOrderMethodCorrection(movement: Movement): boolean {
   return movement.kind === 'correccion' && movement.reason.startsWith('Corrección de medio #')
+}
+
+export function isOrderVoid(movement: Pick<Movement, 'deleted_order_id' | 'kind' | 'reason'>): boolean {
+  return Boolean(movement.deleted_order_id) && movement.kind === 'correccion' && movement.reason.startsWith('Anulación de cobro #')
 }
 
 export function dailyCashSummary(movements: Movement[], orders: Order[], day: string) {
@@ -133,7 +137,8 @@ export function dailyCashSummary(movements: Movement[], orders: Order[], day: st
     if (date !== day) continue
     activity.push(movement)
     if (movement.kind === 'gasto') expenses -= movement.amount
-    if (movement.kind === 'cobro' || isOrderAmountCorrection(movement)) {
+    if (movement.kind === 'cobro' || isOrderAmountCorrection(movement)
+      || (movement.deleted_order_id && movement.kind === 'correccion')) {
       let method = movement.method
       const corrected = movement.order_id && correctedMethods.get(movement.order_id)
       // Reclassify each original payment on its own day. Caja still books the

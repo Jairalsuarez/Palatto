@@ -25,12 +25,13 @@ async function scalar(sql: string, args: unknown[] = []) {
 after(async () => { await db.close() })
 
 test('Eliminar pedidos: permisos, motivo y rastro', async t => {
-  await db.exec(`create role anon;create role authenticated;create schema auth;create schema storage;
+  await db.exec(`create role anon;create role authenticated;create schema auth;create schema storage;create schema cron;
   create table auth.users(id uuid primary key);
   create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
   create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
   create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text);
   create function storage.foldername(text) returns text[] language sql as $$select string_to_array($1,'/')$$;
+  create function cron.schedule(text,text,text) returns bigint language sql as $$select 1::bigint$$;
   alter table storage.objects enable row level security;
   grant usage on schema auth,public,storage to authenticated;
   grant select,insert on storage.objects to authenticated;
@@ -38,7 +39,7 @@ test('Eliminar pedidos: permisos, motivo y rastro', async t => {
 
   const migrations = new URL('../supabase/migrations/', import.meta.url)
   for (const file of readdirSync(migrations).filter(name => name.endsWith('.sql')).sort()) {
-    await db.exec(readFileSync(new URL(file, migrations), 'utf8'))
+    await db.exec(readFileSync(new URL(file, migrations), 'utf8').replace('create extension if not exists pg_cron;', ''))
   }
   for (const [role, id] of Object.entries(ids)) {
     await db.query('insert into auth.users values($1)', [id])
@@ -49,7 +50,7 @@ test('Eliminar pedidos: permisos, motivo y rastro', async t => {
   await db.query("select save_product($1,'Hamburguesa',350,true,false,null,25)", [burger])
 
   await user('mesera')
-  const order = await scalar("select create_order('Mesa 9','',$1::jsonb)", [items])
+  const order = await scalar("select create_order('Mesa 9','',$1::jsonb,false,10,false)", [items])
 
   await t.test('El motivo es obligatorio', async () => {
     await assert.rejects(db.query("select delete_order($1,1,'x')", [order]), /motivo/)
@@ -77,26 +78,35 @@ test('Eliminar pedidos: permisos, motivo y rastro', async t => {
     assert.equal(await scalar('select total from deleted_orders'), 700)
   })
 
-  await t.test('Un pedido cobrado no se elimina', async () => {
+  await t.test('Solo quien administra Caja puede eliminar un cobrado y descontar el efectivo', async () => {
     await user('mesera')
-    const paid = await scalar("select create_order('Mesa 10','',$1::jsonb)", [items])
+    const paid = await scalar("select create_order('Mesa 10','',$1::jsonb,false,10,false)", [items])
     const version = await scalar('select version from orders where id=$1', [paid])
-    await db.query("select pay_order($1,$2,'efectivo',1000)", [paid, version])
+    await db.query("select collect_order($1,$2,690,0,1000,null,690,true)", [paid, version])
     const afterPay = await scalar('select version from orders where id=$1', [paid])
     await assert.rejects(db.query("select delete_order($1,$2,'Pedido cancelado')", [paid, afterPay]), /cobrado/)
     assert.equal(await scalar('select count(*)::integer from orders'), 1)
     await user('superadmin')
-    assert.equal(await scalar('select count(*)::integer from deleted_orders'), 1)
+    await db.query("select delete_order($1,$2,'Pedido cancelado')", [paid, afterPay])
+    assert.equal(await scalar('select count(*)::integer from orders'), 0)
+    assert.equal(await scalar("select total from deleted_orders where order_id=$1", [paid]), 690)
+    assert.deepEqual((await db.query(
+      "select amount,method,order_id from movements where business='palatto' and deleted_order_id is not null order by amount",
+    )).rows, [
+      { amount: -690, method: 'efectivo', order_id: null },
+      { amount: 690, method: 'efectivo', order_id: null },
+    ])
+    await assert.rejects(db.query("select delete_order($1,$2,'Pedido cancelado')", [paid, afterPay]), /cambió/)
   })
 
   await t.test('El histórico de eliminados conserva la tarifa para llevar', async () => {
     await user('mesera')
-    const takeaway = await scalar("select create_order('Con tarifa','',$1::jsonb)", [
+    const takeaway = await scalar("select create_order('Con tarifa','',$1::jsonb,false,10,false)", [
       JSON.stringify([{ product_id: burger, quantity: 2, takeaway_quantity: 2 }]),
     ])
     await db.query("select delete_order($1,1,'Pedido cancelado con tarifa')", [takeaway])
     await user('superadmin')
     assert.equal(await scalar("select total from deleted_orders where customer='Con tarifa'"), 750)
-    assert.equal(await scalar('select count(*)::integer from deleted_orders'), 2)
+    assert.equal(await scalar('select count(*)::integer from deleted_orders'), 3)
   })
 })

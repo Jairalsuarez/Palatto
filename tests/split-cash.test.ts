@@ -109,6 +109,38 @@ test('Las cuentas divididas conservan el cobro y el seguimiento de Colas incluso
       assert.deepEqual(await financialState(), before)
     })
 
+    await t.test('Eliminar una cuenta mixta reabierta revierte cada medio y conserva su historial', async () => {
+      await db.query('select reopen_order($1,7,5)', [id])
+      await db.query("select delete_order($1,8,'Cancelar el pedido mixto')", [id])
+      const { rows } = await db.query(
+        "select m.business,m.method,m.amount from movements m join deleted_orders d on d.id=m.deleted_order_id where d.order_id=$1 and m.kind='correccion' order by m.business::text,m.method::text", [id],
+      )
+      assert.deepEqual(rows, [
+        { business: 'carreta', method: 'efectivo', amount: -75 },
+        { business: 'palatto', method: 'efectivo', amount: -450 },
+        { business: 'palatto', method: 'transferencia', amount: -350 },
+      ])
+      assert.deepEqual((await db.query(
+        "select jsonb_array_length(payment_history->'payments') as payments, total from deleted_orders where order_id=$1", [id],
+      )).rows, [{ payments: 2, total: 800 }])
+      assert.deepEqual((await db.query(
+        'select coalesce(sum(m.amount),0)::int as net from movements m join deleted_orders d on d.id=m.deleted_order_id where d.order_id=$1 group by m.business,m.method', [id],
+      )).rows, [{ net: 0 }, { net: 0 }, { net: 0 }])
+    })
+
+    await t.test('La eliminación directa usa el medio corregido que figura en Caja', async () => {
+      const { rows: [{ id: correctedId }] } = await db.query<{ id: string }>(
+        "select create_order('Mesa','',$1::jsonb,false,10,false) as id", [remainingBurger],
+      )
+      await db.query('select collect_order($1,1,350,0,350,null,350,true)', [correctedId])
+      await db.query("select correct_order_payment_method($1,2,'transferencia',$2)", [correctedId, receipt])
+      await db.query("select delete_order($1,3,'Anular cobro corregido')", [correctedId])
+      assert.deepEqual((await db.query(
+        "select m.amount,m.method from movements m join deleted_orders d on d.id=m.deleted_order_id where d.order_id=$1 and m.reason like 'Anulación de cobro #%'",
+        [correctedId],
+      )).rows, [{ amount: -350, method: 'transferencia' }])
+    })
+
     const { rows: [{ id: drinksOnlyId }] } = await db.query<{ id: string }>(
       "select create_order('Solo bebida','',$1::jsonb,false,10,false) as id",
       [JSON.stringify([{ product_id: drink, quantity: 1 }])],

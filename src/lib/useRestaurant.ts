@@ -263,7 +263,8 @@ export function useRestaurant() {
                 products: [...current.products.filter(entry => entry.id !== row.id), product].sort((a, b) => a.name.localeCompare(b.name)),
             }));
         });
-        channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'movements' }, payload => {
+        channel.on('postgres_changes', { event: '*', schema: 'public', table: 'movements' }, payload => {
+            if (payload.eventType === 'DELETE') return;
             const movement = payload.new as Movement;
             if (!movement.id || !Number.isSafeInteger(movement.amount) || !movement.created_at) return;
             refreshMovements.current?.set(movement.id, movement);
@@ -724,8 +725,8 @@ export function useRestaurant() {
         },
         deleteOrder: (order: Order, reason: string) => run(async () => {
             orderWriter();
-            if (order.paid) throw new Error('Un pedido cobrado no se elimina. Corrígelo o registra el movimiento en caja.');
-            if (data.order_payments.some(payment => payment.order_id === order.id)) throw new Error('El pedido tiene pagos divididos y no puede eliminarse.');
+            if (order.paid && !canCash(role, 'palatto')) throw new Error('No tienes permiso para eliminar pedidos cobrados.');
+            if (!order.paid && data.order_payments.some(payment => payment.order_id === order.id)) throw new Error('El pedido tiene pagos divididos pendientes y no puede eliminarse.');
             if (reason.trim().length < 3) throw new Error('Escribe el motivo de la eliminación.');
             await rpc('delete_order', { p_id: order.id, p_version: order.version, p_reason: reason.trim() });
         }, 'Pedido eliminado', () => ({

@@ -15,7 +15,7 @@ import { useRestaurant } from './lib/useRestaurant'
 import type { DrinkCount, Restaurant } from './lib/useRestaurant'
 import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
-import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, shiftDay, TZ, type DateRange, type HistoryGrouping } from './lib/analytics'
+import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, isOrderVoid, shiftDay, TZ, type DateRange, type HistoryGrouping } from './lib/analytics'
 import { createMovementMatcher, movementKindLabel } from './lib/movementSearch'
 import { OrderList, PrepClock } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
@@ -843,6 +843,7 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
   const payments = useMemo(() => app.data.order_payments.filter(payment => payment.order_id === order.id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at)), [app.data.order_payments, order.id])
   const paid = payments.reduce((sum, payment) => sum + payment.amount, 0)
+  const canDelete = order.paid ? canCash(app.role, 'palatto') : !payments.length && canTakeOrders(app.role)
   const remaining = Math.max(0, owed - paid)
   const paidMethods = Array.from(new Set(payments.length ? payments.map(payment => payment.method) : order.method ? [order.method] : []))
   const linkedMovements = app.data.movements.filter(movement => movement.order_id === order.id)
@@ -904,7 +905,9 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
       ? <div className="form-stack">
           <div className="alert alert-danger">
             <Trash2 size={20}/>
-            <div><strong>Se eliminará el pedido #{number(order.number)}</strong><p>Esta acción no se puede deshacer.</p></div>
+            <div><strong>Se eliminará el pedido #{number(order.number)}</strong>
+              <p>{order.paid ? 'Caja registrará la reversión del importe cobrado en cada medio de pago.' : 'Esta acción no se puede deshacer.'}</p>
+            </div>
           </div>
           <label>Motivo<input value={reason} onChange={event => setReason(event.target.value)} maxLength={300} minLength={3} required/></label>
           {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
@@ -1010,7 +1013,7 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
             {order.paid && !reopened && owed > 0 && canCash(app.role, 'palatto') && <button type="button" className="btn btn-ghost btn-sm" disabled={app.busy}
               onClick={() => { app.setError(''); setChangingMethod(true) }}><ArrowLeftRight size={17}/>Cambiar medio de pago</button>}
             {(order.paid || !payments.length) && canEdit(app.role, order) && <button className="btn btn-ghost btn-sm" onClick={edit}><Pencil size={17}/>Editar pedido</button>}
-            {!order.paid && !payments.length && canTakeOrders(app.role) && <button className="btn btn-danger-ghost btn-sm" onClick={() => setConfirming(true)}><Trash2 size={17}/>Eliminar pedido</button>}
+            {canDelete && <button className="btn btn-danger-ghost btn-sm" onClick={() => setConfirming(true)}><Trash2 size={17}/>Eliminar pedido</button>}
           </div>
           {canTakeOrders(app.role) && !finalized && <div className="detail-secondary-actions detail-pickup-actions">
             {pickup && <PickupPinShare app={app} orderId={order.id} orderNumber={order.number} exit={close}
@@ -1742,7 +1745,7 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
       const date = dayKey(movement.created_at)
       const inPeriod = activeRange ? date >= activeRange.start && date <= activeRange.end : (date < archiveBefore) === archived
       return inPeriod
-        && (!kinds.length || kinds.includes(movement.kind))
+        && (!kinds.length || kinds.includes(isOrderVoid(movement) ? 'cobro' : movement.kind))
         && (!methods.length || (movement.method !== 'ganancia' && methods.includes(movement.method)))
         && (!query || matches(movement, movement.order_id ? ordersById.get(movement.order_id) : undefined,
           movement.actor ? profilesById.get(movement.actor)?.name : undefined))
