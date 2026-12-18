@@ -894,6 +894,13 @@ export function useRestaurant() {
             }, total === null ? 'Conteo agregado al acumulado de Colas.' : 'Acumulado de Colas actualizado.');
             return saved ? counter : null;
         },
+        withdrawDrinkFunds: async (reference: string, revision: number, amount: number): Promise<DrinkCount | null> => {
+            let counter: DrinkCount | null = null;
+            const saved = await run(async () => {
+                counter = await rpc('withdraw_drink_funds', { p_id: reference, p_revision: revision, p_amount: amount }) as DrinkCount;
+            }, 'Retiro de Colas registrado.');
+            return saved ? counter : null;
+        },
         async upload(file: File): Promise<string> {
             const prepared = await compressReceiptImage(file);
             if (!receiptTypes.includes(prepared.type)) throw new Error('No se pudo leer la foto. Usa una imagen JPG, PNG o WebP.');

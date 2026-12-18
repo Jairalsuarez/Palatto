@@ -688,6 +688,8 @@ input::placeholder, textarea::placeholder { color: color-mix(in oklab, var(--mut
 .drinks-panel footer { margin-top: 14px; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; }
 .drinks-panel footer small { margin-inline-end: auto; color: var(--muted); }
 .drinks-panel footer .btn { min-height: 44px; }
+.drinks-fund-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.drinks-fund-actions .btn { gap: 6px; padding-inline: 10px; font-size: .8rem; }
 .drinks-panel .payment-breakdown { margin-top: 16px; }
 .drinks-panel .payment-breakdown > div { padding: 8px 0; border-top: 1px solid var(--line); }
 @media (min-width: 720px) {

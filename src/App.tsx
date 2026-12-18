@@ -775,6 +775,7 @@ function TimeWheel({ label, value, max, onChange }: { label: string; value: numb
 function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
   const [confirmation, setConfirmation] = useState<number | null>(null)
   const [balanceDraft, setBalanceDraft] = useState<{ value: string; revision: number } | null>(null)
+  const [withdrawal, setWithdrawal] = useState<{ reference: string; value: string; revision: number } | null>(null)
   const [counter, setCounter] = useState<DrinkCount | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [reload, setReload] = useState(0)
@@ -790,6 +791,9 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
   }, [loadDrinkCount, app.data.movements, app.data.order_payments, app.data.orders, reload])
 
   const draftAmount = balanceDraft?.value.trim() ? cents(balanceDraft.value) : NaN
+  const withdrawalAmount = cents(withdrawal?.value ?? '')
+  const canWithdraw = Boolean(withdrawal && counter && !loadError && withdrawal.revision === counter.revision
+    && Number.isSafeInteger(withdrawalAmount) && withdrawalAmount > 0 && withdrawalAmount <= counter.total)
   const canReset = canMenu(app.role)
 
   async function saveCounter(revision: number, total: number | null) {
@@ -827,8 +831,12 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
         <header><div><h2 id="drinks-balance-title">Total acumulado de Colas</h2><strong>{money(counter.total)}</strong></div><Coffee size={21} aria-hidden="true"/></header>
         <footer>
           {counter.last_added !== null && <small>Saldo recién agregado <strong>{money(counter.last_added)}</strong></small>}
-          {canReset && <button type="button" className="btn btn-ghost" disabled={loadError || app.busy}
-            onClick={() => { app.setError(''); setBalanceDraft({ value: (counter.total / 100).toFixed(2), revision: counter.revision }) }}><Pencil size={16} aria-hidden="true"/>Editar acumulado</button>}
+          {canReset && <div className="drinks-fund-actions">
+            <button type="button" className="btn btn-ghost" disabled={loadError || app.busy}
+              onClick={() => { app.setError(''); setBalanceDraft({ value: (counter.total / 100).toFixed(2), revision: counter.revision }) }}><Pencil size={16} aria-hidden="true"/>Editar acumulado</button>
+            <button type="button" className="btn btn-primary" disabled={loadError || app.busy || counter.total <= 0}
+              onClick={() => { app.setError(''); setWithdrawal({ reference: crypto.randomUUID(), value: '', revision: counter.revision }) }}><ArrowDownLeft size={17} aria-hidden="true"/>Retirar fondos</button>
+          </div>}
         </footer>
       </section>
     </div>}
@@ -841,6 +849,30 @@ function DrinksSalesPage({ app, back }: { app: Restaurant; back: () => void }) {
         <label>Total acumulado ($)<input type="number" min="0" step="0.01" max="1000000" required value={balanceDraft.value} onChange={event => setBalanceDraft({ ...balanceDraft, value: event.target.value })}/></label>
         {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
         <button className="btn btn-primary btn-block" disabled={app.busy || counter?.revision !== balanceDraft.revision || !Number.isSafeInteger(draftAmount) || draftAmount < 0}>Guardar acumulado</button>
+      </form>
+    </Modal>}
+    {withdrawal && counter && <Modal title="Retirar fondos de Colas" close={() => { if (!app.busy) setWithdrawal(null) }}>
+      <form className="form-stack" onSubmit={async event => {
+        event.preventDefault()
+        if (!canWithdraw || app.busy) return
+        const result = await app.withdrawDrinkFunds(withdrawal.reference, withdrawal.revision, withdrawalAmount)
+        if (!result) {
+          setReload(current => current + 1)
+          return
+        }
+        setCounter(current => current && current.revision > result.revision ? current : result)
+        setWithdrawal(null)
+      }}>
+        <div className="split-total"><span>Acumulado disponible</span><strong>{money(counter.total)}</strong></div>
+        <label>Importe a retirar ($)<input type="number" inputMode="decimal" min="0.01" max={counter.total / 100} step="0.01"
+          required autoFocus placeholder="0.00" value={withdrawal.value} disabled={app.busy} onChange={event => {
+            setWithdrawal({ ...withdrawal, value: event.target.value, reference: crypto.randomUUID() })
+          }}/></label>
+        {withdrawal.revision !== counter.revision && !app.error && <p role="status">El acumulado cambió. Vuelve a abrir el retiro.</p>}
+        {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
+        <button className="btn btn-primary btn-lg btn-block" disabled={!canWithdraw || app.busy}>
+          {app.busy ? 'Registrando…' : 'Confirmar retiro'}<Check size={18} aria-hidden="true"/>
+        </button>
       </form>
     </Modal>}
     {confirmation !== null && counter && <Modal title="Reiniciar conteo" close={() => { if (!app.busy) setConfirmation(null) }}>
