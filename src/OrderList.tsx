@@ -12,7 +12,7 @@ import { WhatsAppIcon } from './WhatsAppIcon'
 const number = (n: number) => displayNumber(n)
 const time = (value: string) => displayNumericText(new Date(value).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }))
 
-function PrepClock({ order }: { order: Order }) {
+export function PrepClock({ order }: { order: Order }) {
   const end = Date.parse(order.ready_at ?? '')
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -27,7 +27,7 @@ function PrepClock({ order }: { order: Order }) {
     return () => window.clearInterval(timer)
   }, [end])
   if (!Number.isFinite(end)) return null
-  const start = new Date(order.created_at).getTime()
+  const start = Date.parse(order.reopened_at ?? order.created_at)
   const duration = Math.max(1, end - start)
   const remaining = end - (order.prep_paused_at ? Date.parse(order.prep_paused_at) : now)
   const progress = Math.max(0, Math.min(1, remaining / duration))

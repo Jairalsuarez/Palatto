@@ -8,16 +8,16 @@ import type { FormEvent, ReactNode } from 'react'
 import {
   ArrowLeftRight, ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, CalendarDays, Check, CheckCheck,
   ChevronLeft, ChevronRight, ClipboardList, Coffee, Download, Flame, History, KeyRound, LogOut, Minus, PackageOpen,
-  Eye, EyeOff, ListFilter, Pencil, Plus, Power, QrCode, Receipt, RefreshCw, Search, ShieldCheck, ShoppingBag, Sparkles, Trash2, Users, Wrench, X, Zap, WalletCards, Image as ImageIcon,
+  Eye, EyeOff, ListFilter, Pencil, Plus, Power, QrCode, Receipt, RefreshCw, RotateCcw, Search, ShieldCheck, ShoppingBag, Sparkles, Trash2, Users, Wrench, X, Zap, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
 import type { DrinkCount, Restaurant } from './lib/useRestaurant'
-import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
+import { itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, shiftDay, TZ, type DateRange, type HistoryGrouping } from './lib/analytics'
 import { createMovementMatcher, movementKindLabel } from './lib/movementSearch'
-import { OrderList } from './OrderList'
+import { OrderList, PrepClock } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { ReceiptUpload, type ReceiptUploadState } from './ReceiptUpload'
 import { AppLoading, reloadPage } from './AppLoading'
@@ -607,7 +607,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
   const [confirmingDelivery, setConfirmingDelivery] = useState<Order | null>(null)
 
   const orderGroups = useMemo(() => {
-    const active = app.data.orders.filter(order => !orderFinalized(order)).sort((a, b) => b.created_at.localeCompare(a.created_at))
+    const active = app.data.orders.filter(order => !orderFinalized(order)).sort((a, b) => (b.reopened_at || b.created_at).localeCompare(a.reopened_at || a.created_at))
     const delivered = app.data.orders.filter(orderFinalized).sort((a, b) => (b.delivered_at || b.paid_at || b.created_at).localeCompare(a.delivered_at || a.paid_at || a.created_at))
     return { activos: active, completados: delivered }
   }, [app.data.orders])
@@ -661,6 +661,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
       <InitialDataStatus app={app} message="Cargando los detalles del pedido…"/>
     </Modal>}
     {app.dataReady && detailOrder && <OrderDetail app={app} order={detailOrder} close={() => setDetail(null)}
+      onReopened={() => { setFilter('activos'); setVisibleLimit(50) }}
       pay={() => { setDetail(null); setPayment({ order: detailOrder, split: false }) }}
       split={() => { setDetail(null); setPayment({ order: detailOrder, split: true }) }}
       edit={() => onEdit(detailOrder)}
@@ -821,7 +822,7 @@ function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDr
   </section>
 }
 
-function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showReceipt }: { app: Restaurant; order: Order; close: () => void; pay: () => void; split: () => void; edit: () => void; sharePickup: () => void; showReceipt: (path: string, title?: string, fileName?: string) => void }) {
+function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePickup, showReceipt }: { app: Restaurant; order: Order; close: () => void; pay: () => void; split: () => void; edit: () => void; onReopened: () => void; sharePickup: () => void; showReceipt: (path: string, title?: string, fileName?: string) => void }) {
   const [extending, setExtending] = useState(false)
   const [customTime, setCustomTime] = useState(false)
   const [extraMinutes, setExtraMinutes] = useState('5')
@@ -830,11 +831,13 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
   const pickup = orderHasPickup(order)
   const ready = orderKitchenReady(order)
   const finalized = orderFinalized(order)
+  const reopened = isReopenedOrderInProcess(order)
   const canExtend = canMenu(app.role) && !finalized && !order.prep_paused_at
     && order.accepted_at && order.ready_at
   const [confirming, setConfirming] = useState(false)
   const [changingMethod, setChangingMethod] = useState(false)
   const [deliveryConfirming, setDeliveryConfirming] = useState(false)
+  const [reopenMinutes, setReopenMinutes] = useState<string | null>(null)
   const [reason, setReason] = useState('Pedido cancelado')
   const owed = orderTotal(order)
   const payments = useMemo(() => app.data.order_payments.filter(payment => payment.order_id === order.id)
@@ -859,10 +862,35 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
     if (paths.length) void prefetchReceipts(paths)
   }, [order.receipt, payments, prefetchReceipts])
   return <Modal title={changingMethod ? 'Cambiar medio de pago' : `Pedido #${number(order.number)}`}
-    close={changingMethod ? () => { if (!app.busy) setChangingMethod(false) } : close} page>
+    close={() => {
+      if (changingMethod || reopenMinutes !== null) {
+        if (!app.busy) {
+          setChangingMethod(false)
+          setReopenMinutes(null)
+        }
+      } else close()
+    }} page>
     <div className="dialog-body">
     {changingMethod
       ? <ChangePaymentMethod app={app} order={order} methods={methodsForOrder} close={() => setChangingMethod(false)}/>
+      : reopenMinutes !== null
+      ? <form className="form-stack delivery-confirm" onSubmit={async event => {
+          event.preventDefault()
+          if (await app.reopenOrder(order, Number(reopenMinutes))) {
+            setReopenMinutes(null)
+            onReopened()
+          }
+        }}>
+          <h3>Volver a en proceso</h3>
+          {order.paid && <p>El pedido seguirá pagado por {money(owed)} y conservará su registro en Caja.</p>}
+          <label>Nuevo tiempo de preparación (minutos)<input type="number" inputMode="numeric" min="1" max="120" step="1"
+            required value={reopenMinutes} disabled={app.busy} onChange={event => setReopenMinutes(event.target.value)}/></label>
+          {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
+          <div className="delivery-confirm-actions">
+            <button className="btn btn-ghost btn-block" type="button" disabled={app.busy} onClick={() => setReopenMinutes(null)}>Cancelar</button>
+            <button className="btn btn-primary btn-block" type="submit" disabled={app.busy}>{app.busy ? 'Reabriendo…' : 'Reabrir pedido'}</button>
+          </div>
+        </form>
       : deliveryConfirming
       ? <div className="form-stack delivery-confirm">
           <p>¿Confirmas que entregaste el pedido de <strong>{order.customer}</strong>?</p>
@@ -894,6 +922,7 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
             </div>
             <span className={`chip ${finalized || ready ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : ready ? 'Listo' : order.paid ? 'Pagado · En preparación' : 'En proceso'}</span>
           </div>
+          {reopened && <PrepClock order={order}/>}
           {creator && <div className="actor-line"><span className="actor-avatar">{creator.avatar_path ? <img src={app.profilePhotoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por <strong>{creator.name}</strong></div>}
           <div className="detail-actions detail-primary-actions">
             {!order.paid && canTakeOrders(app.role) && (payments.length
@@ -903,10 +932,12 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
                   <button className="btn btn-ghost btn-block" onClick={split}><Users size={17}/>Dividir cuenta</button>
                 </>)}
             {pickup && order.paid && !order.delivered_at && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
-            {pickup && !finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
+            {(pickup || reopened) && !finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
               disabled={app.busy || Boolean(order.prep_paused_at)} onClick={() => void app.advanceKitchenOrder(order)}><CheckCheck size={18}/>Marcar listo</button>}
             {canExtend && <button className="btn btn-ghost btn-block" type="button" disabled={app.busy}
               onClick={() => { app.setError(''); setCustomTime(false); setExtraMinutes('5'); setExtending(true) }}><Plus size={18}/>Aumentar tiempo</button>}
+            {finalized && canCash(app.role, 'palatto') && <button className="btn btn-ghost btn-block" type="button" disabled={app.busy}
+              onClick={() => { app.setError(''); setReopenMinutes('10') }}><RotateCcw size={18} aria-hidden="true"/>Volver a en proceso</button>}
           </div>
           <ul className="detail-items">
             {order.items.map(item => <li key={item.product_id}>
@@ -976,7 +1007,7 @@ function OrderDetail({ app, order, close, pay, split, edit, sharePickup, showRec
           })()}
 
           <div className="detail-secondary-actions">
-            {order.paid && owed > 0 && canCash(app.role, 'palatto') && <button type="button" className="btn btn-ghost btn-sm" disabled={app.busy}
+            {order.paid && !reopened && owed > 0 && canCash(app.role, 'palatto') && <button type="button" className="btn btn-ghost btn-sm" disabled={app.busy}
               onClick={() => { app.setError(''); setChangingMethod(true) }}><ArrowLeftRight size={17}/>Cambiar medio de pago</button>}
             {(order.paid || !payments.length) && canEdit(app.role, order) && <button className="btn btn-ghost btn-sm" onClick={edit}><Pencil size={17}/>Editar pedido</button>}
             {!order.paid && !payments.length && canTakeOrders(app.role) && <button className="btn btn-danger-ghost btn-sm" onClick={() => setConfirming(true)}><Trash2 size={17}/>Eliminar pedido</button>}
@@ -1306,7 +1337,8 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const takeawayFee = items.reduce((sum, item) => sum + (item.takeaway_fee || 0) * (item.takeaway_quantity || 0), 0)
   const subtotal = itemsTotal - takeawayFee
   const originalPaid = order?.paid ? orderTotal(order) : 0
-  const newPaid = correctedAmount.trim() ? cents(correctedAmount) : NaN
+  const keepPaidAmount = Boolean(order?.paid && isReopenedOrderInProcess(order))
+  const newPaid = keepPaidAmount ? originalPaid : correctedAmount.trim() ? cents(correctedAmount) : NaN
   const delta = Number.isSafeInteger(newPaid) ? newPaid - originalPaid : 0
   const needsReceipt = delta > 0 && correctionMethod === 'transferencia'
   const validCorrection = !order?.paid || (Number.isSafeInteger(newPaid) && newPaid >= 0 && newPaid <= 100_000_000
@@ -1470,8 +1502,10 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
       {order?.paid ? <section className="editor-section form-stack">
         <h2>Corrección del pedido cobrado</h2>
         <div className="split-total"><span>Cobrado hasta ahora</span><strong>{money(originalPaid)}</strong></div>
-        <label>Total final del pedido ($)<input type="number" inputMode="decimal" min="0" max="1000000" step="0.01" required value={correctedAmount} onChange={event => { setCorrectedAmount(event.target.value); setCorrectionConfirmed(false) }}/></label>
-        <button type="button" className="link-button" onClick={() => { setCorrectedAmount((itemsTotal / 100).toFixed(2)); setCorrectionConfirmed(false) }}>Usar total calculado · {money(itemsTotal)}</button>
+        {!keepPaidAmount && <>
+          <label>Total final del pedido ($)<input type="number" inputMode="decimal" min="0" max="1000000" step="0.01" required value={correctedAmount} onChange={event => { setCorrectedAmount(event.target.value); setCorrectionConfirmed(false) }}/></label>
+          <button type="button" className="link-button" onClick={() => { setCorrectedAmount((itemsTotal / 100).toFixed(2)); setCorrectionConfirmed(false) }}>Usar total calculado · {money(itemsTotal)}</button>
+        </>}
         {delta !== 0 && <>
           <div className="split-total"><span>{delta > 0 ? 'Cobro adicional' : 'Devolución'}</span><strong>{money(Math.abs(delta))}</strong></div>
           <label>Medio de {delta > 0 ? 'cobro' : 'devolución'}<select required value={correctionMethod ?? ''} onChange={event => { setCorrectionMethod((event.target.value || null) as Method | null); setCorrectionConfirmed(false) }}>

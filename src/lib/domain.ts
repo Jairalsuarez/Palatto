@@ -18,7 +18,7 @@ export type MovementKind = 'ingreso' | 'gasto' | 'retiro' | 'cobro' | 'correccio
 export interface Profile { id: string; name: string; role: Role; active: boolean; email?: string; avatar_path?: string | null; must_change_password?: boolean }
 export interface Product { sold_out_on?: string | null; takeaway_fee?: number; prep_minutes?: number; image_path?: string | null; id: string; name: string; price: number; business: Business; category: string; active: boolean; is_drink?: boolean }
 export interface Item { base_price?: number; takeaway_fee?: number; takeaway_quantity?: number; is_drink?: boolean; product_id: string; name: string; price: number; quantity: number; business: Business }
-export interface Order { takeaway?: boolean; split_payment?: boolean; mixed_payment?: boolean; delivered_at?: string | null; security_code_enabled?: boolean; security_code?: string | null; security_code_shared_at?: string | null; order_day?: string; paid_at?: string | null; accepted_at?: string | null; ready_at?: string | null; auto_ready_at?: string | null; prep_paused_at?: string | null; prep_minutes?: number | null; created_by?: string; adjustment?: number; adjustment_reason?: string | null; id: string; number: number; customer: string; notes: string; items: Item[]; status: 'en_proceso' | 'completado'; paid: boolean; method: Method | null; receipt: string | null; created_at: string; version: number }
+export interface Order { takeaway?: boolean; split_payment?: boolean; mixed_payment?: boolean; delivered_at?: string | null; security_code_enabled?: boolean; security_code?: string | null; security_code_shared_at?: string | null; order_day?: string; reopened_at?: string | null; paid_at?: string | null; accepted_at?: string | null; ready_at?: string | null; auto_ready_at?: string | null; prep_paused_at?: string | null; prep_minutes?: number | null; created_by?: string; adjustment?: number; adjustment_reason?: string | null; id: string; number: number; customer: string; notes: string; items: Item[]; status: 'en_proceso' | 'completado'; paid: boolean; method: Method | null; receipt: string | null; created_at: string; version: number }
 export interface Shift { id: string; business: Business; opened_at: string; closed_at: string | null }
 export interface Movement { id: string; business: Business; amount: number; method: Method; reason: string; kind: MovementKind; order_id: string | null; receipt?: string | null; created_at: string; actor?: string }
 export interface OrderPayment { id: string; order_id: string; label: string; items: Item[]; amount: number; method: Method; receipt: string | null; created_by: string; created_at: string }
@@ -43,7 +43,7 @@ export const canKitchen = (role: Role) => role === 'cocinero'
 export const canMenu = (role: Role) => ['superadmin', 'administrador', 'cocinero'].includes(role)
 export const canCash = (role: Role, _b: Business) => role === 'superadmin' || role === 'administrador' || role === 'cocinero'
 export const canEdit = (role: Role, order: Order) => order.paid
-  ? canCash(role, 'palatto') && (order.status === 'completado' || Boolean(order.delivered_at))
+  ? canCash(role, 'palatto') && (order.status === 'completado' || Boolean(order.delivered_at) || isReopenedOrderInProcess(order))
   : canTakeOrders(role)
 export function validatePayment(amount: number, method: Method, received: number, receipt: string | null) {
   if (method === 'efectivo' && amount > 0 && (!Number.isSafeInteger(received) || received < amount)) throw new Error('El efectivo recibido no cubre el importe.')
@@ -69,6 +69,10 @@ export function orderKitchenReady(order: Order): boolean {
 
 export function orderFinalized(order: Order): boolean {
   return Boolean(order.delivered_at || (order.paid && orderKitchenReady(order) && !orderHasPickup(order)))
+}
+
+export function isReopenedOrderInProcess(order: Order): boolean {
+  return Boolean(order.reopened_at && order.status === 'en_proceso' && !order.delivered_at)
 }
 
 export function orderService(order: Order): string {
@@ -102,7 +106,7 @@ export function learnPreparationTimes(orders: Order[], audits: Audit[]): Map<str
   for (const order of recent) {
     const readyAt = readyTimes.get(order.id)
     // A delivery or an automatic completion does not measure kitchen work.
-    if (!readyAt || !order.accepted_at || edited.has(order.id)) continue
+    if (!readyAt || !order.accepted_at || order.reopened_at || edited.has(order.id)) continue
     const lines = preparationLines(order.items)
     if (lines.length !== 1) continue
     const [item] = lines

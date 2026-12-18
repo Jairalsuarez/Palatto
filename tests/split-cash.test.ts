@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 
-test('Las cuentas divididas ingresan todo el cobro en Palatto y llevan el seguimiento de Colas aparte', async () => {
+test('Las cuentas divididas conservan el cobro y el seguimiento de Colas incluso al reabrir', async t => {
   const db = new PGlite()
   try {
     await db.exec(`
@@ -66,6 +66,48 @@ test('Las cuentas divididas ingresan todo el cobro en Palatto y llevan el seguim
       { received: 500, change: 50 },
     ])
     assert.deepEqual((await db.query('select paid,version from orders where id=$1', [id])).rows, [{ paid: true, version: 3 }])
+
+    await t.test('Reabrir y editar un pedido mixto conserva efectivo, transferencia y comprobante', async () => {
+      await assert.rejects(db.query('select reopen_order($1,3,5)', [id]), /Solo se pueden reabrir pedidos finalizados/)
+      await db.query('select deliver_order($1,3)', [id])
+      const financialState = async () => ({
+        order: (await db.query('select paid,paid_at,method,receipt,mixed_payment,split_payment from orders where id=$1', [id])).rows,
+        movements: (await db.query('select * from movements where order_id=$1 order by id', [id])).rows,
+        payments: (await db.query('select * from order_payments where order_id=$1 order by id', [id])).rows,
+      })
+      const before = await financialState()
+      const { rows: [{ order }] } = await db.query<{ order: {
+        status: string; paid: boolean; delivered_at: string | null; accepted_at: string;
+        ready_at: string; reopened_at: string; version: number
+      } }>('select reopen_order($1,4,5) as "order"', [id])
+
+      assert.equal(order.status, 'en_proceso')
+      assert.equal(order.paid, true)
+      assert.equal(order.delivered_at, null)
+      assert.equal(order.version, 5)
+      assert.equal(order.reopened_at, order.accepted_at)
+      assert.equal(Date.parse(order.ready_at) - Date.parse(order.accepted_at), 5 * 60_000)
+      assert.deepEqual(await financialState(), before)
+      await assert.rejects(db.query('select reopen_order($1,4,5)', [id]), /El pedido cambió/)
+      await assert.rejects(db.query('select reopen_order($1,5,5)', [id]), /Solo se pueden reabrir pedidos finalizados/)
+
+      const amended = JSON.stringify([{ product_id: burger, quantity: 3, takeaway_quantity: 1 }])
+      await assert.rejects(db.query(
+        "select correct_completed_order($1,5,'Mesa','',$2::jsonb,'Ajustar productos',801,'efectivo',null)", [id, amended],
+      ), /importe cobrado se conserva/)
+      await db.query(
+        "select correct_completed_order($1,5,'Mesa','Sin salsa',$2::jsonb,'Ajustar productos',800)", [id, amended],
+      )
+      assert.deepEqual(await financialState(), before)
+      assert.deepEqual((await db.query(
+        "select status,notes,adjustment,version from orders where id=$1", [id],
+      )).rows, [{ status: 'en_proceso', notes: 'Sin salsa', adjustment: -275, version: 6 }])
+      assert.deepEqual((await db.query(
+        "select actor from audits where order_id=$1 and reason='Pedido reabierto'", [id],
+      )).rows, [{ actor }])
+      await db.query('select deliver_order($1,6)', [id])
+      assert.deepEqual(await financialState(), before)
+    })
 
     const { rows: [{ id: drinksOnlyId }] } = await db.query<{ id: string }>(
       "select create_order('Solo bebida','',$1::jsonb,false,10,false) as id",

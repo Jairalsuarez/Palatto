@@ -672,6 +672,10 @@ export function useRestaurant() {
             if (order.delivered_at) throw new Error('El pedido ya fue entregado.');
             await rpc('deliver_order', { p_id: order.id, p_version: order.version });
         }, 'Pedido marcado como entregado.', () => ({ event: 'order_delivered', details: { actorName: profile?.name, orderId: order.id, orderNumber: order.number, customer: order.customer } })),
+        reopenOrder: (order: Order, minutes: number) => run(async () => {
+            const updated = await rpc('reopen_order', { p_id: order.id, p_version: order.version, p_minutes: minutes }) as Order;
+            setData(current => ({ ...current, orders: applyOrderChanges(current.orders, [{ id: updated.id, order: updated }]) }));
+        }, 'Pedido devuelto a En proceso.'),
         markPickupCodeShared: (orderId: string) => run(async () => {
             orderWriter();
             await rpc('mark_order_pickup_code_shared', { p_id: orderId });
