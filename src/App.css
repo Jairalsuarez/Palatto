@@ -3005,15 +3005,17 @@ dialog.native-dialog.dialog-large {
 .app-main[data-page='menu'] .menu-list { gap: 10px; margin-top: 16px; }
 .menu-product {
   --menu-swipe-progress: 0;
+  --menu-swipe-color: var(--red);
   position: relative; min-width: 0; overflow: hidden; border-radius: 15px;
 }
+.menu-product.swipe-to-enable { --menu-swipe-color: var(--green); }
 .menu-product.can-swipe { touch-action: pan-y pinch-zoom; user-select: none; }
 .menu-swipe-instruction { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .8rem; margin: 12px 0 0; }
 .menu-sold-out { margin-top: 24px; }
 .menu-sold-out h2 { font-size: 1rem; }
 .menu-swipe-hint {
   position: absolute; inset: 0; display: flex; justify-content: flex-end; align-items: center;
-  gap: 6px; padding-inline: 12px; background: var(--red); color: #fff8f5; font-weight: 750;
+  gap: 6px; padding-inline: 12px; background: var(--menu-swipe-color); color: #fff8f5; font-weight: 750;
   opacity: calc(.4 + var(--menu-swipe-progress) * .6); pointer-events: none;
 }
 .menu-swipe-armed-label, .menu-product.is-armed .menu-swipe-label { display: none; }
@@ -3024,7 +3026,7 @@ dialog.native-dialog.dialog-large {
 }
 .menu-product .menu-row::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit;
-  background: var(--red); opacity: calc(var(--menu-swipe-progress) * .23);
+  background: var(--menu-swipe-color); opacity: calc(var(--menu-swipe-progress) * .23);
   pointer-events: none; transition: opacity 140ms ease-out;
 }
 .menu-product.is-dragging .menu-row, .menu-product.is-dragging .menu-row::after { transition: none; }

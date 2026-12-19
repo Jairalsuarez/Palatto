@@ -20,6 +20,7 @@ import { createMovementMatcher, movementKindLabel } from './lib/movementSearch'
 import { OrderList, PrepClock } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { ReceiptUpload, type ReceiptUploadState } from './ReceiptUpload'
+import { consumeReceiptChooserBack, reuseReceiptChooserEntry } from './lib/receiptChooserHistory'
 import { AppLoading, reloadPage } from './AppLoading'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
@@ -416,6 +417,7 @@ export default function App() {
 
   useEffect(() => {
     function onPopState() {
+      if (consumeReceiptChooserBack()) return
       if (history.length) {
         const previous = history[history.length - 1]
         setHistory(current => current.slice(0, -1))
@@ -468,7 +470,8 @@ export default function App() {
 
   function pushCurrent() {
     setHistory(current => [...current, { page, cashBusiness, photo: activePhoto }])
-    window.history.pushState({ palatto: true }, '', window.location.href)
+    if (reuseReceiptChooserEntry()) window.history.replaceState({ palatto: true }, '', window.location.href)
+    else window.history.pushState({ palatto: true }, '', window.location.href)
   }
   function go(next: Page, cash: Business | null = next === 'cajas' ? 'palatto' : null) {
     if (page !== next || cashBusiness !== cash) {
@@ -2344,17 +2347,16 @@ function PaymentBreakdown({ amounts }: { amounts: Record<Method, number> }) {
 
 /* ------------------------------------------------------------------ Menú */
 
-function MenuProduct({ app, product, day, exiting, swipeToSoldOut, open }: {
-  app: Restaurant; product: Product; day: string; exiting: boolean;
-  swipeToSoldOut: () => void; open: () => void
+function MenuProduct({ app, product, soldOut, exiting, toggleAvailability, open }: {
+  app: Restaurant; product: Product; soldOut: boolean; exiting: boolean;
+  toggleAvailability: () => void; open: () => void
 }) {
   const swipe = useRef<{ x: number; y: number; id: number; threshold: number; dragging: boolean } | null>(null)
   const suppressClick = useRef(false)
   const row = useRef<HTMLLIElement>(null)
   const editable = canMenu(app.role)
-  const soldOut = product.sold_out_on === day
   const pending = app.productAvailabilityPending(product.id)
-  const canSwipe = editable && product.active && !pending && !soldOut && !exiting
+  const canSwipe = editable && product.active && !pending && !exiting
 
   function clearDrag() {
     row.current?.classList.remove('is-dragging', 'is-armed')
@@ -2370,7 +2372,7 @@ function MenuProduct({ app, product, day, exiting, swipeToSoldOut, open }: {
     if (!exiting) clearDrag()
   }, [exiting])
 
-  return <li ref={row} className={`menu-product${canSwipe ? ' can-swipe' : ''}${exiting ? ' is-exiting' : ''}`}
+  return <li ref={row} className={`menu-product${canSwipe ? ' can-swipe' : ''}${exiting ? ' is-exiting' : ''}${soldOut ? ' swipe-to-enable' : ''}`}
     onClickCapture={event => {
       if (!suppressClick.current || event.detail === 0) return
       suppressClick.current = false
@@ -2411,13 +2413,15 @@ function MenuProduct({ app, product, day, exiting, swipeToSoldOut, open }: {
       if (!canSwipe || !start.dragging || start.x - event.clientX < start.threshold) { cancelSwipe(); return }
       swipe.current = null
       event.currentTarget.classList.remove('is-dragging')
-      swipeToSoldOut()
+      toggleAvailability()
     }}
     onPointerCancel={cancelSwipe}
     onLostPointerCapture={event => { if (event.target === event.currentTarget) cancelSwipe() }}
     onPointerLeave={event => { if (event.pointerType === 'mouse' && !swipe.current?.dragging) cancelSwipe() }}>
     {(canSwipe || exiting) && <span className="menu-swipe-hint" aria-hidden="true">
-      <Minus size={18}/><span className="menu-swipe-label">Agotar</span><span className="menu-swipe-armed-label">Soltar para agotar</span>
+      {soldOut ? <Check size={18}/> : <Minus size={18}/>}
+      <span className="menu-swipe-label">{soldOut ? 'Habilitar' : 'Agotar'}</span>
+      <span className="menu-swipe-armed-label">{soldOut ? 'Soltar para habilitar' : 'Soltar para agotar'}</span>
     </span>}
     <button type="button" className={`menu-row ${product.active ? '' : 'is-hidden'}`}
       aria-label={`Ver detalles de ${product.name}`} aria-haspopup="dialog"
@@ -2425,7 +2429,7 @@ function MenuProduct({ app, product, day, exiting, swipeToSoldOut, open }: {
       onKeyDown={event => {
         if (event.key !== 'ArrowLeft' || event.repeat || !canSwipe) return
         event.preventDefault()
-        swipeToSoldOut()
+        toggleAvailability()
       }}>
       <ProductPhoto app={app} product={product}/>
       <span className="menu-info">
@@ -2443,13 +2447,13 @@ function Menu({ app }: { app: Restaurant }) {
   const [deleting, setDeleting] = useState<Product | null>(null)
   const [productDetailId, setProductDetailId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const [exiting, setExiting] = useState<string[]>([])
+  const [exiting, setExiting] = useState(new Map<string, boolean>())
   const exitTimers = useRef(new Map<string, number>())
   const blank: Product = { id: '', name: '', price: 0, business: 'palatto', category: 'General', active: true, is_drink: false }
   const products = app.data.products.filter(product => product.name.toLowerCase().includes(search.trim().toLowerCase()))
   const day = dayKey(new Date())
   const productDetail = app.data.products.find(product => product.id === productDetailId)
-  const soldOut = products.filter(product => product.active && product.sold_out_on === day && !exiting.includes(product.id))
+  const soldOut = products.filter(product => product.active && (exiting.get(product.id) ?? product.sold_out_on === day))
   const soldOutIds = new Set(soldOut.map(product => product.id))
   const menuProducts = products.filter(product => !soldOutIds.has(product.id))
   useEffect(() => {
@@ -2460,20 +2464,25 @@ function Menu({ app }: { app: Restaurant }) {
     }
   }, [])
 
-  function swipeToSoldOut(id: string) {
+  function toggleAvailability(id: string, wasSoldOut: boolean) {
     if (exitTimers.current.has(id)) return
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setExiting(current => [...current, id])
+      setExiting(current => new Map(current).set(id, wasSoldOut))
       exitTimers.current.set(id, window.setTimeout(() => {
         exitTimers.current.delete(id)
-        setExiting(current => current.filter(entry => entry !== id))
+        setExiting(current => {
+          const next = new Map(current)
+          next.delete(id)
+          return next
+        })
       }, 220))
     }
-    void app.setProductSoldOut(id, true)
+    void app.setProductSoldOut(id, !wasSoldOut)
   }
   function renderProduct(product: Product) {
-    return <MenuProduct key={product.id} app={app} product={product} day={day} exiting={exiting.includes(product.id)}
-      swipeToSoldOut={() => swipeToSoldOut(product.id)} open={() => setProductDetailId(product.id)}/>
+    const isSoldOut = soldOutIds.has(product.id)
+    return <MenuProduct key={product.id} app={app} product={product} soldOut={isSoldOut} exiting={exiting.has(product.id)}
+      toggleAvailability={() => toggleAvailability(product.id, isSoldOut)} open={() => setProductDetailId(product.id)}/>
   }
 
   return <>
@@ -2496,6 +2505,7 @@ function Menu({ app }: { app: Restaurant }) {
           {menuProducts.length > 0 && <ul className="menu-list">{menuProducts.map(renderProduct)}</ul>}
           {soldOut.length > 0 && <section className="menu-sold-out" aria-labelledby="menu-sold-out-heading">
             <h2 id="menu-sold-out-heading">Agotados por hoy</h2>
+            {canMenu(app.role) && <p className="menu-swipe-instruction"><ArrowDownLeft size={15} aria-hidden="true"/>Desliza hacia la izquierda para habilitar.</p>}
             <ul className="menu-list">{soldOut.map(renderProduct)}</ul>
           </section>}
         </>}

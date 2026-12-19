@@ -1,7 +1,8 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Camera, CheckCheck, Image as ImageIcon } from 'lucide-react'
 import { ReceiptPreviewThumb } from './ReceiptViewer'
 import type { Restaurant } from './lib/useRestaurant'
+import { dismissReceiptChooser, openReceiptChooser } from './lib/receiptChooserHistory'
 
 export type ReceiptUploadState = 'idle' | 'uploading' | 'failed'
 
@@ -22,11 +23,13 @@ export function ReceiptUpload({ app, value, onChange, title = 'Subir comprobante
   const [expanded, setExpanded] = useState(false)
   const [error, setError] = useState('')
 
+  useEffect(() => () => { dismissReceiptChooser(choices, true) }, [choices])
+
   async function upload(input: HTMLInputElement) {
     const file = input.files?.[0]
     input.value = ''
     if (!file || uploading) return
-    setChoosing(false)
+    dismissReceiptChooser(choices)
     setExpanded(false)
     setUploading(true)
     setError('')
@@ -53,7 +56,14 @@ export function ReceiptUpload({ app, value, onChange, title = 'Subir comprobante
       <span><strong><CheckCheck size={16} aria-hidden="true"/>{uploadedLabel}</strong><small>{expanded ? 'Reducir foto' : 'Ampliar foto'}</small></span>
     </button>}
     <button className="btn btn-ghost btn-block" type="button" aria-expanded={choosing} aria-controls={choices} disabled={uploading}
-      onClick={() => setChoosing(current => !current)}><ImageIcon size={18}/>{value ? 'Cambiar foto' : title}{optional && !value && ' (opcional)'}</button>
+      onClick={() => {
+        if (choosing) {
+          dismissReceiptChooser(choices)
+        } else {
+          openReceiptChooser(choices, () => setChoosing(false))
+          setChoosing(true)
+        }
+      }}><ImageIcon size={18}/>{value ? 'Cambiar foto' : title}{optional && !value && ' (opcional)'}</button>
     <div id={choices} className="receipt-source-options" hidden={!choosing}>
       <button type="button" className="btn btn-ghost" onClick={() => camera.current?.click()}><Camera size={18}/>Tomar foto</button>
       <button type="button" className="btn btn-ghost" onClick={() => gallery.current?.click()}><ImageIcon size={18}/>Elegir foto</button>

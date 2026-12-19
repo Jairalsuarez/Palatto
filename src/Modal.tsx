@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
+import { dismissReceiptChooser } from './lib/receiptChooserHistory'
 
 export function Modal({ title, children, close, large = false, page = false, lockScroll = true, backdropClose = false, hideClose = false }: { title: string; children: ReactNode; close: () => void; large?: boolean; page?: boolean; lockScroll?: boolean; backdropClose?: boolean; hideClose?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -17,7 +18,11 @@ export function Modal({ title, children, close, large = false, page = false, loc
     }
   }, [lockScroll])
   return <dialog ref={ref} className={`dialog native-dialog ${page ? 'dialog-page' : large ? 'dialog-large' : ''}`} aria-label={title}
-    onCancel={event => { event.preventDefault(); close() }}
+    onCancel={event => {
+      if (event.target !== event.currentTarget) return
+      event.preventDefault()
+      if (!dismissReceiptChooser()) close()
+    }}
     onClick={event => {
       if (!backdropClose || event.target !== event.currentTarget) return
       const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
