@@ -63,6 +63,50 @@ function pickupUrl(token: string, whatsapp = false) {
   return url.href
 }
 
+type PickupShareOrder = { id: string; number?: number }
+
+function PickupWhatsAppShare({ app, order, close }: { app: Restaurant; order: PickupShareOrder; close: () => void }) {
+  const [recipient, setRecipient] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+
+  return <Modal title="Compartir por WhatsApp" close={() => { if (!sending) close() }}>
+    <form className="form-stack" onSubmit={async event => {
+      event.preventDefault()
+      if (sending) return
+      setSending(true)
+      setError('')
+      try {
+        if (await sharePickupCode(app, order, true, recipient)) close()
+        else setError('No se pudo crear el enlace de seguimiento. Inténtalo de nuevo.')
+      } catch {
+        setError('No se pudo abrir WhatsApp. Inténtalo de nuevo.')
+      } finally {
+        setSending(false)
+      }
+    }}>
+      <label>Nombre del cliente (opcional)
+        <input type="text" maxLength={80} autoComplete="off" autoCapitalize="words" disabled={sending}
+          value={recipient} onChange={event => setRecipient(event.target.value)}/>
+      </label>
+      {error && <p className="alert alert-error" role="alert">{error}</p>}
+      <button className="btn btn-primary btn-block" disabled={sending}>
+        <WhatsAppIcon size={18} aria-hidden={true}/>{sending ? 'Preparando mensaje…' : 'Abrir WhatsApp'}
+      </button>
+    </form>
+  </Modal>
+}
+
+function PickupWhatsAppButton({ app, order, className, children }: {
+  app: Restaurant; order: PickupShareOrder; className: string; children: ReactNode
+}) {
+  const [sharing, setSharing] = useState(false)
+  return <>
+    <button className={className} type="button" onClick={() => setSharing(true)}>{children}</button>
+    {sharing && <PickupWhatsAppShare app={app} order={order} close={() => setSharing(false)}/>}
+  </>
+}
+
 function PickupPinShare({ app, orderId, orderNumber, exit, compact = false, whatsapp = true }: {
   app: Restaurant; orderId: string; orderNumber?: number; exit: () => void; compact?: boolean; whatsapp?: boolean
 }) {
@@ -85,7 +129,9 @@ function PickupPinShare({ app, orderId, orderNumber, exit, compact = false, what
   }
 
   return <>
-    {whatsapp && <button className={compact ? 'btn btn-ghost btn-sm' : 'btn btn-primary btn-block'} type="button" onClick={() => void sharePickupCode(app, { id: orderId, number: orderNumber }, true)}><WhatsAppIcon size={compact ? 16 : 20} aria-hidden={true}/>Enviar por WhatsApp</button>}
+    {whatsapp && <PickupWhatsAppButton app={app} order={{ id: orderId, number: orderNumber }} className={compact ? 'btn btn-ghost btn-sm' : 'btn btn-primary btn-block'}>
+      <WhatsAppIcon size={compact ? 16 : 20} aria-hidden={true}/>Enviar por WhatsApp
+    </PickupWhatsAppButton>}
     <button type="button" className={compact ? 'btn btn-ghost btn-sm' : 'btn btn-ghost btn-block'} onClick={() => void showQr()}><QrCode size={17} aria-hidden="true"/>Mostrar QR</button>
     {qrOpen && <Modal title="QR del pedido" close={exit} backdropClose hideClose lockScroll={false}>
       <div className="form-stack">
@@ -97,23 +143,36 @@ function PickupPinShare({ app, orderId, orderNumber, exit, compact = false, what
     </Modal>}
   </>
 }
-async function sharePickupCode(app: Restaurant, order: { id: string; number?: number; security_code?: string | null }, whatsapp = false) {
+async function sharePickupCode(app: Restaurant, order: PickupShareOrder, whatsapp = false, recipient = '') {
   const composer = whatsapp ? window.open('about:blank', '_blank') : null
   if (composer) composer.opener = null
-  const result = await supabase?.rpc(whatsapp ? 'share_pickup_whatsapp' : 'share_pickup_tracking', { p_order_id: order.id })
-  if (result?.error || !result?.data?.token) {
+  let tracking
+  try {
+    const result = await supabase?.rpc(whatsapp ? 'share_pickup_whatsapp' : 'share_pickup_tracking', { p_order_id: order.id })
+    if (result?.error || !result?.data?.token) throw new Error('Enlace de seguimiento no disponible')
+    tracking = result.data
+  } catch {
     composer?.close()
-    app.setError('No se pudo crear el enlace de seguimiento.')
-    return
+    if (!whatsapp) app.setError('No se pudo crear el enlace de seguimiento.')
+    return false
   }
-  const { token, code, amountDue } = result.data
+  const { token, code, amountDue } = tracking
   const amount = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' }).format(amountDue / 100)
-  const text = ['Gracias por tu compra.', ...(code ? ['Código de retiro: ' + code] : []), 'Total pendiente: ' + amount, 'Sigue tu pedido: ' + pickupUrl(token, whatsapp)].join('\n')
+  const name = recipient.trim().replace(/\s+/g, ' ')
+  const greeting = name ? `¡Hola, ${name}! Gracias por tu compra en My Palatto.` : '¡Gracias por tu compra en My Palatto!'
+  const text = [
+    greeting,
+    ...(code ? ['Código de retiro: ' + code] : []),
+    'Total pendiente: ' + amount,
+    'Revisa cuánto falta para que esté listo tu pedido aquí:',
+    pickupUrl(token, whatsapp),
+  ].join('\n')
   if (whatsapp) {
     const destination = 'https://wa.me/?text=' + encodeURIComponent(text)
+    if (composer?.closed) return false
     if (composer) composer.location.replace(destination)
     else window.location.assign(destination)
-    return
+    return true
   }
   if (!navigator.share) {
     try {
@@ -669,6 +728,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
   const [visibleLimit, setVisibleLimit] = useState(50)
   const [payment, setPayment] = useState<{ order: Order; split: boolean } | null>(null)
   const [confirmingDelivery, setConfirmingDelivery] = useState<Order | null>(null)
+  const [whatsappOrder, setWhatsAppOrder] = useState<PickupShareOrder | null>(null)
 
   const orderGroups = useMemo(() => {
     const active = app.data.orders.filter(order => !orderFinalized(order)).sort((a, b) => (b.reopened_at || b.created_at).localeCompare(a.reopened_at || a.created_at))
@@ -716,7 +776,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
           action={!search && filter === 'activos' && canTakeOrders(app.role) ? <button className="btn btn-primary" onClick={onNew}><Plus size={18}/>Tomar un pedido</button> : undefined}>
           {search ? 'Prueba con otro nombre o número.' : 'Cuando alguien pida algo, aparecerá aquí.'}
         </Empty>
-      : <><OrderList orders={visibleOrders} pendingPickupOrders={pendingPickupOrders} historyGrouping={filter === 'completados' ? 'day' : undefined} canPay={app.dataReady && canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={app.dataReady ? order => { void sharePickupCode(app, order, true) } : undefined} markReady={app.dataReady && canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
+      : <><OrderList orders={visibleOrders} pendingPickupOrders={pendingPickupOrders} historyGrouping={filter === 'completados' ? 'day' : undefined} canPay={app.dataReady && canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={app.dataReady ? setWhatsAppOrder : undefined} markReady={app.dataReady && canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
         app.setError('')
         setConfirmingDelivery(order)
       }} open={order => { app.setError(''); setDetail(order.id) }} pay={order => { app.setError(''); setPayment({ order, split: false }) }} openPhoto={openPhoto} downloadPhoto={(path, filename) => void app.downloadReceipt(path, filename)}/>{visibleOrders.length < orders.length && <button className="btn btn-ghost btn-block load-more-orders" type="button" onClick={() => setVisibleLimit(limit => limit + 50)}>Cargar más pedidos ({displayNumber(orders.length - visibleOrders.length)} restantes)</button>}</>}
@@ -729,7 +789,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
       pay={() => { setDetail(null); setPayment({ order: detailOrder, split: false }) }}
       split={() => { setDetail(null); setPayment({ order: detailOrder, split: true }) }}
       edit={() => onEdit(detailOrder)}
-      sharePickup={() => { void sharePickupCode(app, detailOrder, orderHasPickup(detailOrder)) }}
+      sharePickup={() => { if (orderHasPickup(detailOrder)) setWhatsAppOrder(detailOrder); else void sharePickupCode(app, detailOrder) }}
       showReceipt={(path, title, fileName) => openPhoto({
         path,
         title: title || `Pedido #${number(detailOrder.number)}`,
@@ -737,6 +797,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
         name: fileName || receiptName(path, `comprobante-pedido-${detailOrder.number}`),
       })}/>}
 
+    {whatsappOrder && <PickupWhatsAppShare app={app} order={whatsappOrder} close={() => setWhatsAppOrder(null)}/>}
     {paymentOrder && <Payment key={`${paymentOrder.id}-${paymentOrder.version}`} app={app} order={paymentOrder} initialSplit={payment?.split || false} close={() => setPayment(null)}
       view={() => { setPayment(null); setDetail(paymentOrder.id) }}/>}
 
@@ -1688,7 +1749,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
           <p>El pedido{pickupNumber !== undefined && <> <strong>#{number(pickupNumber)}</strong></>} {pickupFollowup.edited ? 'se actualizó.' : 'ya está en cola.'} ¿Quieres crear un PIN y compartir el enlace de seguimiento?</p>
           {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
           <button type="button" className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={async () => { const code = await app.enablePickupCode(pickupFollowup.orderId); if (code) setPickupFollowup(current => current ? { ...current, code } : current) }}>{app.busy ? 'Creando código…' : 'Crear y compartir código'}</button>
-          <button type="button" className="btn btn-ghost btn-block" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupNumber }, true)}>Enviar enlace sin PIN por WhatsApp</button>
+          <PickupWhatsAppButton app={app} order={{ id: pickupFollowup.orderId, number: pickupNumber }} className="btn btn-ghost btn-block">Enviar enlace sin PIN por WhatsApp</PickupWhatsAppButton>
           <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar sin PIN</button>
         </> : <>
           <p>Comparte este código con el cliente para que pueda retirar su pedido.</p>
