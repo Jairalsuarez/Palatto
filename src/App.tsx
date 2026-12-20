@@ -1036,7 +1036,7 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
               <strong>{order.customer}</strong>
               <small>{dateTime(order.created_at)} · {orderService(order)}</small>
             </div>
-            <span className={`chip ${finalized || showReady ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : showReady ? 'Listo' : order.paid ? 'Pagado · En preparación' : 'En proceso'}</span>
+            <span className={`chip ${finalized || showReady ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : showReady ? pickup ? 'Listo' : 'Por cobrar' : order.paid ? 'Pagado · En preparación' : 'En proceso'}</span>
           </div>
           {reopened && <PrepClock order={order}/>}
           {creator && <div className="actor-line"><span className="actor-avatar">{creator.avatar_path ? <img src={app.profilePhotoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por <strong>{creator.name}</strong></div>}
@@ -1048,7 +1048,7 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
                   <button className="btn btn-ghost btn-block" onClick={split}><Users size={17}/>Dividir cuenta</button>
                 </>)}
             {confirmPickup && order.paid && !finalized && ready && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
-            {(pickup ? confirmPickup : reopened) && !finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
+            {confirmPickup && !finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
               disabled={app.busy || Boolean(order.prep_paused_at)} onClick={() => void app.advanceKitchenOrder(order)}><CheckCheck size={18}/>Marcar listo</button>}
             {canExtend && <button className="btn btn-ghost btn-block" type="button" disabled={app.busy}
               onClick={() => { app.setError(''); setCustomTime(false); setExtraMinutes('5'); setExtending(true) }}><Plus size={18}/>Aumentar tiempo</button>}
@@ -1289,14 +1289,14 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
     {belowDrinksSubtotal && <p className="alert alert-error" role="alert">El total debe cubrir el subtotal de bebidas de {money(drinksSubtotal)}.</p>}
     {(formError || app.error) && <p className="alert alert-error" role="alert">{formError || app.error}</p>}
     <button className="btn btn-money btn-lg btn-block" disabled={app.busy || order.paid || belowDrinksSubtotal || amount <= 0 || (method === 'efectivo' ? given < amount : method === 'transferencia' ? !receipt : cents(cashPart) <= 0 || cents(cashPart) >= amount || given < cents(cashPart) || !receipt)}>
-      {order.paid ? 'Pedido cobrado' : app.busy ? 'Guardando…' : 'Confirmar pago'}<Check size={19}/>
+      {order.paid ? 'Pedido cobrado' : app.busy ? 'Guardando…' : pickup ? 'Confirmar pago' : 'Cobrar'}<Check size={19}/>
     </button>
   </form>
-  {paymentConfirmation && <Modal title="¿Cómo quieres cerrar este cobro?" close={() => { if (!app.busy) setPaymentConfirmation(false) }} lockScroll={false}>
+  {pickup && paymentConfirmation && <Modal title="¿Cómo quieres cerrar este cobro?" close={() => { if (!app.busy) setPaymentConfirmation(false) }} lockScroll={false}>
     <div className="payment-confirm-question">
       <p className="payment-confirm-total">Total a cobrar <strong>{money(amount)}</strong></p>
       <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, false)) close() }}><span><Banknote size={20}/><strong>Solo cobrar</strong><small>{orderRequiresPickupConfirmation(order) ? 'Registra el pago y conserva el seguimiento de retiro.' : 'Se finaliza al terminar la preparación.'}</small></span><ArrowRight size={18}/></button>
-      <button type="button" className="payment-choice-option" disabled={app.busy || (orderRequiresPickupConfirmation(order) && !orderKitchenReady(order))} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, true)) close() }}><span><CheckCheck size={20}/><strong>Cobrar y entregar</strong><small>{orderRequiresPickupConfirmation(order) && !orderKitchenReady(order) ? 'Disponible cuando marques el pedido como Listo.' : 'Registra el pago y la entrega.'}</small></span><ArrowRight size={18}/></button>
+      <button type="button" className="payment-choice-option" disabled={app.busy || Boolean(order.prep_paused_at)} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, true)) close() }}><span><CheckCheck size={20}/><strong>Cobrar y entregar</strong><small>{order.prep_paused_at ? 'Resuelve primero la solicitud de cambios.' : 'Registra el pago y la entrega.'}</small></span><ArrowRight size={18}/></button>
       {(formError || app.error) && <p className="alert alert-error" role="alert">{formError || app.error}</p>}
     </div>
   </Modal>}

@@ -41,11 +41,12 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
     await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor])
     await db.exec('set role authenticated')
     await db.query("select save_product($1,'Hamburguesa',350,true,false)", [burger])
-    const items = JSON.stringify([{ product_id: burger, quantity: 1, takeaway_quantity: 1 }])
     const scalar = async <T>(sql: string, args: unknown[] = []) => (await db.query<{ value: T }>(sql, args)).rows[0].value
-    const create = () => scalar<string>("select create_order('Pedido','',$1::jsonb,true,10,false) as value", [items])
-    const collect = (id: string, version: number, deliver = false) =>
-      db.query('select collect_order($1,$2,350,0,350,null,350,$3)', [id, version, deliver])
+    const create = (takeaway = true, quantity = 1, takeawayQuantity = takeaway ? quantity : 0) =>
+      scalar<string>("select create_order('Pedido','',$1::jsonb,$2,10,false) as value",
+        [JSON.stringify([{ product_id: burger, quantity, takeaway_quantity: takeawayQuantity }]), takeaway])
+    const collect = (id: string, version: number, deliver = false, amount = 350) =>
+      db.query('select collect_order($1,$2,$4,0,$4,null,$4,$3)', [id, version, deliver, amount])
     const flags = (id: string) => scalar<{ status: string; paid: boolean; delivered: boolean; version: number }>(
       "select jsonb_build_object('status',status,'paid',paid,'delivered',delivered_at is not null,'version',version) as value from orders where id=$1", [id],
     )
@@ -56,6 +57,31 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       if (runJob) await db.query('select complete_elapsed_orders()')
       await db.exec('set role authenticated')
     }
+
+    await t.test('Servir y cobrar antes de tiempo finaliza cuando vence el reloj', async () => {
+      const id = await create(false)
+      await collect(id, 1)
+      assert.deepEqual(await flags(id), { status: 'en_proceso', paid: true, delivered: false, version: 2 })
+      await endTime(id, true)
+      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: true, version: 3 })
+    })
+
+    await t.test('Servir sin cobrar conserva el pedido para cobrar después del reloj', async () => {
+      const id = await create(false)
+      await endTime(id, true)
+      assert.deepEqual(await flags(id), { status: 'completado', paid: false, delivered: false, version: 2 })
+      await collect(id, 2)
+      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: true, version: 3 })
+    })
+
+    await t.test('Un pedido mixto permite cobrar y entregar con una visita y el reloj corriendo', async () => {
+      const id = await create(false, 4, 1)
+      const link = await scalar<{ token: string }>('select share_pickup_whatsapp($1) as value', [id])
+      await db.query('select open_whatsapp_pickup_tracking($1)', [link.token])
+      await collect(id, 2, true, 1400)
+      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: true, version: 3 })
+      assert.deepEqual((await db.query('select amount from movements where order_id=$1', [id])).rows, [{ amount: 1400 }])
+    })
 
     await t.test('Un enlace genérico no impide que una orden cobrada se finalice al llegar a cero', async () => {
       const id = await create()
@@ -114,7 +140,6 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       await db.query('select open_whatsapp_pickup_tracking($1)', [link.token])
       assert.equal(await openedAt(id), firstOpening)
       await endTime(id)
-      await assert.rejects(collect(id, 2, true), /Marca el pedido como Listo/)
       assert.deepEqual(await flags(id), { status: 'en_proceso', paid: false, delivered: false, version: 2 })
       await collect(id, 2)
       await endTime(id, true)

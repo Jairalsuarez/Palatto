@@ -29,6 +29,7 @@ export function PrepClock({ order }: { order: Order }) {
   const start = Date.parse(order.reopened_at ?? order.created_at)
   const duration = Math.max(1, end - start)
   const remaining = end - (order.prep_paused_at ? Date.parse(order.prep_paused_at) : now)
+  if (remaining <= 0 && !orderHasPickup(order)) return null
   const progress = Math.max(0, Math.min(1, remaining / duration))
   const seconds = Math.max(0, Math.ceil(remaining / 1000))
   const label = remaining > 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '00:00'
@@ -147,7 +148,7 @@ export function OrderList({
             {receiptEntries.length > 0 && <ImageIcon size={14} className="order-photo-indicator" aria-label="Tiene foto"/>}
             <span className="order-number">#{number(order.number)}</span>
             <span className={`chip ${finalized || showReady ? 'chip-done' : 'chip-live'}`}>
-              <i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : showReady ? 'Listo' : order.paid ? 'Pagado' : 'En proceso'}
+              <i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : showReady ? pickup ? 'Listo' : 'Por cobrar' : order.paid ? 'Pagado' : 'En proceso'}
             </span>
             {!order.delivered_at && (order.prep_paused_at || pendingPickupOrders?.has(order.id)) && <span className="order-pickup-request">
               <Bell size={13} aria-hidden="true"/>Solicitando cambios
@@ -200,7 +201,7 @@ export function OrderList({
             </button>}
           </div>
           {!order.delivered_at && (canPay || markReady) && <div className="order-foot-actions">
-            {!kitchenReady && (pickup ? confirmPickup : order.accepted_at) && markReady && <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(order.prep_paused_at)} onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
+            {!kitchenReady && confirmPickup && markReady && <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(order.prep_paused_at)} onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
             {confirmPickup && !finalized && order.paid && ready && canPay && deliver && <button type="button" className="btn btn-primary btn-sm" title="Entregar pedido" onClick={() => deliver(order)}><PackageCheck size={16} aria-hidden={true}/>Entregar</button>}
             {payable && <button type="button" className="btn btn-money btn-sm order-pay-action" onClick={() => pay(order)}>
               <Banknote size={17} aria-hidden="true"/>Cobrar
