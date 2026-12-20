@@ -3206,12 +3206,19 @@ dialog.native-dialog.dialog-large {
 .account-transfer-swap {
   justify-self: center;
   min-height: 44px;
+  border-color: var(--line-strong);
   border-radius: 10px;
   padding-inline: 12px;
+  background: var(--surface);
   font-size: .84rem;
   box-shadow: 0 2px 0 var(--line);
+  touch-action: manipulation;
 }
-.account-transfer-swap:active:not(:disabled) { box-shadow: none; transform: translateY(1px); }
+.account-transfer-swap:active:not(:disabled) {
+  background: var(--surface-2);
+  box-shadow: none;
+  transform: translateY(1px);
+}
 .account-transfer-swap:focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; }
 .account-transfer-swap svg { flex-shrink: 0; }
 .account-transfer-gain {

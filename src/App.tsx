@@ -2132,8 +2132,8 @@ function CashTransfers({ app, balances, close }: { app: Restaurant; balances: Re
           <small>Origen</small>
           {fromGain ? gainAccount : cashAccounts}
         </div>
-        <button type="button" className="btn btn-ghost account-transfer-swap" disabled={app.busy} onClick={() => setFromGain(previous => !previous)}>
-          <ArrowUpDown size={18} aria-hidden="true"/>Intercambiar cuentas
+        <button type="button" className="btn account-transfer-swap" disabled={app.busy} onClick={() => setFromGain(previous => !previous)}>
+          <ArrowUpDown size={18} aria-hidden="true"/>Intercambiar
         </button>
         <div className="account-transfer-leg">
           <small>Destino</small>
