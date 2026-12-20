@@ -13,7 +13,7 @@ import {
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
 import type { DrinkCount, Restaurant } from './lib/useRestaurant'
-import { additionalKitchenItems, preparationWindowEnded, itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
+import { additionalKitchenItems, preparationWindowEnded, itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderRequiresPickupConfirmation, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, isOrderVoid, shiftDay, TZ, type DateRange, type HistoryGrouping } from './lib/analytics'
 import { createMovementMatcher, movementKindLabel } from './lib/movementSearch'
@@ -98,7 +98,7 @@ function PickupPinShare({ app, orderId, orderNumber, exit, compact = false, what
 async function sharePickupCode(app: Restaurant, order: { id: string; number?: number; security_code?: string | null }, whatsapp = false) {
   const composer = whatsapp ? window.open('about:blank', '_blank') : null
   if (composer) composer.opener = null
-  const result = await supabase?.rpc('share_pickup_tracking', { p_order_id: order.id })
+  const result = await supabase?.rpc(whatsapp ? 'share_pickup_whatsapp' : 'share_pickup_tracking', { p_order_id: order.id })
   if (result?.error || !result?.data?.token) {
     composer?.close()
     app.setError('No se pudo crear el enlace de seguimiento.')
@@ -107,8 +107,10 @@ async function sharePickupCode(app: Restaurant, order: { id: string; number?: nu
   const { token, code, amountDue } = result.data
   const amount = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' }).format(amountDue / 100)
   const text = ['Gracias por tu compra.', ...(code ? ['Código de retiro: ' + code] : []), 'Total pendiente: ' + amount, 'Sigue tu pedido: ' + pickupUrl(token)].join('\n')
-  if (composer) {
-    composer.location.replace('https://wa.me/?text=' + encodeURIComponent(text))
+  if (whatsapp) {
+    const destination = 'https://wa.me/?text=' + encodeURIComponent(text)
+    if (composer) composer.location.replace(destination)
+    else window.location.assign(destination)
     return
   }
   if (!navigator.share) {
@@ -712,7 +714,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
           action={!search && filter === 'activos' && canTakeOrders(app.role) ? <button className="btn btn-primary" onClick={onNew}><Plus size={18}/>Tomar un pedido</button> : undefined}>
           {search ? 'Prueba con otro nombre o número.' : 'Cuando alguien pida algo, aparecerá aquí.'}
         </Empty>
-      : <><OrderList orders={visibleOrders} pendingPickupOrders={pendingPickupOrders} historyGrouping={filter === 'completados' ? 'day' : undefined} canPay={app.dataReady && canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={app.dataReady ? order => { void sharePickupCode(app, order) } : undefined} markReady={app.dataReady && canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
+      : <><OrderList orders={visibleOrders} pendingPickupOrders={pendingPickupOrders} historyGrouping={filter === 'completados' ? 'day' : undefined} canPay={app.dataReady && canTakeOrders(app.role)} payments={app.data.order_payments} movements={app.data.movements} profiles={app.data.profiles} audits={app.data.audits} photoUrl={app.profilePhotoUrl} sharePickup={app.dataReady ? order => { void sharePickupCode(app, order, true) } : undefined} markReady={app.dataReady && canKitchen(app.role) ? order => { app.setError(''); void app.advanceKitchenOrder(order) } : undefined} deliver={order => {
         app.setError('')
         setConfirmingDelivery(order)
       }} open={order => { app.setError(''); setDetail(order.id) }} pay={order => { app.setError(''); setPayment({ order, split: false }) }} openPhoto={openPhoto} downloadPhoto={(path, filename) => void app.downloadReceipt(path, filename)}/>{visibleOrders.length < orders.length && <button className="btn btn-ghost btn-block load-more-orders" type="button" onClick={() => setVisibleLimit(limit => limit + 50)}>Cargar más pedidos ({displayNumber(orders.length - visibleOrders.length)} restantes)</button>}</>}
@@ -725,7 +727,7 @@ function Home({ app, detail, setDetail, payRequest, payHandled, onNew, onDrinks,
       pay={() => { setDetail(null); setPayment({ order: detailOrder, split: false }) }}
       split={() => { setDetail(null); setPayment({ order: detailOrder, split: true }) }}
       edit={() => onEdit(detailOrder)}
-      sharePickup={() => { void sharePickupCode(app, detailOrder) }}
+      sharePickup={() => { void sharePickupCode(app, detailOrder, orderHasPickup(detailOrder)) }}
       showReceipt={(path, title, fileName) => openPhoto({
         path,
         title: title || `Pedido #${number(detailOrder.number)}`,
@@ -1026,7 +1028,7 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
                   <button className="btn btn-money btn-lg btn-block" disabled={app.busy} onClick={pay}><Banknote size={19}/>Cobrar {money(owed)}</button>
                   <button className="btn btn-ghost btn-block" onClick={split}><Users size={17}/>Dividir cuenta</button>
                 </>)}
-            {pickup && order.paid && !order.delivered_at && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
+            {pickup && order.paid && !finalized && (!orderRequiresPickupConfirmation(order) || ready) && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
             {(pickup || reopened) && !finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
               disabled={app.busy || Boolean(order.prep_paused_at)} onClick={() => void app.advanceKitchenOrder(order)}><CheckCheck size={18}/>Marcar listo</button>}
             {canExtend && <button className="btn btn-ghost btn-block" type="button" disabled={app.busy}
@@ -1110,7 +1112,7 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
           {canTakeOrders(app.role) && !finalized && <div className="detail-secondary-actions detail-pickup-actions">
             {pickup && <PickupPinShare app={app} orderId={order.id} orderNumber={order.number} exit={close}
               compact whatsapp={Boolean(order.security_code_enabled && order.security_code)}/>}
-            {(!pickup || !order.security_code_enabled || !order.security_code) && <button type="button" className="btn btn-ghost btn-sm" onClick={sharePickup}>Compartir enlace</button>}
+            {(!pickup || !order.security_code_enabled || !order.security_code) && <button type="button" className="btn btn-ghost btn-sm" onClick={sharePickup}>{pickup ? 'Enviar enlace por WhatsApp' : 'Compartir enlace'}</button>}
             {pickup && ready && <button type="button" className="btn btn-ghost btn-sm" disabled={app.busy} onClick={() => void app.resendPickupReady(order.id)}><Bell size={16} aria-hidden="true"/>Volver a avisar que está listo</button>}
           </div>}
           {extending && <Modal title="Aumentar tiempo" lockScroll={false} close={() => { if (!app.busy) setExtending(false) }}>
@@ -1273,8 +1275,8 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
   {paymentConfirmation && <Modal title="¿Cómo quieres cerrar este cobro?" close={() => { if (!app.busy) setPaymentConfirmation(false) }} lockScroll={false}>
     <div className="payment-confirm-question">
       <p className="payment-confirm-total">Total a cobrar <strong>{money(amount)}</strong></p>
-      <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, false)) close() }}><span><Banknote size={20}/><strong>Solo cobrar</strong><small>El pedido seguirá en proceso hasta entregarlo.</small></span><ArrowRight size={18}/></button>
-      <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, true)) close() }}><span><CheckCheck size={20}/><strong>Cobrar y entregar</strong><small>Registra el pago y pasa el pedido a Finalizados.</small></span><ArrowRight size={18}/></button>
+      <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, false)) close() }}><span><Banknote size={20}/><strong>Solo cobrar</strong><small>{orderRequiresPickupConfirmation(order) ? 'Registra el pago y conserva el seguimiento de retiro.' : 'Se finaliza al terminar la preparación.'}</small></span><ArrowRight size={18}/></button>
+      <button type="button" className="payment-choice-option" disabled={app.busy || (orderRequiresPickupConfirmation(order) && !orderKitchenReady(order))} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, true)) close() }}><span><CheckCheck size={20}/><strong>Cobrar y entregar</strong><small>{orderRequiresPickupConfirmation(order) && !orderKitchenReady(order) ? 'Disponible cuando marques el pedido como Listo.' : 'Registra el pago y la entrega.'}</small></span><ArrowRight size={18}/></button>
       {(formError || app.error) && <p className="alert alert-error" role="alert">{formError || app.error}</p>}
     </div>
   </Modal>}
@@ -1657,7 +1659,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
           <p>El pedido{pickupNumber !== undefined && <> <strong>#{number(pickupNumber)}</strong></>} {pickupFollowup.edited ? 'se actualizó.' : 'ya está en cola.'} ¿Quieres crear un PIN y compartir el enlace de seguimiento?</p>
           {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
           <button type="button" className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={async () => { const code = await app.enablePickupCode(pickupFollowup.orderId); if (code) setPickupFollowup(current => current ? { ...current, code } : current) }}>{app.busy ? 'Creando código…' : 'Crear y compartir código'}</button>
-          <button type="button" className="btn btn-ghost btn-block" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupNumber })}>Compartir enlace sin PIN</button>
+          <button type="button" className="btn btn-ghost btn-block" onClick={() => void sharePickupCode(app, { id: pickupFollowup.orderId, number: pickupNumber }, true)}>Enviar enlace sin PIN por WhatsApp</button>
           <button type="button" className="btn btn-ghost btn-block" disabled={app.busy} onClick={() => { const current = pickupFollowup; setPickupFollowup(null); current.next() }}>Continuar sin PIN</button>
         </> : <>
           <p>Comparte este código con el cliente para que pueda retirar su pedido.</p>

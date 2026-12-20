@@ -2,7 +2,7 @@ import { correctedOrderPayments, dayKey, historyGroup, historyGroupLabel, isOrde
 import { Fragment } from 'react'
 import { Banknote, Bell, CheckCheck, ChevronRight, Download, Image as ImageIcon, PackageCheck, Timer, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { displayNumber, displayNumericText, itemIsDrink, money, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal } from './lib/domain'
+import { displayNumber, displayNumericText, itemIsDrink, money, orderFinalized, orderHasPickup, orderKitchenReady, orderRequiresPickupConfirmation, orderService, orderTotal } from './lib/domain'
 import type { Audit, Method, Movement, Order, OrderPayment, Profile } from './lib/domain'
 import { receiptName } from './lib/receipts'
 import type { ReceiptPhoto } from './lib/receipts'
@@ -172,8 +172,8 @@ export function OrderList({
         </button>
         {order.security_code_enabled && order.security_code && <div className="order-card-pickup">
           <span className="pickup-code order-pickup-code"><b>Código</b><strong>{order.security_code}</strong></span>
-          {sharePickup && <button type="button" className={order.security_code_shared_at ? 'pickup-share-action is-shared' : 'pickup-share-action'} onClick={() => sharePickup(order)}
-            aria-label={order.security_code_shared_at ? 'Volver a compartir el código' : 'Compartir código y enlace'} title="Compartir código y enlace">
+          {sharePickup && pickup && !finalized && <button type="button" className={order.pickup_whatsapp_shared_at ? 'pickup-share-action is-shared' : 'pickup-share-action'} onClick={() => sharePickup(order)}
+            aria-label={order.pickup_whatsapp_shared_at ? 'Volver a compartir por WhatsApp' : 'Compartir por WhatsApp'} title="Compartir por WhatsApp">
             <WhatsAppIcon size={19} aria-hidden={true}/>
           </button>}
         </div>}
@@ -190,7 +190,7 @@ export function OrderList({
           </div>
           {!order.delivered_at && (canPay || markReady) && <div className="order-foot-actions">
             {!order.delivered_at && !kitchenReady && (order.accepted_at || pickup) && markReady && <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(order.prep_paused_at)} onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
-            {pickup && !order.delivered_at && order.paid && canPay && deliver && <button type="button" className="btn btn-primary btn-sm" title="Entregar pedido" onClick={() => deliver(order)}><PackageCheck size={16} aria-hidden={true}/>Entregar</button>}
+            {pickup && !finalized && order.paid && (!orderRequiresPickupConfirmation(order) || ready) && canPay && deliver && <button type="button" className="btn btn-primary btn-sm" title="Entregar pedido" onClick={() => deliver(order)}><PackageCheck size={16} aria-hidden={true}/>Entregar</button>}
             {payable && <button type="button" className="btn btn-money btn-sm order-pay-action" onClick={() => pay(order)}>
               <Banknote size={17} aria-hidden="true"/>Cobrar
             </button>}

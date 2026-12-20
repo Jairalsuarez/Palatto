@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase';
-import { canCash, canEdit, canMenu, canTakeOrders, orderHasPickup, orderTotal, total, validatePayment } from './domain';
+import { canCash, canEdit, canMenu, canTakeOrders, orderHasPickup, orderRequiresPickupConfirmation, orderTotal, preparationWindowEnded, total, validatePayment } from './domain';
 import type { Business, CashAccount, Data, Item, Method, Movement, MovementKind, Order, Product, Profile, Role } from './domain';
 import { notifyActivity } from './push';
 import type { PushActivity, PushDetails } from './push';
@@ -380,7 +380,8 @@ export function useRestaurant() {
     }
     function applySavedPayment(order: Order, amount: number, cash: number, transfer: number, receipt: string | null, deliver: boolean) {
         const savedAt = new Date().toISOString();
-        const closed = deliver || (!orderHasPickup(order) && (order.status === 'completado' || !order.ready_at));
+        const closed = (deliver && orderHasPickup(order))
+            || (!orderRequiresPickupConfirmation(order) && preparationWindowEnded(order, Date.parse(savedAt)));
         setData(current => {
             if (current.orders.some(existing => existing.id === order.id && existing.version > order.version)) return current;
             const updated: Order = {
@@ -580,7 +581,7 @@ export function useRestaurant() {
                 ...current,
                 orders: current.orders.map(candidate => candidate.id === order.id && candidate.version === order.version
                     ? { ...candidate, status: 'completado', ready_at: readyAt, auto_ready_at: null,
-                        delivered_at: candidate.paid && !orderHasPickup(candidate) ? readyAt : candidate.delivered_at,
+                        delivered_at: candidate.paid && !orderRequiresPickupConfirmation(candidate) ? readyAt : candidate.delivered_at,
                         version: candidate.version + 1 }
                     : candidate),
             }));

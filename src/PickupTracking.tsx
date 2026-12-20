@@ -11,6 +11,7 @@ type Snapshot = {
   pausedAt: string | null
   expiresAt: string
   takeaway: boolean
+  pickup?: boolean
   requiresKitchenConfirmation?: boolean
   amountDue: number
   paid: boolean
@@ -66,6 +67,7 @@ export function PickupTracking({ token }: { token: string }) {
   const seconds = snapshot?.readyAt && snapshot.status === 'preparing'
     ? Math.max(0, Math.ceil((Date.parse(snapshot.readyAt) - (snapshot.pausedAt ? Date.parse(snapshot.pausedAt) : now)) / 1000)) : null
   const status = snapshot?.status
+  const pickup = snapshot?.pickup ?? snapshot?.takeaway
   const waitingForKitchen = status === 'preparing' && (snapshot?.requiresKitchenConfirmation ?? snapshot?.takeaway)
   const clockLabel = status === 'ready' ? '00:00' : seconds === null ? null
     : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
@@ -80,12 +82,12 @@ export function PickupTracking({ token }: { token: string }) {
     sessionStorage.setItem(tag, version)
     void navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(registration =>
       registration.showNotification('Tu pedido está listo', {
-        body: (snapshot?.requiresKitchenConfirmation ?? snapshot?.takeaway) ? 'Ya puedes pasar a retirarlo en Palatto.' : 'Tu pedido está listo para servir.',
+        body: pickup ? 'Ya puedes pasar a retirarlo en Palatto.' : 'Tu pedido está listo para servir.',
         tag,
         data: { url: window.location.href },
       }),
     ).catch(() => sessionStorage.removeItem(tag))
-  }, [choice, snapshot?.readyAt, snapshot?.readyRemindedAt, snapshot?.requiresKitchenConfirmation, snapshot?.takeaway, status, token])
+  }, [choice, snapshot?.readyAt, snapshot?.readyRemindedAt, pickup, status, token])
 
   if (choice === null) return <main className="pickup-tracking stack">
     <section className="settings-card stack pickup-permission">
@@ -123,7 +125,7 @@ export function PickupTracking({ token }: { token: string }) {
     {snapshot && <article className={snapshot.paid ? 'order-card paid pickup-customer-card' : 'order-card pickup-customer-card'}>
       <div className="order-top">
         <span className={snapshot.status === 'ready' ? 'chip chip-done' : 'chip chip-live'}>
-          <i aria-hidden="true"/>{snapshot.status === 'ready' ? (snapshot.requiresKitchenConfirmation ?? snapshot.takeaway) ? 'Listo para retirar' : 'Listo para servir' : 'En preparación'}
+          <i aria-hidden="true"/>{snapshot.status === 'ready' ? pickup ? 'Listo para retirar' : 'Listo para servir' : 'En preparación'}
         </span>
         <span className="pickup-customer-clock">
           <Clock size={18} aria-hidden="true"/>
