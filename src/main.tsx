@@ -9,7 +9,8 @@ const PickupTracking = lazy(() => import('./PickupTracking').then(module => ({ d
 
 const AuthorPage = lazy(() => import('./AuthorPage').then(module => ({ default: module.AuthorPage })))
 const showAuthor = ['/jair', '/jair/cupon'].includes(window.location.pathname.replace(/\/$/, '')) || new URLSearchParams(window.location.search).get('autor') === 'jair'
-const pickupToken = new URLSearchParams(window.location.hash.slice(1)).get('retiro')
+const pickupParams = new URLSearchParams(window.location.hash.slice(1))
+const pickupToken = pickupParams.get('retiro')
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
@@ -21,7 +22,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AppErrorBoundary>
       <Suspense fallback={<AppLoading/>}>
-        {showAuthor ? <AuthorPage/> : pickupToken ? <PickupTracking token={pickupToken}/> : <App />}
+        {showAuthor ? <AuthorPage/> : pickupToken ? <PickupTracking token={pickupToken} whatsapp={pickupParams.get('origen') === 'whatsapp'}/> : <App />}
       </Suspense>
     </AppErrorBoundary>
   </StrictMode>,

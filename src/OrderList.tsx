@@ -1,7 +1,6 @@
 import { correctedOrderPayments, dayKey, historyGroup, historyGroupLabel, isOrderCharge, type HistoryGrouping } from './lib/analytics'
-import { Fragment } from 'react'
-import { Banknote, Bell, CheckCheck, ChevronRight, Download, Image as ImageIcon, PackageCheck, Timer, Users } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
+import { Banknote, Bell, CheckCheck, ChevronRight, Download, Image as ImageIcon, PackageCheck, Timer, UserRound, Users } from 'lucide-react'
 import { displayNumber, displayNumericText, itemIsDrink, money, orderFinalized, orderHasPickup, orderKitchenReady, orderRequiresPickupConfirmation, orderService, orderTotal } from './lib/domain'
 import type { Audit, Method, Movement, Order, OrderPayment, Profile } from './lib/domain'
 import { receiptName } from './lib/receipts'
@@ -81,9 +80,7 @@ export function OrderList({
     const previous = latestEditByOrder.get(audit.order_id)
     if (!previous || audit.created_at > previous.created_at) latestEditByOrder.set(audit.order_id, audit)
   }
-  const dateKey = (order: Order) => historyGrouping && order.delivered_at ? historyGroup(dayKey(order.delivered_at), historyGrouping) : new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date(order.paid_at || order.created_at))
+  const dateKey = (order: Order) => historyGrouping && order.delivered_at ? historyGroup(dayKey(order.delivered_at), historyGrouping) : dayKey(order.paid_at || order.created_at)
   const dateLabel = (order: Order) => displayNumericText(new Date(order.paid_at || order.created_at).toLocaleDateString('es-EC', {
     timeZone: 'America/Guayaquil', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   }))
@@ -95,6 +92,9 @@ export function OrderList({
       const summary = order.items.map(item => `${displayNumber(item.quantity)} × ${item.name}`).join(' · ')
       const payable = !order.paid && canPay
       const pickup = orderHasPickup(order)
+      const pickupCode = order.security_code_enabled ? order.security_code : null
+      const sharedOnWhatsApp = Boolean(order.pickup_whatsapp_shared_at)
+      const openedFromWhatsApp = Boolean(order.pickup_whatsapp_opened_at)
       const ready = orderKitchenReady(order)
       const finalized = orderFinalized(order)
       const kitchenReady = ready || (!pickup && !order.items.some(item => !itemIsDrink(item)))
@@ -170,12 +170,21 @@ export function OrderList({
           {order.notes && <span className="order-note-line">{order.notes}</span>}
           {!!split.length && <span className="order-split-line"><Users size={14} aria-hidden="true"/>{displayNumber(split.length)} {split.length === 1 ? 'pago' : 'pagos'} · falta {money(remaining)}</span>}
         </button>
-        {order.security_code_enabled && order.security_code && <div className="order-card-pickup">
-          <span className="pickup-code order-pickup-code"><b>Código</b><strong>{order.security_code}</strong></span>
-          {sharePickup && pickup && !finalized && <button type="button" className={order.pickup_whatsapp_shared_at ? 'pickup-share-action is-shared' : 'pickup-share-action'} onClick={() => sharePickup(order)}
-            aria-label={order.pickup_whatsapp_shared_at ? 'Volver a compartir por WhatsApp' : 'Compartir por WhatsApp'} title="Compartir por WhatsApp">
-            <WhatsAppIcon size={19} aria-hidden={true}/>
-          </button>}
+        {(pickupCode || sharedOnWhatsApp) && <div className="order-card-pickup">
+          {pickupCode && <span className="pickup-code order-pickup-code"><b>Código</b><strong>{pickupCode}</strong></span>}
+          <div className="order-card-pickup-icons">
+            {sharePickup && pickup && !finalized
+              ? <button type="button" className={sharedOnWhatsApp ? 'pickup-share-action is-shared' : 'pickup-share-action'} onClick={() => sharePickup(order)}
+                  aria-label={sharedOnWhatsApp ? 'Volver a compartir por WhatsApp' : 'Compartir por WhatsApp'} title="Compartir por WhatsApp">
+                  <WhatsAppIcon size={19} aria-hidden={true}/>
+                </button>
+              : sharedOnWhatsApp && <span className="pickup-share-action is-shared pickup-share-indicator" role="img" aria-label="Compartido por WhatsApp" title="Compartido por WhatsApp">
+                  <WhatsAppIcon size={19} aria-hidden={true}/>
+                </span>}
+            {openedFromWhatsApp && <span className="pickup-open-indicator" role="img" aria-label="El cliente abrió el enlace" title="El cliente abrió el enlace">
+              <UserRound size={16} aria-hidden="true"/>
+            </span>}
+          </div>
         </div>}
         </div>
         <div className="order-foot">

@@ -1,6 +1,6 @@
 import { Bell, CheckCircle2, Clock, MapPin, Package, Receipt } from 'lucide-react'
 import { PickupAdditionForm } from './PickupAdditions'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 
 type Snapshot = {
@@ -24,11 +24,12 @@ function readChoice() {
   catch { return null }
 }
 
-export function PickupTracking({ token }: { token: string }) {
+export function PickupTracking({ token, whatsapp }: { token: string; whatsapp: boolean }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>()
   const [error, setError] = useState(false)
   const [now, setNow] = useState(Date.now)
-  const [refreshKey, setRefreshKey] = useState(0)
+  const refreshOrder = useRef<() => void>(() => {})
+  const openedToken = useRef<string | null>(null)
   const [choice, setChoice] = useState(readChoice)
 
   async function choose(enable: boolean) {
@@ -42,27 +43,62 @@ export function PickupTracking({ token }: { token: string }) {
     setChoice(next)
   }
   useEffect(() => {
-    if (choice === null) return
     let active = true
     let refreshing = false
+    let refreshPending = false
+    let channel: ReturnType<NonNullable<typeof supabase>['channel']> | undefined
     async function refresh() {
-      if (refreshing) return
+      if (!active) return
+      if (refreshing) { refreshPending = true; return }
       refreshing = true
+      const recordOpening = whatsapp && openedToken.current !== token
       try {
-        const result = await supabase?.rpc('read_pickup_tracking', { p_token: token })
+        const result = await supabase?.rpc(recordOpening ? 'open_whatsapp_pickup_tracking' : 'read_pickup_tracking', { p_token: token })
         if (!active) return
         if (!result || result.error) { setError(true); return }
+        if (recordOpening) openedToken.current = token
         setError(false)
         setSnapshot(result.data)
       } catch {
         if (active) setError(true)
-      } finally { refreshing = false }
+      } finally {
+        refreshing = false
+        if (refreshPending) { refreshPending = false; void refresh() }
+      }
     }
-    void refresh()
-    const poller = window.setInterval(refresh, 15000)
+    function refreshVisible() {
+      if (document.visibilityState === 'visible') {
+        setNow(Date.now())
+        void refresh()
+      }
+    }
+    refreshOrder.current = () => void refresh()
+    queueMicrotask(() => {
+      if (!active) return
+      void refresh()
+      if (/^[0-9a-f-]{36}$/i.test(token)) {
+        channel = supabase?.channel('pickup:' + token.toLowerCase())
+          .on('broadcast', { event: 'ready-reminder' }, () => void refresh())
+          .subscribe()
+      }
+    })
+    const poller = window.setInterval(refreshVisible, 15000)
+    document.addEventListener('visibilitychange', refreshVisible)
+    return () => {
+      active = false
+      window.clearInterval(poller)
+      document.removeEventListener('visibilitychange', refreshVisible)
+      if (channel) void supabase?.removeChannel(channel)
+    }
+  }, [token, whatsapp])
+
+  const countdownActive = Boolean(choice !== null && snapshot && (snapshot.status === 'delivered'
+    || (snapshot.status === 'preparing' && snapshot.readyAt && !snapshot.pausedAt)))
+  useEffect(() => {
+    if (!countdownActive) return
     const clock = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => { active = false; window.clearInterval(poller); window.clearInterval(clock) }
-  }, [token, choice, refreshKey])
+    return () => window.clearInterval(clock)
+  }, [countdownActive])
 
   const seconds = snapshot?.readyAt && snapshot.status === 'preparing'
     ? Math.max(0, Math.ceil((Date.parse(snapshot.readyAt) - (snapshot.pausedAt ? Date.parse(snapshot.pausedAt) : now)) / 1000)) : null
@@ -142,7 +178,7 @@ export function PickupTracking({ token }: { token: string }) {
         <div><small>{snapshot.paid ? 'Pagado' : 'Total pendiente'}</small>{!snapshot.paid && <strong className="order-total">{amount.format(snapshot.amountDue / 100)}</strong>}</div>
         {snapshot.code && <span className="pickup-code order-pickup-code"><b>Código</b><strong>{snapshot.code}</strong></span>}
       </div>
-      <PickupAdditionForm token={token} takeaway={snapshot.takeaway} items={snapshot.items ?? []} clockLabel={clockLabel} clockDescription={clockDescription} onSubmitted={() => setRefreshKey(key => key + 1)}/>
+      <PickupAdditionForm token={token} takeaway={snapshot.takeaway} items={snapshot.items ?? []} clockLabel={clockLabel} clockDescription={clockDescription} onSubmitted={() => refreshOrder.current()}/>
     </article>}
     <section className="settings-card stack">
       <h2>Retira en My Palatto</h2>

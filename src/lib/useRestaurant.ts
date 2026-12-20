@@ -16,7 +16,12 @@ function applyOrderChanges(orders: Order[], changes: Iterable<OrderChange>): Ord
     const byId = new Map(orders.map(order => [order.id, order]));
     for (const change of changes) {
         if (!change.order) byId.delete(change.id);
-        else if ((byId.get(change.id)?.version ?? -1) <= change.order.version) byId.set(change.id, change.order);
+        else {
+            const previous = byId.get(change.id);
+            const latest = previous && previous.version > change.order.version ? previous : change.order;
+            const openedAt = latest.pickup_whatsapp_opened_at ?? previous?.pickup_whatsapp_opened_at ?? change.order.pickup_whatsapp_opened_at;
+            byId.set(change.id, openedAt === latest.pickup_whatsapp_opened_at ? latest : { ...latest, pickup_whatsapp_opened_at: openedAt });
+        }
     }
     return [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.number - b.number);
 }
@@ -776,9 +781,9 @@ export function useRestaurant() {
                 }
             }
         },
-        resendPickupReady: (id: string) => run(async () => {
+        resendPickupReady: async (id: string) => {
             await rpc('resend_pickup_ready', { p_order_id: id });
-        }, 'Aviso de pedido listo reenviado.'),
+        },
         saveProduct: (product: Product) => run(async () => {
             if (!canMenu(role)) throw new Error('Solo administración puede editar el menú.');
             if (!product.name.trim() || !Number.isInteger(product.price) || product.price <= 0) throw new Error('Escribe un nombre y un precio mayor a cero.');

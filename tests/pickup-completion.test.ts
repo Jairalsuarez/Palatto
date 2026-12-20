@@ -19,6 +19,11 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       grant usage on schema auth,public,storage to authenticated;
       grant select,insert on storage.objects to authenticated;
       create publication supabase_realtime;
+      create schema realtime;
+      create table realtime.test_events(payload jsonb,event text,topic text,private boolean);
+      create function realtime.send(jsonb,text,text,boolean) returns void language sql as $$
+        insert into realtime.test_events values ($1,$2,$3,$4);
+      $$;
       create schema cron;
       create function cron.schedule(text,text,text) returns bigint language sql as $$select 1::bigint$$;
     `)
@@ -44,6 +49,7 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
     const flags = (id: string) => scalar<{ status: string; paid: boolean; delivered: boolean; version: number }>(
       "select jsonb_build_object('status',status,'paid',paid,'delivered',delivered_at is not null,'version',version) as value from orders where id=$1", [id],
     )
+    const openedAt = (id: string) => scalar<string | null>('select pickup_whatsapp_opened_at::text as value from orders where id=$1', [id])
     async function endTime(id: string, runJob = false) {
       await db.exec('reset role')
       await db.query("update orders set ready_at=clock_timestamp()-interval '1 minute' where id=$1", [id])
@@ -53,7 +59,9 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
 
     await t.test('Un enlace genérico no impide que una orden cobrada se finalice al llegar a cero', async () => {
       const id = await create()
-      await db.query('select share_pickup_tracking($1)', [id])
+      const link = await scalar<{ token: string }>('select share_pickup_tracking($1) as value', [id])
+      await db.query('select open_whatsapp_pickup_tracking($1)', [link.token])
+      assert.equal(await openedAt(id), null)
       await collect(id, 1)
       assert.deepEqual(await flags(id), { status: 'en_proceso', paid: true, delivered: false, version: 2 })
       await endTime(id, true)
@@ -75,6 +83,15 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       )
       assert.equal(link.code, null)
       assert.equal(link.requiresKitchenConfirmation, true)
+      await db.query('select read_pickup_tracking($1)', [link.token])
+      assert.equal(await openedAt(id), null)
+      await db.exec('set role anon')
+      await db.query('select open_whatsapp_pickup_tracking($1)', [link.token])
+      await db.exec('set role authenticated')
+      const firstOpening = await openedAt(id)
+      assert.ok(firstOpening)
+      await db.query('select open_whatsapp_pickup_tracking($1)', [link.token])
+      assert.equal(await openedAt(id), firstOpening)
       await endTime(id)
       await assert.rejects(collect(id, 2, true), /Marca el pedido como Listo/)
       assert.deepEqual(await flags(id), { status: 'en_proceso', paid: false, delivered: false, version: 2 })
@@ -89,6 +106,15 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       await db.query('select kitchen_advance_order($1,3)', [id])
       assert.equal(await customerStatus(), 'ready')
       assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: false, version: 4 })
+      await db.query('select resend_pickup_ready($1)', [id])
+      const reminder = await scalar<string>("select read_pickup_tracking($1)->>'readyRemindedAt' as value", [link.token])
+      assert.ok(reminder)
+      await assert.rejects(db.query('select resend_pickup_ready($1)', [id]), /15 segundos/)
+      await db.exec('reset role')
+      assert.deepEqual((await db.query('select * from realtime.test_events')).rows, [{
+        payload: {}, event: 'ready-reminder', topic: 'pickup:' + link.token, private: false,
+      }])
+      await db.exec('set role authenticated')
       assert.deepEqual((await db.query('select amount from movements where order_id=$1', [id])).rows, [{ amount: 350 }])
       await db.query('select deliver_order($1,4)', [id])
       assert.equal(await customerStatus(), 'delivered')

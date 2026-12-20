@@ -55,9 +55,11 @@ const movementDayLabel = (key: string) => {
   return new Intl.DateTimeFormat('es-EC', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(Date.UTC(year, month - 1, day, 17)))
 }
 const today = () => displayNumericText(new Date().toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }))
-function pickupUrl(token: string) {
+function pickupUrl(token: string, whatsapp = false) {
   const url = new URL('/', window.location.origin)
-  url.hash = 'retiro=' + token
+  const params = new URLSearchParams({ retiro: token })
+  if (whatsapp) params.set('origen', 'whatsapp')
+  url.hash = params.toString()
   return url.href
 }
 
@@ -106,7 +108,7 @@ async function sharePickupCode(app: Restaurant, order: { id: string; number?: nu
   }
   const { token, code, amountDue } = result.data
   const amount = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' }).format(amountDue / 100)
-  const text = ['Gracias por tu compra.', ...(code ? ['Código de retiro: ' + code] : []), 'Total pendiente: ' + amount, 'Sigue tu pedido: ' + pickupUrl(token)].join('\n')
+  const text = ['Gracias por tu compra.', ...(code ? ['Código de retiro: ' + code] : []), 'Total pendiente: ' + amount, 'Sigue tu pedido: ' + pickupUrl(token, whatsapp)].join('\n')
   if (whatsapp) {
     const destination = 'https://wa.me/?text=' + encodeURIComponent(text)
     if (composer) composer.location.replace(destination)
@@ -917,6 +919,21 @@ function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDr
 }
 
 function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePickup, showReceipt }: { app: Restaurant; order: Order; close: () => void; pay: () => void; split: () => void; edit: () => void; onReopened: () => void; sharePickup: () => void; showReceipt: (path: string, title?: string, fileName?: string) => void }) {
+  const [sendingReminder, setSendingReminder] = useState(false)
+  const [reminderMessage, setReminderMessage] = useState('')
+  async function resendReadyReminder() {
+    setSendingReminder(true)
+    setReminderMessage('')
+    try {
+      await app.resendPickupReady(order.id)
+      setReminderMessage('Aviso solicitado.')
+    } catch (error) {
+      const message = error && typeof error === 'object' && 'message' in error ? String(error.message) : ''
+      setReminderMessage(message.startsWith('El pedido debe estar listo') ? message : 'No se pudo reenviar el aviso. Inténtalo de nuevo.')
+    } finally {
+      setSendingReminder(false)
+    }
+  }
   const [extending, setExtending] = useState(false)
   const [customTime, setCustomTime] = useState(false)
   const [extraMinutes, setExtraMinutes] = useState('5')
@@ -1113,8 +1130,9 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
             {pickup && <PickupPinShare app={app} orderId={order.id} orderNumber={order.number} exit={close}
               compact whatsapp={Boolean(order.security_code_enabled && order.security_code)}/>}
             {(!pickup || !order.security_code_enabled || !order.security_code) && <button type="button" className="btn btn-ghost btn-sm" onClick={sharePickup}>{pickup ? 'Enviar enlace por WhatsApp' : 'Compartir enlace'}</button>}
-            {pickup && ready && <button type="button" className="btn btn-ghost btn-sm" disabled={app.busy} onClick={() => void app.resendPickupReady(order.id)}><Bell size={16} aria-hidden="true"/>Volver a avisar que está listo</button>}
+            {pickup && ready && <button type="button" className="btn btn-ghost btn-sm" disabled={sendingReminder} onClick={() => void resendReadyReminder()}><Bell size={16} aria-hidden="true"/>{sendingReminder ? 'Enviando aviso…' : 'Volver a avisar que está listo'}</button>}
           </div>}
+          <span className={sendingReminder || reminderMessage ? 'order-reminder-status' : 'sr-only'} role="status">{sendingReminder ? 'Enviando aviso…' : reminderMessage}</span>
           {extending && <Modal title="Aumentar tiempo" lockScroll={false} close={() => { if (!app.busy) setExtending(false) }}>
             <form className="form-stack" onSubmit={async event => {
               event.preventDefault()

@@ -2959,6 +2959,18 @@ dialog.native-dialog.dialog-large {
 .order-card-pickup { position: relative; bottom: 2px; }
 .order-card-pickup .order-pickup-code { white-space: nowrap; }
 .order-card-pickup .pickup-share-action { width: 32px; height: 32px; }
+.order-card-pickup-icons { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.pickup-share-indicator { pointer-events: none; }
+.pickup-open-indicator {
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--copper-soft);
+  color: var(--copper-dark);
+}
+.order-reminder-status { display: block; margin-top: 6px; color: var(--muted); font-size: .875rem; }
 .order-card .order-foot-actions > .order-pay-action {
   flex-grow: 1.65;
   min-height: 48px;
