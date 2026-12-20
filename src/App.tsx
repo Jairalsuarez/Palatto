@@ -901,16 +901,20 @@ function SalesHero({ app, onDrinks, onSummary, onCash }: { app: Restaurant; onDr
     return totals
   }, { efectivo: 0, transferencia: 0 })
   const balance = balances.efectivo + balances.transferencia
+  const totalLabel = money(balance)
+  const cashLabel = money(balances.efectivo)
+  const transferLabel = money(balances.transferencia)
 
   return <section className="sales-hero" aria-label="Saldo de caja">
-    <button className="hero-balance" onClick={() => onCash('palatto')} aria-label={'Abrir la caja. Saldo total: ' + money(balance)}>
+    <button type="button" className="hero-balance" onClick={() => onCash('palatto')}
+      aria-label={`Abrir Caja. Saldo total ${totalLabel}. Efectivo ${cashLabel}. Banco Pichincha ${transferLabel}.`}>
       <span className="hero-caption">Saldo total</span>
-      <strong className="hero-amount">{money(balance)}</strong>
+      <strong className="hero-amount">{totalLabel}</strong>
+      <span className="sales-hero-methods">
+        <span><PaymentMethodIcon method="efectivo"/><strong>{cashLabel}</strong></span>
+        <span><PaymentMethodIcon method="transferencia"/><strong>{transferLabel}</strong></span>
+      </span>
     </button>
-    <div className="sales-hero-methods" aria-label="Desglose del saldo">
-      <span aria-label={'Efectivo: ' + money(balances.efectivo)}><PaymentMethodIcon method="efectivo"/><strong>{money(balances.efectivo)}</strong></span>
-      <span aria-label={'Banco Pichincha: ' + money(balances.transferencia)}><PaymentMethodIcon method="transferencia"/><strong>{money(balances.transferencia)}</strong></span>
-    </div>
     <div className="sales-hero-links">
       <button type="button" className="hero-link" onClick={onSummary}><BarChart3 size={17} aria-hidden="true"/>Resumen del día</button>
       <button type="button" className="hero-link" onClick={onDrinks}><Coffee size={17} aria-hidden="true"/>Colas</button>

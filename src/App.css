@@ -662,7 +662,10 @@ input::placeholder, textarea::placeholder { color: color-mix(in oklab, var(--mut
 .sales-hero {
   position: relative;
   overflow: hidden;
-  padding: 18px;
+  padding-bottom: 18px;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   border-radius: var(--radius-xl);
   background:
     radial-gradient(115% 120% at 50% 0%, rgb(185 107 50 / 22%) 0%, transparent 62%),
@@ -3306,12 +3309,13 @@ dialog.native-dialog.dialog-large {
 @media (max-width: 390px) {
 }
 
-.sales-hero .hero-balance { display: grid; justify-items: center; gap: 4px; padding: 8px 0 13px; }
+.sales-hero .hero-balance { display: grid; justify-items: center; gap: 4px; padding: 26px 18px 12px; }
+.sales-hero .hero-balance:focus-visible { outline-offset: -4px; border-radius: inherit; }
 .sales-hero .hero-caption { margin: 0; }
 .sales-hero .hero-amount { max-width: 100%; margin: 4px 0 0; overflow-wrap: anywhere; transform: translateX(-1px); }
 .sales-hero .sales-hero-links {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0;
-  margin-top: 0; padding-top: 8px; border-top: 1px solid rgb(255 248 238 / 17%);
+  margin: 0 18px; padding-top: 8px; border-top: 1px solid rgb(255 248 238 / 17%);
 }
 .sales-hero .sales-hero-links .hero-link {
   justify-content: center; min-height: 42px; padding: 6px;
@@ -3327,7 +3331,7 @@ dialog.native-dialog.dialog-large {
   :root[data-theme="system"] .sales-hero .sales-hero-links .hero-link + .hero-link { border-color: var(--line-strong); }
 }
 
-.sales-hero-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
+.sales-hero-methods { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 9px; }
 .sales-hero-methods > span {
   display: grid;
   grid-template-columns: 26px auto;
