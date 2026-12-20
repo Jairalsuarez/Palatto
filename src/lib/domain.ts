@@ -65,7 +65,7 @@ export function orderHasPickup(order: Order): boolean {
 }
 
 export function orderRequiresPickupConfirmation(order: Order): boolean {
-  return Boolean(order.pickup_whatsapp_shared_at && orderHasPickup(order))
+  return Boolean(order.pickup_whatsapp_opened_at && orderHasPickup(order))
 }
 
 export function orderKitchenReady(order: Order): boolean {

@@ -76,17 +76,38 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: true, version: 2 })
     })
 
+    await t.test('Compartir sin una visita permite cobrar y finalizar automáticamente', async () => {
+      const id = await create()
+      await db.query('select share_pickup_whatsapp($1)', [id])
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [cook])
+      await assert.rejects(db.query('select kitchen_advance_order($1,2)', [id]), /aún no ha abierto/)
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor])
+      await collect(id, 2)
+      assert.deepEqual(await flags(id), { status: 'en_proceso', paid: true, delivered: false, version: 3 })
+      await endTime(id, true)
+      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: true, version: 4 })
+    })
+
+    await t.test('Cobrar al vencer el tiempo finaliza un pedido compartido sin visitas', async () => {
+      const id = await create()
+      await db.query('select share_pickup_whatsapp($1)', [id])
+      await endTime(id)
+      await collect(id, 2)
+      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: true, version: 3 })
+    })
+
     await t.test('WhatsApp conserva el pedido en preparación hasta marcar Listo, incluso sin PIN', async () => {
       const id = await create()
       const link = await scalar<{ token: string; code: null; requiresKitchenConfirmation: boolean }>(
         'select share_pickup_whatsapp($1) as value', [id],
       )
       assert.equal(link.code, null)
-      assert.equal(link.requiresKitchenConfirmation, true)
+      assert.equal(link.requiresKitchenConfirmation, false)
       await db.query('select read_pickup_tracking($1)', [link.token])
       assert.equal(await openedAt(id), null)
       await db.exec('set role anon')
-      await db.query('select open_whatsapp_pickup_tracking($1)', [link.token])
+      const visited = await scalar<{ requiresKitchenConfirmation: boolean }>('select open_whatsapp_pickup_tracking($1) as value', [link.token])
+      assert.equal(visited.requiresKitchenConfirmation, true)
       await db.exec('set role authenticated')
       const firstOpening = await openedAt(id)
       assert.ok(firstOpening)

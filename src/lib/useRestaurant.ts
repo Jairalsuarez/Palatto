@@ -385,18 +385,19 @@ export function useRestaurant() {
     }
     function applySavedPayment(order: Order, amount: number, cash: number, transfer: number, receipt: string | null, deliver: boolean) {
         const savedAt = new Date().toISOString();
-        const closed = (deliver && orderHasPickup(order))
-            || (!orderRequiresPickupConfirmation(order) && preparationWindowEnded(order, Date.parse(savedAt)));
         setData(current => {
-            if (current.orders.some(existing => existing.id === order.id && existing.version > order.version)) return current;
+            const existing = current.orders.find(candidate => candidate.id === order.id) ?? order;
+            if (existing.version > order.version) return current;
+            const closed = (deliver && orderHasPickup(existing))
+                || (!orderRequiresPickupConfirmation(existing) && preparationWindowEnded(existing, Date.parse(savedAt)));
             const updated: Order = {
-                ...order, paid: true, paid_at: savedAt, version: order.version + 1,
+                ...existing, paid: true, paid_at: savedAt, version: order.version + 1,
                 method: cash > 0 ? 'efectivo' : 'transferencia',
                 mixed_payment: cash > 0 && transfer > 0,
                 receipt: transfer > 0 ? receipt : null,
                 adjustment: amount - orderTotal({ ...order, adjustment: 0 }),
-                status: closed ? 'completado' : order.status,
-                delivered_at: closed ? savedAt : order.delivered_at,
+                status: closed ? 'completado' : existing.status,
+                delivered_at: closed ? savedAt : existing.delivered_at,
             };
             return { ...current, orders: applyOrderChanges(current.orders, [{ id: order.id, order: updated }]) };
         });

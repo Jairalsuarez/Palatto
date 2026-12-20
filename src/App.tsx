@@ -940,7 +940,9 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
   const minutes = Number(extraMinutes)
   const validMinutes = Number.isInteger(minutes) && minutes >= 1 && minutes <= 120
   const pickup = orderHasPickup(order)
+  const confirmPickup = orderRequiresPickupConfirmation(order)
   const ready = orderKitchenReady(order)
+  const showReady = ready && (!pickup || confirmPickup)
   const finalized = orderFinalized(order)
   const reopened = isReopenedOrderInProcess(order)
   const canExtend = canMenu(app.role) && !finalized && !order.prep_paused_at
@@ -1034,7 +1036,7 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
               <strong>{order.customer}</strong>
               <small>{dateTime(order.created_at)} · {orderService(order)}</small>
             </div>
-            <span className={`chip ${finalized || ready ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : ready ? 'Listo' : order.paid ? 'Pagado · En preparación' : 'En proceso'}</span>
+            <span className={`chip ${finalized || showReady ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : showReady ? 'Listo' : order.paid ? 'Pagado · En preparación' : 'En proceso'}</span>
           </div>
           {reopened && <PrepClock order={order}/>}
           {creator && <div className="actor-line"><span className="actor-avatar">{creator.avatar_path ? <img src={app.profilePhotoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por <strong>{creator.name}</strong></div>}
@@ -1045,8 +1047,8 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
                   <button className="btn btn-money btn-lg btn-block" disabled={app.busy} onClick={pay}><Banknote size={19}/>Cobrar {money(owed)}</button>
                   <button className="btn btn-ghost btn-block" onClick={split}><Users size={17}/>Dividir cuenta</button>
                 </>)}
-            {pickup && order.paid && !finalized && (!orderRequiresPickupConfirmation(order) || ready) && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
-            {(pickup || reopened) && !finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
+            {confirmPickup && order.paid && !finalized && ready && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
+            {(pickup ? confirmPickup : reopened) && !finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
               disabled={app.busy || Boolean(order.prep_paused_at)} onClick={() => void app.advanceKitchenOrder(order)}><CheckCheck size={18}/>Marcar listo</button>}
             {canExtend && <button className="btn btn-ghost btn-block" type="button" disabled={app.busy}
               onClick={() => { app.setError(''); setCustomTime(false); setExtraMinutes('5'); setExtending(true) }}><Plus size={18}/>Aumentar tiempo</button>}
@@ -1130,7 +1132,7 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
             {pickup && <PickupPinShare app={app} orderId={order.id} orderNumber={order.number} exit={close}
               compact whatsapp={Boolean(order.security_code_enabled && order.security_code)}/>}
             {(!pickup || !order.security_code_enabled || !order.security_code) && <button type="button" className="btn btn-ghost btn-sm" onClick={sharePickup}>{pickup ? 'Enviar enlace por WhatsApp' : 'Compartir enlace'}</button>}
-            {pickup && ready && <button type="button" className="btn btn-ghost btn-sm" disabled={sendingReminder} onClick={() => void resendReadyReminder()}><Bell size={16} aria-hidden="true"/>{sendingReminder ? 'Enviando aviso…' : 'Volver a avisar que está listo'}</button>}
+            {confirmPickup && ready && <button type="button" className="btn btn-ghost btn-sm" disabled={sendingReminder} onClick={() => void resendReadyReminder()}><Bell size={16} aria-hidden="true"/>{sendingReminder ? 'Enviando aviso…' : 'Volver a avisar que está listo'}</button>}
           </div>}
           <span className={sendingReminder || reminderMessage ? 'order-reminder-status' : 'sr-only'} role="status">{sendingReminder ? 'Enviando aviso…' : reminderMessage}</span>
           {extending && <Modal title="Aumentar tiempo" lockScroll={false} close={() => { if (!app.busy) setExtending(false) }}>

@@ -95,7 +95,9 @@ export function OrderList({
       const pickupCode = order.security_code_enabled ? order.security_code : null
       const sharedOnWhatsApp = Boolean(order.pickup_whatsapp_shared_at)
       const openedFromWhatsApp = Boolean(order.pickup_whatsapp_opened_at)
+      const confirmPickup = orderRequiresPickupConfirmation(order)
       const ready = orderKitchenReady(order)
+      const showReady = ready && (!pickup || confirmPickup)
       const finalized = orderFinalized(order)
       const kitchenReady = ready || (!pickup && !order.items.some(item => !itemIsDrink(item)))
       const split = payments.filter(payment => payment.order_id === order.id)
@@ -144,8 +146,8 @@ export function OrderList({
           <span className="order-top">
             {receiptEntries.length > 0 && <ImageIcon size={14} className="order-photo-indicator" aria-label="Tiene foto"/>}
             <span className="order-number">#{number(order.number)}</span>
-            <span className={`chip ${finalized || ready ? 'chip-done' : 'chip-live'}`}>
-              <i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : ready ? 'Listo' : order.paid ? 'Pagado' : 'En proceso'}
+            <span className={`chip ${finalized || showReady ? 'chip-done' : 'chip-live'}`}>
+              <i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : showReady ? 'Listo' : order.paid ? 'Pagado' : 'En proceso'}
             </span>
             {!order.delivered_at && (order.prep_paused_at || pendingPickupOrders?.has(order.id)) && <span className="order-pickup-request">
               <Bell size={13} aria-hidden="true"/>Solicitando cambios
@@ -198,8 +200,8 @@ export function OrderList({
             </button>}
           </div>
           {!order.delivered_at && (canPay || markReady) && <div className="order-foot-actions">
-            {!order.delivered_at && !kitchenReady && (order.accepted_at || pickup) && markReady && <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(order.prep_paused_at)} onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
-            {pickup && !finalized && order.paid && (!orderRequiresPickupConfirmation(order) || ready) && canPay && deliver && <button type="button" className="btn btn-primary btn-sm" title="Entregar pedido" onClick={() => deliver(order)}><PackageCheck size={16} aria-hidden={true}/>Entregar</button>}
+            {!kitchenReady && (pickup ? confirmPickup : order.accepted_at) && markReady && <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(order.prep_paused_at)} onClick={() => markReady(order)}><CheckCheck size={16}/>Listo</button>}
+            {confirmPickup && !finalized && order.paid && ready && canPay && deliver && <button type="button" className="btn btn-primary btn-sm" title="Entregar pedido" onClick={() => deliver(order)}><PackageCheck size={16} aria-hidden={true}/>Entregar</button>}
             {payable && <button type="button" className="btn btn-money btn-sm order-pay-action" onClick={() => pay(order)}>
               <Banknote size={17} aria-hidden="true"/>Cobrar
             </button>}
