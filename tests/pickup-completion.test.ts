@@ -134,6 +134,17 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       await db.exec('set role anon')
       const visited = await scalar<{ requiresKitchenConfirmation: boolean }>('select open_whatsapp_pickup_tracking($1) as value', [link.token])
       assert.equal(visited.requiresKitchenConfirmation, true)
+      const endpoint = 'https://fcm.googleapis.com/fcm/send/test-only'
+      const register = (token: string, key: string) =>
+        scalar<boolean>('select register_pickup_push($1,$2,$3,$4) as value', [token, endpoint, key, 'auth'])
+      await assert.rejects(register(link.token, 'test'), /permission denied/)
+      await db.exec('reset role')
+      assert.equal(await register('99999999-9999-9999-9999-999999999999', 'test'), false)
+      assert.equal(await register(link.token, 'first'), true)
+      assert.equal(await register(link.token, 'updated'), true)
+      assert.deepEqual((await db.query('select order_id,token,p256dh from pickup_push_subscriptions')).rows, [
+        { order_id: id, token: link.token, p256dh: 'updated' },
+      ])
       await db.exec('set role authenticated')
       const firstOpening = await openedAt(id)
       assert.ok(firstOpening)
@@ -164,6 +175,8 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       assert.deepEqual((await db.query('select amount from movements where order_id=$1', [id])).rows, [{ amount: 350 }])
       await db.query('select deliver_order($1,4)', [id])
       assert.equal(await customerStatus(), 'delivered')
+      await db.exec('reset role')
+      assert.equal(await register(link.token, 'after-delivery'), false)
     })
   } finally {
     await db.close()

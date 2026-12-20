@@ -1,4 +1,5 @@
 import { normalizePreferences } from '../_shared/notificationPreferences.ts'
+import { pickupNotices } from '../_shared/pickupNotices.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3.6.7'
 
@@ -12,6 +13,56 @@ function allowedEndpoint(value: string) {
       url.hostname === 'fcm.googleapis.com' || url.hostname === 'push.services.mozilla.com' || url.hostname.endsWith('.push.services.mozilla.com') ||
       url.hostname.endsWith('.notify.windows.com') || url.hostname.endsWith('.push.apple.com'))
   } catch { return false }
+}
+
+const uuid = (value: unknown): value is string => typeof value === 'string'
+  && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)
+
+async function sendPickupNotice(admin: ReturnType<typeof createClient>, orderId: string, event: keyof typeof pickupNotices) {
+  try {
+    const now = new Date().toISOString()
+    const { data: link, error: linkError } = await admin.from('pickup_tracking_links')
+      .select('token, orders!inner(delivered_at)').eq('order_id', orderId).gt('expires_at', now).is('orders.delivered_at', null).maybeSingle()
+    if (linkError) throw linkError
+    if (!link) return { sent: 0, attempted: 0 }
+    const { data: subscriptions, error } = await admin.from('pickup_push_subscriptions')
+      .select('endpoint,p256dh,auth').eq('order_id', orderId).eq('token', link.token).gt('expires_at', now)
+    if (error) throw error
+    const publicKey = Deno.env.get('PALATTO_VAPID_PUBLIC_KEY')
+    const privateKey = Deno.env.get('PALATTO_VAPID_PRIVATE_KEY')
+    if (!publicKey || !privateKey) return { sent: 0, attempted: subscriptions.length, pushError: true }
+    const tag = `palatto-pickup-${link.token}-${event === 'reminder' ? 'ready' : event}`
+    const message = JSON.stringify({ ...pickupNotices[event], url: '/#retiro=' + link.token, tag })
+    const results = await Promise.all(subscriptions.map(async ({ endpoint, p256dh, auth }) => {
+      if (!allowedEndpoint(endpoint)) return false
+      try {
+        await webpush.sendNotification({ endpoint, keys: { p256dh, auth } }, message, {
+          vapidDetails: { subject: Deno.env.get('PALATTO_VAPID_SUBJECT') || 'mailto:admin@palatto.app', publicKey, privateKey },
+          TTL: 300, urgency: 'high', timeout: 5000,
+        })
+        return true
+      } catch (error) {
+        const status = Number((error as { statusCode?: number }).statusCode)
+        if (status === 404 || status === 410) {
+          await admin.from('pickup_push_subscriptions').delete().eq('order_id', orderId).eq('token', link.token).eq('endpoint', endpoint)
+        }
+        return false
+      }
+    }))
+    const sent = results.filter(Boolean).length
+    console.info('Entrega de aviso de retiro', { event, sent, attempted: results.length })
+    return { sent, attempted: results.length }
+  } catch (error) {
+    console.error('No se pudo preparar un aviso de retiro', { event, code: (error as { code?: string })?.code })
+    return { sent: 0, attempted: 0, pushError: true }
+  }
+}
+
+async function queuePickupNotice(admin: ReturnType<typeof createClient>, orderId: string, event: keyof typeof pickupNotices) {
+  const task = sendPickupNotice(admin, orderId, event)
+  const runtime = (globalThis as typeof globalThis & { EdgeRuntime?: { waitUntil(task: Promise<unknown>): void } }).EdgeRuntime
+  if (runtime) runtime.waitUntil(task)
+  else await task
 }
 
 type Details = {
@@ -116,15 +167,58 @@ Deno.serve(async request => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers })
   if (request.method !== 'POST') return reply({ error: 'Método no permitido' }, 405)
   try {
-    const bearer = request.headers.get('Authorization')
-    if (!bearer?.startsWith('Bearer ')) return reply({ error: 'Inicia sesión para continuar' }, 401)
     const url = Deno.env.get('SUPABASE_URL')!
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } })
+    const body = await request.json()
+
+    if (body.action === 'subscribe_pickup') {
+      const { endpoint, keys } = body.subscription ?? {}
+      if (!uuid(body.token) || typeof endpoint !== 'string' || endpoint.length > 2048 || !allowedEndpoint(endpoint)
+        || typeof keys?.p256dh !== 'string' || !/^[A-Za-z0-9_-]{87}=?$/.test(keys.p256dh)
+        || typeof keys?.auth !== 'string' || !/^[A-Za-z0-9_-]{22}(?:==)?$/.test(keys.auth)) {
+        return reply({ error: 'No se pudo registrar el dispositivo.' }, 400)
+      }
+      const { data, error } = await admin.rpc('register_pickup_push', {
+        p_token: body.token, p_endpoint: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth,
+      })
+      if (error) throw error
+      if (!data) return reply({ error: 'El enlace no admite nuevos avisos.' }, 409)
+      return reply({ ok: true })
+    }
+
+    const bearer = request.headers.get('Authorization')
+    if (!bearer?.startsWith('Bearer ')) return reply({ error: 'Inicia sesión para continuar' }, 401)
     const { data: { user }, error: authError } = await admin.auth.getUser(bearer.slice(7))
     if (authError || !user) return reply({ error: 'Sesión inválida' }, 401)
     const { data: profile } = await admin.from('profiles').select('active,role,name').eq('id', user.id).single()
     if (!profile?.active) return reply({ error: 'Tu cuenta está desactivada' }, 403)
-    const body = await request.json()
+    if (['ready_pickup', 'resend_pickup', 'resolve_pickup'].includes(body.action)) {
+      const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') || request.headers.get('apikey')!, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: { headers: { Authorization: bearer } },
+      })
+      if (body.action === 'resolve_pickup') {
+        if (!uuid(body.requestId) || typeof body.accept !== 'boolean' || !Number.isInteger(body.minutes)) {
+          return reply({ error: 'La solicitud de cambio no es válida.' }, 400)
+        }
+        const { error } = await caller.rpc('resolve_pickup_addition', { p_request: body.requestId, p_accept: body.accept, p_extra_minutes: body.minutes })
+        if (error) return reply({ error: error.message }, 409)
+        const { data: addition } = await admin.from('pickup_additions').select('order_id').eq('id', body.requestId).maybeSingle()
+        if (addition) await queuePickupNotice(admin, addition.order_id, body.accept ? 'accepted' : 'rejected')
+        return reply({ ok: true })
+      }
+      if (!uuid(body.orderId)) return reply({ error: 'No se encontró el pedido.' }, 400)
+      if (body.action === 'ready_pickup') {
+        if (!Number.isInteger(body.version)) return reply({ error: 'No se pudo comprobar el estado del pedido.' }, 400)
+        const { error } = await caller.rpc('kitchen_advance_order', { p_id: body.orderId, p_version: body.version })
+        if (error) return reply({ error: error.message }, 409)
+        await queuePickupNotice(admin, body.orderId, 'ready')
+        return reply({ ok: true })
+      }
+      const { error } = await caller.rpc('resend_pickup_ready', { p_order_id: body.orderId })
+      if (error) return reply({ error: error.message }, 409)
+      return reply({ ok: true, ...await sendPickupNotice(admin, body.orderId, 'reminder') })
+    }
 
     if (body.action === 'subscribe') {
       const subscription = body.subscription

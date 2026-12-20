@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase';
 import { canCash, canEdit, canMenu, canTakeOrders, orderHasPickup, orderRequiresPickupConfirmation, orderTotal, preparationWindowEnded, total, validatePayment } from './domain';
 import type { Business, CashAccount, Data, Item, Method, Movement, MovementKind, Order, Product, Profile, Role } from './domain';
-import { notifyActivity } from './push';
+import { notifyActivity, pickupPushAction } from './push';
 import type { PushActivity, PushDetails } from './push';
 import { compressReceiptImage, receiptSizeLimit, receiptTypes, triggerBlobDownload } from './receipts';
 import { dayKey } from './analytics';
@@ -581,7 +581,7 @@ export function useRestaurant() {
         },
         advanceKitchenOrder: (order: Order) => run(async () => {
             if (role !== 'cocinero') throw new Error('Solo cocina puede finalizar pedidos.');
-            await rpc('kitchen_advance_order', { p_id: order.id, p_version: order.version });
+            await pickupPushAction({ action: 'ready_pickup', orderId: order.id, version: order.version });
             const readyAt = new Date().toISOString();
             setData(current => ({
                 ...current,
@@ -782,9 +782,7 @@ export function useRestaurant() {
                 }
             }
         },
-        resendPickupReady: async (id: string) => {
-            await rpc('resend_pickup_ready', { p_order_id: id });
-        },
+        resendPickupReady: (id: string) => pickupPushAction({ action: 'resend_pickup', orderId: id }),
         saveProduct: (product: Product) => run(async () => {
             if (!canMenu(role)) throw new Error('Solo administración puede editar el menú.');
             if (!product.name.trim() || !Number.isInteger(product.price) || product.price <= 0) throw new Error('Escribe un nombre y un precio mayor a cero.');

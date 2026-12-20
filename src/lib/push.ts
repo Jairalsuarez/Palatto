@@ -1,5 +1,22 @@
 import { supabase } from './supabase'
 
+export function decodeVapidKey(key: string) {
+  const normalized = key.replace(/-/g, '+').replace(/_/g, '/')
+  const raw = atob(normalized.padEnd(normalized.length + ((4 - normalized.length % 4) % 4), '='))
+  return Uint8Array.from(raw, char => char.charCodeAt(0))
+}
+
+export async function pickupPushAction(body: Record<string, unknown>): Promise<{ ok: boolean; sent?: number; attempted?: number; pushError?: boolean }> {
+  if (!supabase) throw new Error('No se pudo conectar para enviar el aviso.')
+  const { data, error } = await supabase.functions.invoke('palatto-push', { body })
+  if (error) {
+    const response = error.context instanceof Response ? await error.context.json().catch(() => null) : null
+    throw new Error(response?.error || 'No se pudo completar la solicitud de avisos.')
+  }
+  if (!data?.ok) throw new Error(data?.error || 'No se pudo completar la solicitud de avisos.')
+  return data
+}
+
 export type PushActivity =
   | 'order_created'
   | 'order_updated'

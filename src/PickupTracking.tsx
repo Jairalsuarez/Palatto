@@ -2,6 +2,8 @@ import { Bell, CheckCircle2, Clock, MapPin, Package, Receipt } from 'lucide-reac
 import { PickupAdditionForm } from './PickupAdditions'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
+import { decodeVapidKey, pickupPushAction } from './lib/push'
+import { pickupNotices } from '../supabase/functions/_shared/pickupNotices'
 
 type Snapshot = {
   code: string | null
@@ -19,6 +21,7 @@ type Snapshot = {
 }
 
 const preferenceKey = 'palatto:pickup-notification-choice'
+const pickupPushKey = import.meta.env.VITE_VAPID_PUBLIC_KEY
 function readChoice() {
   try { return localStorage.getItem(preferenceKey) }
   catch { return null }
@@ -31,6 +34,9 @@ export function PickupTracking({ token, whatsapp }: { token: string; whatsapp: b
   const refreshOrder = useRef<() => void>(() => {})
   const openedToken = useRef<string | null>(null)
   const [choice, setChoice] = useState(readChoice)
+  const [pushStatus, setPushStatus] = useState<'off' | 'connecting' | 'on' | 'unavailable'>('off')
+  const [pushAttempt, setPushAttempt] = useState(0)
+  const localNotice = useRef('')
 
   async function choose(enable: boolean) {
     let next = 'omit'
@@ -41,6 +47,7 @@ export function PickupTracking({ token, whatsapp }: { token: string; whatsapp: b
     }
     try { localStorage.setItem(preferenceKey, next) } catch { /* Keep the choice for this visit. */ }
     setChoice(next)
+    if (enable) setPushAttempt(attempt => attempt + 1)
   }
   useEffect(() => {
     let active = true
@@ -103,33 +110,69 @@ export function PickupTracking({ token, whatsapp }: { token: string; whatsapp: b
   const seconds = snapshot?.readyAt && snapshot.status === 'preparing'
     ? Math.max(0, Math.ceil((Date.parse(snapshot.readyAt) - (snapshot.pausedAt ? Date.parse(snapshot.pausedAt) : now)) / 1000)) : null
   const status = snapshot?.status
+  const trackable = Boolean(snapshot && status !== 'delivered' && Date.parse(snapshot.expiresAt) > now)
+  const notificationPermission = 'Notification' in window ? Notification.permission : 'unsupported'
   const pickup = snapshot?.pickup ?? snapshot?.takeaway
   const waitingForKitchen = status === 'preparing' && (snapshot?.requiresKitchenConfirmation ?? snapshot?.takeaway)
   const clockLabel = status === 'ready' ? '00:00' : seconds === null ? null
     : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
   const clockDescription = status === 'ready' ? 'Preparación terminada'
     : snapshot?.pausedAt ? 'Tiempo pausado' : 'Tiempo restante'
+
   useEffect(() => {
-    if (choice !== 'enabled' || status !== 'ready' || !('Notification' in window) || Notification.permission !== 'granted') return
+    if (!trackable || choice !== 'enabled') return
+    if (!pickupPushKey || !('serviceWorker' in navigator) || !('PushManager' in window)
+        || !('Notification' in window) || Notification.permission !== 'granted') {
+      setPushStatus('unavailable')
+      return
+    }
+    let active = true
+    setPushStatus('connecting')
+    async function subscribe() {
+      try {
+        await navigator.serviceWorker.register('/sw.js')
+        const registration = await navigator.serviceWorker.ready
+        if (!active) return
+        const subscription = await registration.pushManager.getSubscription() ?? await registration.pushManager.subscribe({
+          userVisibleOnly: true, applicationServerKey: decodeVapidKey(pickupPushKey),
+        })
+        if (!active) return
+        await pickupPushAction({ action: 'subscribe_pickup', token, subscription: subscription.toJSON() })
+        if (active) setPushStatus('on')
+      } catch {
+        if (active) setPushStatus('unavailable')
+      }
+    }
+    void subscribe()
+    return () => { active = false }
+  }, [choice, pushAttempt, token, trackable])
+
+  useEffect(() => {
+    if (!trackable || choice !== 'enabled' || status !== 'ready' || pushStatus !== 'unavailable'
+        || !('Notification' in window) || Notification.permission !== 'granted') return
     if (!navigator.serviceWorker) return
     const tag = 'palatto-pickup-' + token + '-ready'
     const version = `${snapshot?.readyAt ?? ''}:${snapshot?.readyRemindedAt ?? ''}`
-    if (sessionStorage.getItem(tag) === version) return
-    sessionStorage.setItem(tag, version)
+    if (localNotice.current === version) return
+    try { if (sessionStorage.getItem(tag) === version) return } catch { /* Keep the deduplication in memory. */ }
+    localNotice.current = version
+    const notice = snapshot?.readyRemindedAt ? pickupNotices.reminder : pickupNotices.ready
     void navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(registration =>
-      registration.showNotification('Tu pedido está listo', {
-        body: pickup ? 'Ya puedes pasar a retirarlo en Palatto.' : 'Tu pedido está listo para servir.',
+      registration.showNotification(pickup ? notice.title : 'Su pedido ya está listo', {
+        body: pickup ? notice.body : 'Gracias por su paciencia. Su pedido está listo para servir.',
         tag,
         data: { url: window.location.href },
       }),
-    ).catch(() => sessionStorage.removeItem(tag))
-  }, [choice, snapshot?.readyAt, snapshot?.readyRemindedAt, pickup, status, token])
+    ).then(() => {
+      try { sessionStorage.setItem(tag, version) } catch { /* The notice was already shown. */ }
+    }).catch(() => { if (localNotice.current === version) localNotice.current = '' })
+  }, [choice, snapshot?.readyAt, snapshot?.readyRemindedAt, pickup, pushStatus, status, token, trackable])
 
   if (choice === null) return <main className="pickup-tracking stack">
     <section className="settings-card stack pickup-permission">
       <Bell size={28} aria-hidden="true"/>
       <h1>Activa las notificaciones</h1>
-      <p>Para una mejor experiencia, activa los avisos y te diremos cuándo está listo tu pedido mientras tengas abierta esta página.</p>
+      <p>Activa los avisos para saber cuándo está listo tu pedido y recibir respuestas a los cambios que solicites.</p>
       <button className="btn btn-primary" onClick={() => void choose(true)}>Activar notificaciones</button>
       <button className="btn btn-ghost" onClick={() => void choose(false)}>Omitir</button>
     </section>
@@ -156,6 +199,10 @@ export function PickupTracking({ token, whatsapp }: { token: string; whatsapp: b
       <div><strong>My Palatto</strong><p>Hamburguesas, alitas y más</p></div>
     </header>
     <h1>Tu pedido</h1>
+    {snapshot?.status === 'ready' && <section className="settings-card stack" role="status" key={snapshot.readyRemindedAt ?? 'ready'}>
+      <strong>{snapshot.readyRemindedAt && pickup ? pickupNotices.reminder.title : pickupNotices.ready.title}</strong>
+      <p>{pickup ? (snapshot.readyRemindedAt ? pickupNotices.reminder.body : pickupNotices.ready.body) : 'Gracias por su paciencia. Su pedido está listo para servir.'}</p>
+    </section>}
     {error && <p role="status">No pudimos actualizar el pedido. Volveremos a intentarlo.</p>}
     {snapshot === undefined && !error && <p>Cargando pedido…</p>}
     {snapshot && <article className={snapshot.paid ? 'order-card paid pickup-customer-card' : 'order-card pickup-customer-card'}>
@@ -184,6 +231,16 @@ export function PickupTracking({ token, whatsapp }: { token: string; whatsapp: b
       <h2>Retira en My Palatto</h2>
       <a className="btn btn-ghost" href="https://www.google.com/maps/place/My+Palatto/@-0.8983292,-79.4919345,17z/data=!4m6!3m5!1s0x902b490053edb47d:0x188f7127ef0b08f3!8m2!3d-0.8983292!4d-79.4893596!16s%2Fg%2F11lzslgb_v" target="_blank" rel="noopener noreferrer"><MapPin size={18}/>Ver ubicación en Google Maps</a>
     </section>
+    {trackable && pushStatus !== 'on' && <section className="settings-card stack">
+      {pushStatus === 'connecting'
+        ? <p role="status">Activando notificaciones…</p>
+        : <>
+            {pushStatus === 'unavailable' && <p role="status">Los avisos del pedido están disponibles en esta página. Este navegador aún no recibe notificaciones push.</p>}
+            {notificationPermission === 'denied' ? <p>Para recibir avisos, permite las notificaciones en los ajustes del sitio.</p>
+              : notificationPermission === 'unsupported' ? <p>Abre el enlace en un navegador compatible con notificaciones.</p>
+              : <button type="button" className="btn btn-ghost" onClick={() => void choose(true)}><Bell size={18}/>Activar notificaciones</button>}
+          </>}
+    </section>}
     {author}
   </main>
 }

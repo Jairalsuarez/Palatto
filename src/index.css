@@ -81,7 +81,7 @@ body {
 
 button, input, textarea, select { font: inherit; color: inherit; }
 button, a, input, textarea, select, summary { -webkit-tap-highlight-color: transparent; }
-button { cursor: pointer; }
+button { cursor: pointer; touch-action: manipulation; }
 button:disabled { cursor: not-allowed; opacity: .5; }
 button svg { flex-shrink: 0; }
 a { color: inherit; text-decoration: none; }

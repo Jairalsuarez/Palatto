@@ -2,6 +2,7 @@ import { Bell, Clock, Pencil, Plus, Receipt, Search } from 'lucide-react'
 import { Modal } from './Modal'
 import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
+import { pickupPushAction } from './lib/push'
 
 type RequestStatus = 'pending' | 'accepted' | 'rejected'
 type RequestSummary = { name: string | null; takeaway: boolean | null; quantity: number; status: RequestStatus }
@@ -148,8 +149,7 @@ function KitchenAddition({ request, refresh }: { request: KitchenRequest; refres
     setSending(true)
     setError('')
     try {
-      const { error } = await supabase.rpc('resolve_pickup_addition', { p_request: request.id, p_accept: accept, p_extra_minutes: accept ? minutes : 0 })
-      if (error) throw error
+      await pickupPushAction({ action: 'resolve_pickup', requestId: request.id, accept, minutes: accept ? minutes : 0 })
       setDone(true)
       refresh()
     } catch (error) { setError((error as { message?: string }).message ?? 'No se pudo responder.') }

@@ -27,6 +27,7 @@ import type { ReceiptPhoto } from './lib/receipts'
 import { PaymentMethodIcon, PaymentMethodTag } from './PaymentMethodTag'
 import { WhatsAppIcon } from './WhatsAppIcon'
 import { releaseNotes } from './releaseNotes'
+import { decodeVapidKey } from './lib/push'
 
 const loadReports = () => import('./Reports')
 const loadInventory = () => import('./Inventory')
@@ -990,8 +991,10 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
     setSendingReminder(true)
     setReminderMessage('')
     try {
-      await app.resendPickupReady(order.id)
-      setReminderMessage('Aviso solicitado.')
+      const result = await app.resendPickupReady(order.id)
+      setReminderMessage(result.sent ? 'Aviso enviado al servicio de notificaciones.'
+        : result.pushError || result.attempted ? 'El aviso está en el seguimiento. No se pudo enviar la notificación push.'
+        : 'El aviso está en el seguimiento. El cliente aún no activó las notificaciones push en su navegador.')
     } catch (error) {
       const message = error && typeof error === 'object' && 'message' in error ? String(error.message) : ''
       setReminderMessage(message.startsWith('El pedido debe estar listo') ? message : 'No se pudo reenviar el aviso. Inténtalo de nuevo.')
@@ -3095,12 +3098,6 @@ function ReleaseDetails() {
       <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>
     </section>)}
   </section>
-}
-
-function decodeVapidKey(key: string) {
-  const normalized = key.replace(/-/g, '+').replace(/_/g, '/')
-  const raw = atob(normalized.padEnd(normalized.length + ((4 - normalized.length % 4) % 4), '='))
-  return Uint8Array.from(raw, char => char.charCodeAt(0))
 }
 
 /* --------------------------------------------------------------- Piezas */
