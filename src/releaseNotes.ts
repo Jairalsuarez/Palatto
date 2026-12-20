@@ -1,6 +1,6 @@
 // When preparing a release, run npm run release:next and replace these lists.
 export const releaseNotes = {
   features: [],
-  fixes: ['Cobro directo y cierre automático de pedidos para servir', 'Cobro con entrega en pedidos para llevar y pedidos mixtos'],
+  fixes: ['Botón para intercambiar el origen y el destino en transferencias entre cuentas'],
   optimizations: [],
 }

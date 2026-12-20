@@ -3203,8 +3203,17 @@ dialog.native-dialog.dialog-large {
 .account-transfer-leg { display: grid; gap: 6px; min-width: 0; }
 .account-transfer-leg > small { color: var(--muted); font-weight: 700; }
 .account-transfer-leg > .segmented { background: var(--bg); }
-.account-transfer-swap { justify-self: center; width: 44px; height: 44px; }
-.account-transfer-swap svg { transform: rotate(90deg); }
+.account-transfer-swap {
+  justify-self: center;
+  min-height: 44px;
+  border-radius: 10px;
+  padding-inline: 12px;
+  font-size: .84rem;
+  box-shadow: 0 2px 0 var(--line);
+}
+.account-transfer-swap:active:not(:disabled) { box-shadow: none; transform: translateY(1px); }
+.account-transfer-swap:focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; }
+.account-transfer-swap svg { flex-shrink: 0; }
 .account-transfer-gain {
   display: flex;
   justify-content: center;

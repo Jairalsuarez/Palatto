@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { Fragment } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
-  ArrowLeftRight, ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, Boxes, CalendarDays, ChartNoAxesCombined, Check, CheckCheck,
+  ArrowLeftRight, ArrowDownLeft, ArrowRight, ArrowUpDown, ArrowUpRight, Banknote, BarChart3, Bell, BookOpen, Boxes, CalendarDays, ChartNoAxesCombined, Check, CheckCheck,
   ChevronLeft, ChevronRight, ClipboardList, Coffee, Download, Flame, History, House, KeyRound, LogOut, Minus, Moon, PackageOpen,
   Eye, EyeOff, ListFilter, Pencil, Plus, Power, QrCode, Receipt, RefreshCw, RotateCcw, Search, ShieldCheck, ShoppingBag, Sparkles, Sun, Trash2, Users, Utensils, Wrench, X, Zap, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
@@ -2115,6 +2115,8 @@ function CashTransfers({ app, balances, close }: { app: Restaurant; balances: Re
   const value = cents(amount)
   const valid = Number.isSafeInteger(value) && value > 0 && value <= 100_000_000 && value <= balances[from]
   const direction = cashAccountLabels[from] + ' → ' + cashAccountLabels[to]
+  const gainAccount = <div className="account-transfer-gain"><WalletCards size={19} aria-hidden="true"/>Ganancia</div>
+  const cashAccounts = <CashMethodOptions method={method} onChange={setMethod} label={fromGain ? 'Cuenta de destino' : 'Cuenta de origen'} disabled={app.busy}/>
 
   return <Modal title="Transferencias entre cuentas" close={() => { if (!app.busy) close() }} page>
     <form className="form-stack" onSubmit={async event => {
@@ -2127,13 +2129,15 @@ function CashTransfers({ app, balances, close }: { app: Restaurant; balances: Re
     }}>
       <div className="account-transfer-route">
         <div className="account-transfer-leg">
-          <small>{fromGain ? 'Destino' : 'Origen'}</small>
-          <CashMethodOptions method={method} onChange={setMethod} label={fromGain ? 'Cuenta de destino' : 'Cuenta de origen'} disabled={app.busy}/>
+          <small>Origen</small>
+          {fromGain ? gainAccount : cashAccounts}
         </div>
-        <button type="button" className="icon-button account-transfer-swap" aria-label="Invertir el sentido de la transferencia" disabled={app.busy} onClick={() => setFromGain(previous => !previous)}><ArrowLeftRight size={21} aria-hidden="true"/></button>
+        <button type="button" className="btn btn-ghost account-transfer-swap" disabled={app.busy} onClick={() => setFromGain(previous => !previous)}>
+          <ArrowUpDown size={18} aria-hidden="true"/>Intercambiar cuentas
+        </button>
         <div className="account-transfer-leg">
-          <small>{fromGain ? 'Origen' : 'Destino'}</small>
-          <div className="account-transfer-gain"><WalletCards size={19} aria-hidden="true"/>Ganancia</div>
+          <small>Destino</small>
+          {fromGain ? cashAccounts : gainAccount}
         </div>
         <p className="account-transfer-direction" role="status">{direction}</p>
       </div>
