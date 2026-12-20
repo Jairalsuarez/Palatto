@@ -13,7 +13,7 @@ import {
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
 import type { DrinkCount, Restaurant } from './lib/useRestaurant'
-import { additionalKitchenItems, preparationWindowEnded, itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderRequiresPickupConfirmation, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
+import { additionalKitchenItems, preparationTimerRunning, preparationWindowEnded, itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderRequiresPickupConfirmation, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, isOrderVoid, shiftDay, TZ, type DateRange, type HistoryGrouping } from './lib/analytics'
 import { createMovementMatcher, movementKindLabel } from './lib/movementSearch'
@@ -1439,7 +1439,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const takeawayFee = items.reduce((sum, item) => sum + (item.takeaway_fee || 0) * (item.takeaway_quantity || 0), 0)
   const subtotal = itemsTotal - takeawayFee
   const originalPaid = order?.paid ? orderTotal(order) : 0
-  const keepPaidAmount = Boolean(order?.paid && isReopenedOrderInProcess(order))
+  const keepPaidAmount = Boolean(order?.paid && (isReopenedOrderInProcess(order) || preparationTimerRunning(order)))
   const newPaid = keepPaidAmount ? originalPaid : correctedAmount.trim() ? cents(correctedAmount) : NaN
   const delta = Number.isSafeInteger(newPaid) ? newPaid - originalPaid : 0
   const needsReceipt = delta > 0 && correctionMethod === 'transferencia'
@@ -1456,6 +1456,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const kitchenItemsToPrepare = order ? additionalKitchenItems(order.items, items) : items
   const hasKitchenItems = kitchenItemsToPrepare.some(item => !itemIsDrink(item))
   const shouldQueue = hasKitchenItems && (!order || preparationWindowEnded(order))
+  const shouldExtend = Boolean(order && hasKitchenItems && preparationTimerRunning(order))
   const learnedTimes = useMemo(() => learnPreparationTimes(app.data.orders, app.data.audits), [app.data.orders, app.data.audits])
   const prepProducts = useMemo(() => new Map(app.data.products.map(product => [product.id, product])), [app.data.products])
   const queueRecommendation = estimatePreparation({ id: order?.id || 'new', items: kitchenItemsToPrepare }, app.data.orders, learnedTimes, prepProducts, !order)
@@ -1541,7 +1542,8 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
       setQueuePrompt(true)
       return
     }
-    await save(charge)
+    const extraMinutes = order && hasKitchenItems && preparationTimerRunning(order) ? queueRecommendation.prepMinutes : undefined
+    await save(charge, extraMinutes)
   }
 
   return <div className="editor">
@@ -1599,6 +1601,9 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
         <button type="button" className="btn btn-ghost btn-block" onClick={() => setPicker(true)}><Plus size={18}/>Agregar producto</button>
         {order && shouldQueue && <p className="muted small">
           Tiempo estimado para lo agregado · {queueRecommendation.minutes} min
+        </p>}
+        {shouldExtend && <p className="muted small">
+          Se sumarán {queueRecommendation.prepMinutes} min al contador al guardar.
         </p>}
       </section>
 

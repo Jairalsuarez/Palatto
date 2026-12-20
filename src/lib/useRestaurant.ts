@@ -626,9 +626,13 @@ export function useRestaurant() {
                 }
             }, () => {
                 if (!order) return 'Pedido puesto en cola';
-                return updatedOrder?.reopened_at && updatedOrder.reopened_at !== order.reopened_at
-                    ? 'Cambios guardados. El pedido volvió a la cola.'
-                    : 'Pedido actualizado';
+                if (updatedOrder?.reopened_at && updatedOrder.reopened_at !== order.reopened_at) {
+                    return 'Cambios guardados. El pedido volvió a la cola.';
+                }
+                if (updatedOrder?.ready_at && Date.parse(updatedOrder.ready_at) > Date.parse(order.ready_at ?? '')) {
+                    return 'Cambios guardados. Tiempo de preparación aumentado.';
+                }
+                return 'Pedido actualizado';
             }, () => ({
                 event: order ? 'order_updated' : 'order_created',
                 details: {

@@ -44,7 +44,7 @@ export const canMenu = (role: Role) => ['superadmin', 'administrador', 'cocinero
 export const canCash = (role: Role, _b: Business) => role === 'superadmin' || role === 'administrador' || role === 'cocinero'
 export const canEdit = (role: Role, order: Order) => order.paid
   ? canCash(role, 'palatto') && (order.status === 'completado' || Boolean(order.delivered_at)
-    || isReopenedOrderInProcess(order) || Boolean(order.ready_at && preparationWindowEnded(order)))
+    || isReopenedOrderInProcess(order) || Boolean(order.ready_at && !order.prep_paused_at))
   : canTakeOrders(role)
 export function validatePayment(amount: number, method: Method, received: number, receipt: string | null) {
   if (method === 'efectivo' && amount > 0 && (!Number.isSafeInteger(received) || received < amount)) throw new Error('El efectivo recibido no cubre el importe.')
@@ -94,6 +94,11 @@ export function additionalKitchenItems(previous: Item[], next: Item[]): Item[] {
 export function preparationWindowEnded(order: Order, now = Date.now()): boolean {
   return !order.prep_paused_at && Boolean(order.delivered_at || order.status === 'completado'
     || !order.ready_at || Date.parse(order.ready_at) <= now)
+}
+
+export function preparationTimerRunning(order: Order, now = Date.now()): boolean {
+  return order.status === 'en_proceso' && !order.delivered_at && !order.prep_paused_at
+    && Date.parse(order.ready_at ?? '') > now
 }
 
 export function orderService(order: Order): string {

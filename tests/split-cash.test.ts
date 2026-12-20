@@ -217,6 +217,46 @@ test('Las cuentas divididas conservan el cobro y el seguimiento de Colas incluso
       assert.equal(edited.status, 'completado')
       assert.equal(edited.reopened_at, null)
     })
+
+    await t.test('Agregar comida mientras corre el contador conserva su hora de inicio y suma minutos', async () => {
+      const three = JSON.stringify([{ product_id: burger, quantity: 3 }])
+      const four = JSON.stringify([{ product_id: burger, quantity: 4 }])
+      const { rows: [{ id: running }] } = await db.query<{ id: string }>(
+        "select create_order('Pedido','',$1::jsonb,false,20,false) as id", [three],
+      )
+      const timer = async () => (await db.query<{ accepted_at: Date; ready_at: Date; reopened_at: Date | null; version: number }>(
+        'select accepted_at,ready_at,reopened_at,version from orders where id=$1', [running],
+      )).rows[0]
+      const before = await timer()
+      await db.query("select save_order_edit($1,1,'Pedido','Sin salsa',$2::jsonb,false,10)", [running, four])
+      const after = await timer()
+      assert.equal(after.ready_at.getTime() - before.ready_at.getTime(), 600_000)
+      assert.deepEqual(after.accepted_at, before.accepted_at)
+      assert.equal(after.reopened_at, null)
+      assert.equal(after.version, 2)
+
+      const withDrink = JSON.stringify([{ product_id: burger, quantity: 4 }, { product_id: drink, quantity: 1 }])
+      await db.query("select save_order_edit($1,2,'Pedido','Sin salsa',$2::jsonb,false,10)", [running, withDrink])
+      assert.deepEqual((await timer()).ready_at, after.ready_at)
+    })
+
+    await t.test('Extender un pedido cobrado en preparación conserva lo registrado en Caja', async () => {
+      const { rows: [{ id: running }] } = await db.query<{ id: string }>(
+        "select create_order('Pedido','',$1::jsonb,false,20,false) as id", [remainingBurger],
+      )
+      await db.query('select collect_order($1,1,350,0,350,null,350,false)', [running])
+      const timestamp = async () => (await db.query<{ ready_at: Date }>('select ready_at from orders where id=$1', [running])).rows[0].ready_at.getTime()
+      const before = await timestamp()
+      const two = JSON.stringify([{ product_id: burger, quantity: 2 }])
+      await assert.rejects(db.query(
+        "select save_order_edit($1,2,'Pedido','',$2::jsonb,false,10,700,'Agregar comida','efectivo')", [running, two],
+      ), /importe cobrado se conserva/)
+      await db.query("select save_order_edit($1,2,'Pedido','',$2::jsonb,false,null,350,'Agregar comida')", [running, two])
+      assert.equal(await timestamp() - before, 600_000)
+      assert.deepEqual((await db.query('select amount,method from movements where order_id=$1', [running])).rows, [
+        { amount: 350, method: 'efectivo' },
+      ])
+    })
   } finally {
     await db.close()
   }

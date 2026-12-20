@@ -1,6 +1,6 @@
 // When preparing a release, run npm run release:next and replace these lists.
 export const releaseNotes = {
-  features: [],
-  fixes: ['Finalización automática de pedidos cobrados sin WhatsApp y confirmación de retiro para los compartidos'],
+  features: ['Tiempo adicional al agregar comida a un pedido en preparación'],
+  fixes: [],
   optimizations: [],
 }
