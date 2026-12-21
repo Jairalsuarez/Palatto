@@ -35,6 +35,20 @@ export const displayNumericText = (value: string) => sensitiveValuesHidden ? val
 export const money = (cents: number) => sensitiveValuesHidden ? '••••' : new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' }).format(cents / 100)
 export const cents = (value: string) => Math.round(Number(value) * 100)
 export const itemTotal = (item: Item) => item.price * item.quantity + (item.takeaway_fee || 0) * (item.takeaway_quantity || 0)
+export function takeawayConversionFee(previous: Item[], next: Item[]): number {
+  const previousItems = new Map(previous.map(item => [item.product_id, item]))
+  return next.reduce((amount, item) => {
+    const before = previousItems.get(item.product_id)
+    if (!before) return amount
+    const oldTakeaway = before.takeaway_quantity ?? 0
+    const newTakeaway = item.takeaway_quantity ?? 0
+    const takeawayChange = newTakeaway - oldTakeaway
+    const serveChange = (item.quantity - newTakeaway) - (before.quantity - oldTakeaway)
+    if (takeawayChange * serveChange >= 0) return amount
+    const converted = Math.sign(takeawayChange) * Math.min(Math.abs(takeawayChange), Math.abs(serveChange))
+    return amount + converted * (item.takeaway_fee ?? 0)
+  }, 0)
+}
 export const itemIsDrink = (item: Item) => Boolean(item.is_drink) || item.business === 'carreta'
 export const total = (items: Item[], business?: Business) => items.filter(i => !business || i.business === business).reduce((sum, i) => sum + itemTotal(i), 0)
 export const canWrite = (role: Role) => role !== 'visualizador'

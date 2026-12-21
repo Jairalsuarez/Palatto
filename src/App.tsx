@@ -13,7 +13,7 @@ import {
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
 import type { DrinkCount, Restaurant } from './lib/useRestaurant'
-import { additionalKitchenItems, preparationTimerRunning, preparationWindowEnded, itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
+import { additionalKitchenItems, preparationTimerRunning, preparationWindowEnded, itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, takeawayConversionFee, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, isOrderVoid, shiftDay, TZ, type DateRange, type HistoryGrouping } from './lib/analytics'
 import { createMovementMatcher, movementKindLabel } from './lib/movementSearch'
@@ -1513,7 +1513,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const [correctedAmount, setCorrectedAmount] = useState(() => order?.paid ? (orderTotal(order) / 100).toFixed(2) : '')
   const [correctionMethod, setCorrectionMethod] = useState<Method | null>(null)
   const [correctionReceipt, setCorrectionReceipt] = useState<string | null>(null)
-  const [correctionConfirmed, setCorrectionConfirmed] = useState(false)
+  const [confirmedDelta, setConfirmedDelta] = useState<number | null>(null)
   const [queuePrompt, setQueuePrompt] = useState(false)
   const [pickupFollowup, setPickupFollowup] = useState<{ orderId: string; orderNumber?: number; next: () => void; code?: string; edited?: boolean } | null>(null)
   const [customizeQueueTime, setCustomizeQueueTime] = useState(false)
@@ -1525,12 +1525,16 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const takeawayFee = items.reduce((sum, item) => sum + (item.takeaway_fee || 0) * (item.takeaway_quantity || 0), 0)
   const subtotal = itemsTotal - takeawayFee
   const originalPaid = order?.paid ? orderTotal(order) : 0
+  const serviceFeeChange = order?.paid ? takeawayConversionFee(order.items, items) : 0
+  const isServiceCorrection = serviceFeeChange !== 0
   const keepPaidAmount = Boolean(order?.paid && (isReopenedOrderInProcess(order) || preparationTimerRunning(order)))
-  const newPaid = keepPaidAmount ? originalPaid : correctedAmount.trim() ? cents(correctedAmount) : NaN
+  const newPaid = isServiceCorrection ? Math.max(0, originalPaid + serviceFeeChange)
+    : keepPaidAmount ? originalPaid : correctedAmount.trim() ? cents(correctedAmount) : NaN
   const delta = Number.isSafeInteger(newPaid) ? newPaid - originalPaid : 0
   const needsReceipt = delta > 0 && correctionMethod === 'transferencia'
   const validCorrection = !order?.paid || (Number.isSafeInteger(newPaid) && newPaid >= 0 && newPaid <= 100_000_000
-    && (delta === 0 || (correctionReason.trim().length >= 3 && correctionMethod && correctionConfirmed && (!needsReceipt || correctionReceipt))))
+    && (delta === 0 || ((isServiceCorrection || correctionReason.trim().length >= 3) && correctionMethod
+      && confirmedDelta === delta && (!needsReceipt || correctionReceipt))))
   const finalTotal = order?.paid && Number.isSafeInteger(newPaid) ? newPaid : itemsTotal
   const priceAdjustment = finalTotal - itemsTotal
   const quantityTotal = items.reduce((sum, item) => sum + item.quantity, 0)
@@ -1596,7 +1600,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
     if (!validCorrection || app.busy) return
     const correction = order?.paid ? {
       amount: newPaid,
-      reason: delta === 0 ? 'Edición sin cambio en el cobro' : correctionReason.trim(),
+      reason: isServiceCorrection ? 'Cambio entre servir y llevar' : delta === 0 ? 'Edición sin cambio en el cobro' : correctionReason.trim(),
       method: delta === 0 ? null : correctionMethod,
       receipt: needsReceipt ? correctionReceipt : null,
     } : undefined
@@ -1708,18 +1712,18 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
       {order?.paid ? <section className="editor-section form-stack">
         <h2>Corrección del pedido cobrado</h2>
         <div className="split-total"><span>Cobrado hasta ahora</span><strong>{money(originalPaid)}</strong></div>
-        {!keepPaidAmount && <>
-          <label>Total final del pedido ($)<input type="number" inputMode="decimal" min="0" max="1000000" step="0.01" required value={correctedAmount} onChange={event => { setCorrectedAmount(event.target.value); setCorrectionConfirmed(false) }}/></label>
-          <button type="button" className="link-button" onClick={() => { setCorrectedAmount((itemsTotal / 100).toFixed(2)); setCorrectionConfirmed(false) }}>Usar total calculado · {money(itemsTotal)}</button>
+        {!keepPaidAmount && !isServiceCorrection && <>
+          <label>Total final del pedido ($)<input type="number" inputMode="decimal" min="0" max="1000000" step="0.01" required value={correctedAmount} onChange={event => { setCorrectedAmount(event.target.value); setConfirmedDelta(null) }}/></label>
+          <button type="button" className="link-button" onClick={() => { setCorrectedAmount((itemsTotal / 100).toFixed(2)); setConfirmedDelta(null) }}>Usar total calculado · {money(itemsTotal)}</button>
         </>}
         {delta !== 0 && <>
           <div className="split-total"><span>{delta > 0 ? 'Cobro adicional' : 'Devolución'}</span><strong>{money(Math.abs(delta))}</strong></div>
-          <label>Medio de {delta > 0 ? 'cobro' : 'devolución'}<select required value={correctionMethod ?? ''} onChange={event => { setCorrectionMethod((event.target.value || null) as Method | null); setCorrectionConfirmed(false) }}>
+          <label>Medio de {delta > 0 ? 'cobro' : 'devolución'}<select required value={correctionMethod ?? ''} onChange={event => { setCorrectionMethod((event.target.value || null) as Method | null); setConfirmedDelta(null) }}>
             <option value="">Seleccionar medio</option><option value="efectivo">Efectivo</option><option value="transferencia">Transferencias</option>
           </select></label>
           {needsReceipt && <ReceiptUpload app={app} value={correctionReceipt} onChange={setCorrectionReceipt}/>}
-          <label><input type="checkbox" checked={correctionConfirmed} onChange={event => setCorrectionConfirmed(event.target.checked)}/> {delta > 0 ? 'Ya cobré' : 'Ya devolví'} la diferencia</label>
-          <label>Motivo de la corrección<textarea value={correctionReason} onChange={event => setCorrectionReason(event.target.value)} minLength={3} maxLength={300} rows={2} required/></label>
+          <label><input type="checkbox" checked={confirmedDelta === delta} onChange={event => setConfirmedDelta(event.target.checked ? delta : null)}/> {delta > 0 ? 'Ya cobré' : 'Ya devolví'} la diferencia</label>
+          {!isServiceCorrection && <label>Motivo de la corrección<textarea value={correctionReason} onChange={event => setCorrectionReason(event.target.value)} minLength={3} maxLength={300} rows={2} required/></label>}
         </>}
       </section> : order && <section className="editor-section">
         <p className="muted small">Los cambios quedan registrados en el historial.</p>

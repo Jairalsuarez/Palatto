@@ -269,6 +269,33 @@ test('Las cuentas divididas conservan el cobro y el seguimiento de Colas incluso
         { amount: 350, method: 'efectivo' },
       ])
     })
+
+    await t.test('Cambiar entre servir y llevar registra solo el recargo en Caja', async () => {
+      const { rows: [{ id: order }] } = await db.query<{ id: string }>(
+        "select create_order('Pedido','',$1::jsonb,false,20,false) as id", [remainingBurger],
+      )
+      await db.query('select collect_order($1,1,300,0,300,null,300,false)', [order])
+      const takeaway = JSON.stringify([{ product_id: burger, quantity: 1, takeaway_quantity: 1 }])
+      const change = (version: number, items: string, amount: number, method: string | null) =>
+        db.query("select save_order_edit($1,$2,'Pedido','',$3::jsonb,false,null,$4,'Cambio de modalidad',$5)", [order, version, items, amount, method])
+      await assert.rejects(change(2, takeaway, 300, null), /debe incluir la diferencia del recargo/)
+      await assert.rejects(change(2, takeaway, 325, null), /Confirma el medio/)
+      await change(2, takeaway, 325, 'efectivo')
+      await assert.rejects(change(2, takeaway, 325, 'efectivo'), /pedido cambió/)
+      assert.deepEqual((await db.query("select takeaway, adjustment from orders where id=$1", [order])).rows, [
+        { takeaway: true, adjustment: -50 },
+      ])
+      assert.deepEqual((await db.query('select amount from movements where order_id=$1 order by amount', [order])).rows, [
+        { amount: 25 }, { amount: 300 },
+      ])
+      await change(3, remainingBurger, 300, 'efectivo')
+      assert.deepEqual((await db.query('select amount from movements where order_id=$1 order by amount', [order])).rows, [
+        { amount: -25 }, { amount: 25 }, { amount: 300 },
+      ])
+      assert.deepEqual((await db.query("select takeaway, adjustment from orders where id=$1", [order])).rows, [
+        { takeaway: false, adjustment: -50 },
+      ])
+    })
   } finally {
     await db.close()
   }
