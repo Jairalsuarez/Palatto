@@ -67,9 +67,20 @@ test('Las cuentas divididas conservan el cobro y el seguimiento de Colas incluso
     ])
     assert.deepEqual((await db.query('select paid,version from orders where id=$1', [id])).rows, [{ paid: true, version: 3 }])
 
+    async function finishPickupClock() {
+      await db.exec('reset role')
+      try {
+        await db.query("update orders set ready_at = now() - interval '1 second' where id=$1", [id])
+        await db.query('select complete_elapsed_orders()')
+      } finally {
+        await db.exec('set role authenticated')
+      }
+    }
+
     await t.test('Reabrir y editar un pedido mixto conserva efectivo, transferencia y comprobante', async () => {
       await assert.rejects(db.query('select reopen_order($1,3,5)', [id]), /Solo se pueden reabrir pedidos finalizados/)
-      await db.query('select deliver_order($1,3)', [id])
+      await finishPickupClock()
+      await db.query('select deliver_order($1,4)', [id])
       const financialState = async () => ({
         order: (await db.query('select paid,paid_at,method,receipt,mixed_payment,split_payment from orders where id=$1', [id])).rows,
         movements: (await db.query('select * from movements where order_id=$1 order by id', [id])).rows,
@@ -79,39 +90,40 @@ test('Las cuentas divididas conservan el cobro y el seguimiento de Colas incluso
       const { rows: [{ order }] } = await db.query<{ order: {
         status: string; paid: boolean; delivered_at: string | null; accepted_at: string;
         ready_at: string; reopened_at: string; version: number
-      } }>('select reopen_order($1,4,5) as "order"', [id])
+      } }>('select reopen_order($1,5,5) as "order"', [id])
 
       assert.equal(order.status, 'en_proceso')
       assert.equal(order.paid, true)
       assert.equal(order.delivered_at, null)
-      assert.equal(order.version, 5)
+      assert.equal(order.version, 6)
       assert.equal(order.reopened_at, order.accepted_at)
       assert.equal(Date.parse(order.ready_at) - Date.parse(order.accepted_at), 5 * 60_000)
       assert.deepEqual(await financialState(), before)
-      await assert.rejects(db.query('select reopen_order($1,4,5)', [id]), /El pedido cambió/)
-      await assert.rejects(db.query('select reopen_order($1,5,5)', [id]), /Solo se pueden reabrir pedidos finalizados/)
+      await assert.rejects(db.query('select reopen_order($1,5,5)', [id]), /El pedido cambió/)
+      await assert.rejects(db.query('select reopen_order($1,6,5)', [id]), /Solo se pueden reabrir pedidos finalizados/)
 
       const amended = JSON.stringify([{ product_id: burger, quantity: 3, takeaway_quantity: 1 }])
       await assert.rejects(db.query(
-        "select correct_completed_order($1,5,'Mesa','',$2::jsonb,'Ajustar productos',801,'efectivo',null)", [id, amended],
+        "select correct_completed_order($1,6,'Mesa','',$2::jsonb,'Ajustar productos',801,'efectivo',null)", [id, amended],
       ), /importe cobrado se conserva/)
       await db.query(
-        "select correct_completed_order($1,5,'Mesa','Sin salsa',$2::jsonb,'Ajustar productos',800)", [id, amended],
+        "select correct_completed_order($1,6,'Mesa','Sin salsa',$2::jsonb,'Ajustar productos',800)", [id, amended],
       )
       assert.deepEqual(await financialState(), before)
       assert.deepEqual((await db.query(
         "select status,notes,adjustment,version from orders where id=$1", [id],
-      )).rows, [{ status: 'en_proceso', notes: 'Sin salsa', adjustment: -275, version: 6 }])
+      )).rows, [{ status: 'en_proceso', notes: 'Sin salsa', adjustment: -275, version: 7 }])
       assert.deepEqual((await db.query(
         "select actor from audits where order_id=$1 and reason='Pedido reabierto'", [id],
       )).rows, [{ actor }])
-      await db.query('select deliver_order($1,6)', [id])
+      await finishPickupClock()
+      await db.query('select deliver_order($1,8)', [id])
       assert.deepEqual(await financialState(), before)
     })
 
     await t.test('Eliminar una cuenta mixta reabierta revierte cada medio y conserva su historial', async () => {
-      await db.query('select reopen_order($1,7,5)', [id])
-      await db.query("select delete_order($1,8,'Cancelar el pedido mixto')", [id])
+      await db.query('select reopen_order($1,9,5)', [id])
+      await db.query("select delete_order($1,10,'Cancelar el pedido mixto')", [id])
       const { rows } = await db.query(
         "select m.business,m.method,m.amount from movements m join deleted_orders d on d.id=m.deleted_order_id where d.order_id=$1 and m.kind='correccion' order by m.business::text,m.method::text", [id],
       )

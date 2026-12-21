@@ -13,7 +13,7 @@ import {
 import { Modal } from './Modal'
 import { useRestaurant } from './lib/useRestaurant'
 import type { DrinkCount, Restaurant } from './lib/useRestaurant'
-import { additionalKitchenItems, preparationTimerRunning, preparationWindowEnded, itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderRequiresPickupConfirmation, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
+import { additionalKitchenItems, preparationTimerRunning, preparationWindowEnded, itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, isOrderVoid, shiftDay, TZ, type DateRange, type HistoryGrouping } from './lib/analytics'
 import { createMovementMatcher, movementKindLabel } from './lib/movementSearch'
@@ -1008,9 +1008,7 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
   const minutes = Number(extraMinutes)
   const validMinutes = Number.isInteger(minutes) && minutes >= 1 && minutes <= 120
   const pickup = orderHasPickup(order)
-  const confirmPickup = orderRequiresPickupConfirmation(order)
   const ready = orderKitchenReady(order)
-  const showReady = ready && (!pickup || confirmPickup)
   const finalized = orderFinalized(order)
   const reopened = isReopenedOrderInProcess(order)
   const canExtend = canMenu(app.role) && !finalized && !order.prep_paused_at
@@ -1104,7 +1102,7 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
               <strong>{order.customer}</strong>
               <small>{dateTime(order.created_at)} · {orderService(order)}</small>
             </div>
-            <span className={`chip ${finalized || showReady ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : showReady ? pickup ? 'Listo' : 'Por cobrar' : order.paid ? 'Pagado · En preparación' : 'En proceso'}</span>
+            <span className={`chip ${finalized || ready ? 'chip-done' : 'chip-live'}`}><i aria-hidden="true"/>{finalized ? pickup ? 'Entregado' : 'Cobrado' : ready ? pickup ? 'Listo' : 'Por cobrar' : order.paid ? 'Pagado · En preparación' : 'En proceso'}</span>
           </div>
           {reopened && <PrepClock order={order}/>}
           {creator && <div className="actor-line"><span className="actor-avatar">{creator.avatar_path ? <img src={app.profilePhotoUrl(creator.avatar_path)} alt=""/> : creator.name.slice(0,1)}</span>Creado por <strong>{creator.name}</strong></div>}
@@ -1115,8 +1113,8 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
                   <button className="btn btn-money btn-lg btn-block" disabled={app.busy} onClick={pay}><Banknote size={19}/>Cobrar {money(owed)}</button>
                   <button className="btn btn-ghost btn-block" onClick={split}><Users size={17}/>Dividir cuenta</button>
                 </>)}
-            {confirmPickup && order.paid && !finalized && ready && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
-            {confirmPickup && !finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
+            {pickup && order.paid && !finalized && ready && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
+            {!pickup && !finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
               disabled={app.busy || Boolean(order.prep_paused_at)} onClick={() => void app.advanceKitchenOrder(order)}><CheckCheck size={18}/>Marcar listo</button>}
             {canExtend && <button className="btn btn-ghost btn-block" type="button" disabled={app.busy}
               onClick={() => { app.setError(''); setCustomTime(false); setExtraMinutes('5'); setExtending(true) }}><Plus size={18}/>Aumentar tiempo</button>}
@@ -1200,7 +1198,7 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
             {pickup && <PickupPinShare app={app} orderId={order.id} orderNumber={order.number} exit={close}
               compact whatsapp={Boolean(order.security_code_enabled && order.security_code)}/>}
             {(!pickup || !order.security_code_enabled || !order.security_code) && <button type="button" className="btn btn-ghost btn-sm" onClick={sharePickup}>{pickup ? 'Enviar enlace por WhatsApp' : 'Compartir enlace'}</button>}
-            {confirmPickup && ready && <button type="button" className="btn btn-ghost btn-sm" disabled={sendingReminder} onClick={() => void resendReadyReminder()}><Bell size={16} aria-hidden="true"/>{sendingReminder ? 'Enviando aviso…' : 'Volver a avisar que está listo'}</button>}
+            {pickup && ready && (order.pickup_whatsapp_shared_at || order.security_code_enabled) && <button type="button" className="btn btn-ghost btn-sm" disabled={sendingReminder} onClick={() => void resendReadyReminder()}><Bell size={16} aria-hidden="true"/>{sendingReminder ? 'Enviando aviso…' : 'Volver a avisar que está listo'}</button>}
           </div>}
           <span className={sendingReminder || reminderMessage ? 'order-reminder-status' : 'sr-only'} role="status">{sendingReminder ? 'Enviando aviso…' : reminderMessage}</span>
           {extending && <Modal title="Aumentar tiempo" lockScroll={false} close={() => { if (!app.busy) setExtending(false) }}>
@@ -1363,7 +1361,7 @@ function FullPayment({ app, order, close, view }: { app: Restaurant; order: Orde
   {pickup && paymentConfirmation && <Modal title="¿Cómo quieres cerrar este cobro?" close={() => { if (!app.busy) setPaymentConfirmation(false) }} lockScroll={false}>
     <div className="payment-confirm-question">
       <p className="payment-confirm-total">Total a cobrar <strong>{money(amount)}</strong></p>
-      <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, false)) close() }}><span><Banknote size={20}/><strong>Solo cobrar</strong><small>{orderRequiresPickupConfirmation(order) ? 'Registra el pago y conserva el seguimiento de retiro.' : 'Se finaliza al terminar la preparación.'}</small></span><ArrowRight size={18}/></button>
+      <button type="button" className="payment-choice-option" disabled={app.busy} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, false)) close() }}><span><Banknote size={20}/><strong>Solo cobrar</strong><small>Registra el pago y deja pendiente la entrega.</small></span><ArrowRight size={18}/></button>
       <button type="button" className="payment-choice-option" disabled={app.busy || Boolean(order.prep_paused_at)} onClick={async () => { if (await app.collectOrder(order, cashDue, amount - cashDue, given, receipt, amount, true)) close() }}><span><CheckCheck size={20}/><strong>Cobrar y entregar</strong><small>{order.prep_paused_at ? 'Resuelve primero la solicitud de cambios.' : 'Registra el pago y la entrega.'}</small></span><ArrowRight size={18}/></button>
       {(formError || app.error) && <p className="alert alert-error" role="alert">{formError || app.error}</p>}
     </div>

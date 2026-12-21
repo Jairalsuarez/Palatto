@@ -74,6 +74,17 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: true, version: 3 })
     })
 
+    await t.test('Listo para servir termina el reloj sin registrar un cobro', async () => {
+      const id = await create(false)
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [cook])
+      await db.query('select kitchen_advance_order($1,1)', [id])
+      assert.deepEqual(await flags(id), { status: 'completado', paid: false, delivered: false, version: 2 })
+      assert.deepEqual((await db.query('select amount from movements where order_id=$1', [id])).rows, [])
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor])
+      await collect(id, 2)
+      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: true, version: 3 })
+    })
+
     await t.test('Un pedido mixto permite cobrar y entregar con una visita y el reloj corriendo', async () => {
       const id = await create(false, 4, 1)
       const link = await scalar<{ token: string }>('select share_pickup_whatsapp($1) as value', [id])
@@ -83,7 +94,7 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       assert.deepEqual((await db.query('select amount from movements where order_id=$1', [id])).rows, [{ amount: 1400 }])
     })
 
-    await t.test('Un enlace genérico no impide que una orden cobrada se finalice al llegar a cero', async () => {
+    await t.test('Un retiro con enlace genérico queda listo al llegar a cero', async () => {
       const id = await create()
       const link = await scalar<{ token: string }>('select share_pickup_tracking($1) as value', [id])
       await db.query('select open_whatsapp_pickup_tracking($1)', [link.token])
@@ -91,49 +102,47 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       await collect(id, 1)
       assert.deepEqual(await flags(id), { status: 'en_proceso', paid: true, delivered: false, version: 2 })
       await endTime(id, true)
-      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: true, version: 3 })
+      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: false, version: 3 })
     })
 
-    await t.test('Cobrar después del plazo finaliza en el momento sin WhatsApp', async () => {
+    await t.test('El reloj marca listo un retiro sin WhatsApp ni pago', async () => {
       const id = await create()
       await endTime(id, true)
-      assert.deepEqual(await flags(id), { status: 'en_proceso', paid: false, delivered: false, version: 1 })
-      await collect(id, 1)
-      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: true, version: 2 })
+      assert.deepEqual(await flags(id), { status: 'completado', paid: false, delivered: false, version: 2 })
+      await collect(id, 2)
+      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: false, version: 3 })
     })
 
-    await t.test('Compartir sin una visita permite cobrar y finalizar automáticamente', async () => {
+    await t.test('Compartir sin una visita no cambia la preparación automática', async () => {
       const id = await create()
       await db.query('select share_pickup_whatsapp($1)', [id])
       await db.query("select set_config('request.jwt.claim.sub',$1,false)", [cook])
-      await assert.rejects(db.query('select kitchen_advance_order($1,2)', [id]), /aún no ha abierto/)
+      await assert.rejects(db.query('select kitchen_advance_order($1,2)', [id]), /quedan listos al terminar/)
       await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor])
       await collect(id, 2)
       assert.deepEqual(await flags(id), { status: 'en_proceso', paid: true, delivered: false, version: 3 })
       await endTime(id, true)
-      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: true, version: 4 })
+      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: false, version: 4 })
     })
 
-    await t.test('Cobrar al vencer el tiempo finaliza un pedido compartido sin visitas', async () => {
+    await t.test('Cobrar un retiro al vencer el tiempo lo marca listo antes del próximo ciclo', async () => {
       const id = await create()
       await db.query('select share_pickup_whatsapp($1)', [id])
       await endTime(id)
       await collect(id, 2)
-      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: true, version: 3 })
+      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: false, version: 3 })
     })
 
-    await t.test('WhatsApp conserva el pedido en preparación hasta marcar Listo, incluso sin PIN', async () => {
+    await t.test('El cliente ve el retiro listo al vencer el reloj y se genera un único aviso push', async () => {
       const id = await create()
-      const link = await scalar<{ token: string; code: null; requiresKitchenConfirmation: boolean }>(
+      const link = await scalar<{ token: string; code: null }>(
         'select share_pickup_whatsapp($1) as value', [id],
       )
       assert.equal(link.code, null)
-      assert.equal(link.requiresKitchenConfirmation, false)
       await db.query('select read_pickup_tracking($1)', [link.token])
       assert.equal(await openedAt(id), null)
       await db.exec('set role anon')
-      const visited = await scalar<{ requiresKitchenConfirmation: boolean }>('select open_whatsapp_pickup_tracking($1) as value', [link.token])
-      assert.equal(visited.requiresKitchenConfirmation, true)
+      await db.query('select open_whatsapp_pickup_tracking($1)', [link.token])
       const endpoint = 'https://fcm.googleapis.com/fcm/send/test-only'
       const register = (token: string, key: string) =>
         scalar<boolean>('select register_pickup_push($1,$2,$3,$4) as value', [token, endpoint, key, 'auth'])
@@ -150,17 +159,13 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       assert.ok(firstOpening)
       await db.query('select open_whatsapp_pickup_tracking($1)', [link.token])
       assert.equal(await openedAt(id), firstOpening)
-      await endTime(id)
-      assert.deepEqual(await flags(id), { status: 'en_proceso', paid: false, delivered: false, version: 2 })
       await collect(id, 2)
-      await endTime(id, true)
-      await assert.rejects(db.query('select deliver_order($1,3)', [id]), /Marca el pedido como Listo/)
+      await assert.rejects(db.query('select deliver_order($1,3)', [id]), /quede listo antes de entregarlo/)
       assert.deepEqual(await flags(id), { status: 'en_proceso', paid: true, delivered: false, version: 3 })
       const customerStatus = () => scalar<string>("select read_pickup_tracking($1)->>'status' as value", [link.token])
       assert.equal(await customerStatus(), 'preparing')
 
-      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [cook])
-      await db.query('select kitchen_advance_order($1,3)', [id])
+      await endTime(id, true)
       assert.equal(await customerStatus(), 'ready')
       assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: false, version: 4 })
       await db.query('select resend_pickup_ready($1)', [id])
@@ -168,9 +173,15 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       assert.ok(reminder)
       await assert.rejects(db.query('select resend_pickup_ready($1)', [id]), /15 segundos/)
       await db.exec('reset role')
-      assert.deepEqual((await db.query('select * from realtime.test_events')).rows, [{
-        payload: {}, event: 'ready-reminder', topic: 'pickup:' + link.token, private: false,
-      }])
+      await db.query('select complete_elapsed_orders()')
+      const jobs = (await db.query<{ id: string }>('select id from pickup_ready_notices where order_id=$1', [id])).rows
+      assert.equal(jobs.length, 1)
+      const claim = () => scalar<string | null>('select claim_pickup_ready_notice($1) as value', [jobs[0].id])
+      assert.equal(await claim(), id)
+      assert.equal(await claim(), null)
+      assert.deepEqual((await db.query('select event from realtime.test_events where topic=$1 order by event', ['pickup:' + link.token])).rows, [
+        { event: 'pickup-ready' }, { event: 'ready-reminder' },
+      ])
       await db.exec('set role authenticated')
       assert.deepEqual((await db.query('select amount from movements where order_id=$1', [id])).rows, [{ amount: 350 }])
       await db.query('select deliver_order($1,4)', [id])

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase';
-import { canCash, canEdit, canMenu, canTakeOrders, orderHasPickup, orderRequiresPickupConfirmation, orderTotal, preparationWindowEnded, total, validatePayment } from './domain';
+import { canCash, canEdit, canMenu, canTakeOrders, orderHasPickup, orderTotal, preparationWindowEnded, total, validatePayment } from './domain';
 import type { Business, CashAccount, Data, Item, Method, Movement, MovementKind, Order, Product, Profile, Role } from './domain';
 import { notifyActivity, pickupPushAction } from './push';
 import type { PushActivity, PushDetails } from './push';
@@ -388,15 +388,16 @@ export function useRestaurant() {
         setData(current => {
             const existing = current.orders.find(candidate => candidate.id === order.id) ?? order;
             if (existing.version > order.version) return current;
-            const closed = (deliver && orderHasPickup(existing))
-                || (!orderRequiresPickupConfirmation(existing) && preparationWindowEnded(existing, Date.parse(savedAt)));
+            const pickup = orderHasPickup(existing);
+            const ready = preparationWindowEnded(existing, Date.parse(savedAt));
+            const closed = pickup ? deliver : ready;
             const updated: Order = {
                 ...existing, paid: true, paid_at: savedAt, version: order.version + 1,
                 method: cash > 0 ? 'efectivo' : 'transferencia',
                 mixed_payment: cash > 0 && transfer > 0,
                 receipt: transfer > 0 ? receipt : null,
                 adjustment: amount - orderTotal({ ...order, adjustment: 0 }),
-                status: closed ? 'completado' : existing.status,
+                status: closed || ready ? 'completado' : existing.status,
                 delivered_at: closed ? savedAt : existing.delivered_at,
             };
             return { ...current, orders: applyOrderChanges(current.orders, [{ id: order.id, order: updated }]) };
@@ -581,13 +582,13 @@ export function useRestaurant() {
         },
         advanceKitchenOrder: (order: Order) => run(async () => {
             if (role !== 'cocinero') throw new Error('Solo cocina puede finalizar pedidos.');
-            await pickupPushAction({ action: 'ready_pickup', orderId: order.id, version: order.version });
+            await rpc('kitchen_advance_order', { p_id: order.id, p_version: order.version });
             const readyAt = new Date().toISOString();
             setData(current => ({
                 ...current,
                 orders: current.orders.map(candidate => candidate.id === order.id && candidate.version === order.version
                     ? { ...candidate, status: 'completado', ready_at: readyAt, auto_ready_at: null,
-                        delivered_at: candidate.paid && !orderRequiresPickupConfirmation(candidate) ? readyAt : candidate.delivered_at,
+                        delivered_at: candidate.paid ? readyAt : candidate.delivered_at,
                         version: candidate.version + 1 }
                     : candidate),
             }));

@@ -14,7 +14,6 @@ type Snapshot = {
   expiresAt: string
   takeaway: boolean
   pickup?: boolean
-  requiresKitchenConfirmation?: boolean
   amountDue: number
   paid: boolean
   items: { name: string; quantity: number }[] | null
@@ -86,6 +85,7 @@ export function PickupTracking({ token, whatsapp }: { token: string; whatsapp: b
       if (/^[0-9a-f-]{36}$/i.test(token)) {
         channel = supabase?.channel('pickup:' + token.toLowerCase())
           .on('broadcast', { event: 'ready-reminder' }, () => void refresh())
+          .on('broadcast', { event: 'pickup-ready' }, () => void refresh())
           .subscribe()
       }
     })
@@ -113,7 +113,6 @@ export function PickupTracking({ token, whatsapp }: { token: string; whatsapp: b
   const trackable = Boolean(snapshot && status !== 'delivered' && Date.parse(snapshot.expiresAt) > now)
   const notificationPermission = 'Notification' in window ? Notification.permission : 'unsupported'
   const pickup = snapshot?.pickup ?? snapshot?.takeaway
-  const waitingForKitchen = status === 'preparing' && (snapshot?.requiresKitchenConfirmation ?? snapshot?.takeaway)
   const clockLabel = status === 'ready' ? '00:00' : seconds === null ? null
     : Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
   const clockDescription = status === 'ready' ? 'Preparación terminada'
@@ -216,7 +215,6 @@ export function PickupTracking({ token, whatsapp }: { token: string; whatsapp: b
         </span>
       </div>
       {snapshot.pausedAt && <p className="order-meta" role="status">Tiempo pausado · Esperando a cocina</p>}
-      {waitingForKitchen && <p className="order-meta">Espera a que el cocinero confirme que tu pedido está listo.</p>}
       <div className="order-meta pickup-ticket-heading"><Package size={15} aria-hidden="true"/>{snapshot.takeaway ? 'Para llevar' : 'Para servir'}</div>
       <ul className="pickup-customer-items" aria-label="Productos">
         {snapshot.items?.map((item, index) => <li key={index}><Receipt size={15} aria-hidden="true"/><span>{item.quantity} × {item.name}</span></li>)}

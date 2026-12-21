@@ -64,16 +64,12 @@ export function orderHasPickup(order: Order): boolean {
   return Boolean(order.takeaway || order.items.some(item => (item.takeaway_quantity ?? 0) > 0))
 }
 
-export function orderRequiresPickupConfirmation(order: Order): boolean {
-  return Boolean(order.pickup_whatsapp_opened_at && orderHasPickup(order))
-}
-
 export function orderKitchenReady(order: Order): boolean {
-  return order.status === 'completado' && !(order.auto_ready_at && orderRequiresPickupConfirmation(order) && !order.delivered_at)
+  return order.status === 'completado'
 }
 
 export function orderFinalized(order: Order): boolean {
-  return Boolean(order.delivered_at || (order.paid && orderKitchenReady(order) && !orderRequiresPickupConfirmation(order)))
+  return Boolean(order.delivered_at || (order.paid && orderKitchenReady(order) && !orderHasPickup(order)))
 }
 
 export function isReopenedOrderInProcess(order: Order): boolean {

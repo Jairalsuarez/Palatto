@@ -171,6 +171,13 @@ Deno.serve(async request => {
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } })
     const body = await request.json()
 
+    if (body.action === 'dispatch_pickup_ready') {
+      if (!uuid(body.noticeId)) return reply({ error: 'Aviso inválido.' }, 400)
+      const { data: orderId, error } = await admin.rpc('claim_pickup_ready_notice', { p_notice: body.noticeId })
+      if (error) throw error
+      return reply(orderId ? { ok: true, ...await sendPickupNotice(admin, orderId, 'ready') } : { ok: true, sent: 0 })
+    }
+
     if (body.action === 'subscribe_pickup') {
       const { endpoint, keys } = body.subscription ?? {}
       if (!uuid(body.token) || typeof endpoint !== 'string' || endpoint.length > 2048 || !allowedEndpoint(endpoint)
