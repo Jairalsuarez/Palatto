@@ -3366,10 +3366,19 @@ dialog.native-dialog.dialog-large {
 }
 .daily-sheet-movement-open:focus-visible { outline: 2px solid var(--copper); outline-offset: -2px; }
 .daily-sheet-activity li + li { border-top: 1px solid var(--line); }
-.daily-sheet-direction { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--surface-2); color: var(--ink-soft); }
+.daily-sheet-movement-open[data-flow="in"] {
+  --daily-flow-color: color-mix(in oklab, var(--green) 64%, var(--ink));
+  --daily-flow-background: var(--green-soft);
+}
+.daily-sheet-movement-open[data-flow="out"] {
+  --daily-flow-color: color-mix(in oklab, var(--red) 64%, var(--ink));
+  --daily-flow-background: var(--red-soft);
+}
+.daily-sheet-direction { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--daily-flow-background, var(--surface-2)); color: var(--daily-flow-color, var(--ink-soft)); }
 .daily-sheet-movement-info, .daily-sheet-movement-value { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .daily-sheet-movement-info small { font-size: .76rem; color: var(--muted); }
 .daily-sheet-movement-value { justify-items: end; text-align: right; font-size: .9rem; }
+.daily-sheet-movement-value > strong { color: var(--daily-flow-color, var(--ink)); }
 .daily-sheet-empty { margin: 0; padding: 18px 16px; color: var(--muted); }
 .daily-summary-page :is(strong, b, dd) { font-variant-numeric: tabular-nums; }
 @media (min-width: 650px) {

@@ -1532,7 +1532,7 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   const delta = Number.isSafeInteger(newPaid) ? newPaid - originalPaid : 0
   const needsReceipt = delta > 0 && correctionMethod === 'transferencia'
   const validCorrection = !order?.paid || (Number.isSafeInteger(newPaid) && newPaid >= 0 && newPaid <= 100_000_000
-    && correctionReason.trim().length >= 3 && (delta === 0 || (correctionMethod && correctionConfirmed && (!needsReceipt || correctionReceipt))))
+    && (delta === 0 || (correctionReason.trim().length >= 3 && correctionMethod && correctionConfirmed && (!needsReceipt || correctionReceipt))))
   const finalTotal = order?.paid && Number.isSafeInteger(newPaid) ? newPaid : itemsTotal
   const priceAdjustment = finalTotal - itemsTotal
   const quantityTotal = items.reduce((sum, item) => sum + item.quantity, 0)
@@ -1596,7 +1596,12 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
   async function save(charge: boolean, prepMinutes?: number) {
     if (!items.length) { app.setError('Añade al menos un producto.'); return }
     if (!validCorrection || app.busy) return
-    const correction = order?.paid ? { amount: newPaid, reason: correctionReason, method: delta ? correctionMethod : null, receipt: needsReceipt ? correctionReceipt : null } : undefined
+    const correction = order?.paid ? {
+      amount: newPaid,
+      reason: delta === 0 ? 'Edición sin cambio en el cobro' : correctionReason.trim(),
+      method: delta === 0 ? null : correctionMethod,
+      receipt: needsReceipt ? correctionReceipt : null,
+    } : undefined
     const saved = await app.saveOrder(order?.customer?.trim() || 'Pedido', notes, items, order, allTakeaway, prepMinutes, false, correction)
     if (!saved) return
     setQueuePrompt(false)
@@ -1716,8 +1721,8 @@ function OrderEditor({ app, order, back, done, pay }: { app: Restaurant; order?:
           </select></label>
           {needsReceipt && <ReceiptUpload app={app} value={correctionReceipt} onChange={setCorrectionReceipt}/>}
           <label><input type="checkbox" checked={correctionConfirmed} onChange={event => setCorrectionConfirmed(event.target.checked)}/> {delta > 0 ? 'Ya cobré' : 'Ya devolví'} la diferencia</label>
+          <label>Motivo de la corrección<textarea value={correctionReason} onChange={event => setCorrectionReason(event.target.value)} minLength={3} maxLength={300} rows={2} required/></label>
         </>}
-        <label>Motivo de la corrección<textarea value={correctionReason} onChange={event => setCorrectionReason(event.target.value)} minLength={3} maxLength={300} rows={2} required/></label>
       </section> : order && <section className="editor-section">
         <p className="muted small">Los cambios quedan registrados en el historial.</p>
       </section>}
@@ -2414,8 +2419,9 @@ function DailySummary({ app, onOrder, openPhoto }: { app: Restaurant; onOrder: (
       {movements.length ? <ul>
         {movements.map(movement => {
           const Direction = movement.amount < 0 ? ArrowUpRight : ArrowDownLeft
+          const flow = movement.amount < 0 ? 'out' : movement.amount > 0 ? 'in' : undefined
           const actor = movement.actor ? profiles.get(movement.actor) : undefined
-          return <li key={movement.id}><button type="button" className="daily-sheet-movement-open" onClick={() => setSelectedMovement(movement.id)}>
+          return <li key={movement.id}><button type="button" className="daily-sheet-movement-open" data-flow={flow} onClick={() => setSelectedMovement(movement.id)}>
             <span className="daily-sheet-direction"><Direction size={18} aria-hidden="true"/></span>
             <span className="daily-sheet-movement-info">
               <strong>{movement.reason || movementKindLabel(movement.kind)}</strong>
