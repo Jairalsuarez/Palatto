@@ -11,7 +11,7 @@ import {
   Eye, EyeOff, ListFilter, Pencil, Plus, Power, QrCode, Receipt, RefreshCw, RotateCcw, Search, ShieldCheck, ShoppingBag, Sparkles, Sun, Trash2, Users, Utensils, Wrench, X, Zap, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
-import { ExtraCashAdjustment, useExtraCash } from './ExtraCash'
+import { useExtraCash } from './ExtraCash'
 import type { ExtraBalance, ExtraMovement, SaveExtraCash } from './ExtraCash'
 import { useRestaurant } from './lib/useRestaurant'
 import type { DrinkCount, Restaurant } from './lib/useRestaurant'
@@ -710,13 +710,6 @@ export default function App() {
 }
 
 /* ---------------------------------------------------------------- Inicio */
-
-function HistoryGroupPicker({ value, change }: { value: HistoryGrouping; change: (value: HistoryGrouping) => void }) {
-  return <div className="segmented" role="group" aria-label="Agrupar historial">
-    <button type="button" className={value === 'day' ? 'active' : ''} aria-pressed={value === 'day'} onClick={() => change('day')}>Por día</button>
-    <button type="button" className={value === 'week' ? 'active' : ''} aria-pressed={value === 'week'} onClick={() => change('week')}>Por semana</button>
-  </div>
-}
 
 function InitialDataStatus({ app, message = 'Cargando datos…' }: { app: Restaurant; message?: string }) {
   return <div className="page-loading" role="status">
@@ -1905,36 +1898,107 @@ const movementFilterOptions = [
 
 const shortMovementDate = new Intl.DateTimeFormat('es-EC', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
-function MovementDatePicker({ range, today, apply, close }: {
-  range: DateRange | null; today: string; apply: (range: DateRange) => void; close: () => void
+type CashMovementFilters = {
+  kinds: Movement['kind'][]
+  accounts: CashMovementAccount[]
+  period: 'recent' | 'archive' | 'range' | 'all'
+  range: DateRange
+  grouping: HistoryGrouping
+  order: 'newest' | 'oldest'
+}
+
+const defaultCashMovementFilters: CashMovementFilters = {
+  kinds: [], accounts: [], period: 'recent', range: { start: '', end: '' }, grouping: 'day', order: 'newest',
+}
+
+function toggleMovementFilter<T>(values: T[], value: T) {
+  return values.includes(value) ? values.filter(entry => entry !== value) : [...values, value]
+}
+
+function CashMovementFilterDialog({ filters, cashOnly, showExtra, today, apply, close }: {
+  filters: CashMovementFilters
+  cashOnly: boolean
+  showExtra: boolean
+  today: string
+  apply: (filters: CashMovementFilters) => void
+  close: () => void
 }) {
-  const [start, setStart] = useState(range?.start ?? '')
-  const [end, setEnd] = useState(range?.end ?? '')
+  const [draft, setDraft] = useState(filters)
+  const { start, end } = draft.range
   const thisMonth = today.slice(0, 7) + '-01'
   const lastMonthEnd = shiftDay(thisMonth, -1)
-  const lastMonthStart = lastMonthEnd.slice(0, 7) + '-01'
   const quickRanges = [
     { label: 'Este mes', start: thisMonth, end: today },
-    { label: 'Mes anterior', start: lastMonthStart, end: lastMonthEnd },
+    { label: 'Mes anterior', start: lastMonthEnd.slice(0, 7) + '-01', end: lastMonthEnd },
   ]
-  const valid = Boolean(start && end && start <= end && end <= today)
-  return <Modal title="Filtrar por fechas" close={close} backdropClose>
-    <form className="form-stack movement-date-picker" onSubmit={event => {
+  const accounts: CashMovementAccount[] = showExtra ? ['efectivo', 'transferencia', 'extra'] : ['efectivo', 'transferencia']
+  const valid = draft.period !== 'range' || Boolean(start && end && start <= end && end <= today)
+
+  return <Modal title="Filtrar movimientos" close={close} backdropClose>
+    <form className="form-stack cash-movement-filters" onSubmit={event => {
       event.preventDefault()
-      if (valid) apply({ start, end })
+      if (valid) apply(draft)
     }}>
-      <div className="movement-date-presets" role="group" aria-label="Rangos rápidos">
-        {quickRanges.map(period => <button type="button" key={period.label} className="btn btn-ghost btn-sm"
-          aria-pressed={start === period.start && end === period.end} onClick={() => { setStart(period.start); setEnd(period.end) }}>
-          {period.label}
-        </button>)}
-      </div>
+      <label>Periodo
+        <select value={draft.period} onChange={event => setDraft({ ...draft, period: event.target.value as CashMovementFilters['period'] })}>
+          <option value="recent">Últimos 7 días</option>
+          <option value="archive">Historial (más de 7 días)</option>
+          <option value="all">Todas las fechas</option>
+          <option value="range">Rango personalizado</option>
+        </select>
+      </label>
+      {draft.period === 'range' && <fieldset>
+        <legend>Fechas del movimiento</legend>
+        <div className="movement-date-presets">
+          {quickRanges.map(range => <button type="button" key={range.label} className="btn btn-ghost btn-sm"
+            aria-pressed={start === range.start && end === range.end}
+            onClick={() => setDraft({ ...draft, range: { start: range.start, end: range.end } })}>{range.label}</button>)}
+        </div>
+        <div className="movement-date-fields">
+          <label>Desde<input type="date" required value={start} max={today}
+            onChange={event => setDraft({ ...draft, range: { start: event.target.value, end } })}/></label>
+          <label>Hasta<input type="date" required value={end} max={today}
+            onChange={event => setDraft({ ...draft, range: { start, end: event.target.value } })}/></label>
+        </div>
+        {start && end && start > end && <p className="alert alert-error" role="alert">La fecha final debe ser igual o posterior a la inicial.</p>}
+      </fieldset>}
+      {!cashOnly && <fieldset>
+        <legend>Cuenta</legend>
+        <div className="movement-category-grid">
+          {accounts.map(account => <button type="button" key={account} className="movement-category" aria-pressed={draft.accounts.includes(account)}
+            onClick={() => setDraft({ ...draft, accounts: toggleMovementFilter(draft.accounts, account) })}>
+            {account === 'extra' ? <WalletCards size={17} aria-hidden="true"/> : <PaymentMethodIcon method={account}/>}
+            <span>{account === 'transferencia' ? 'Transferencia' : movementAccountLabels[account]}</span>
+          </button>)}
+        </div>
+      </fieldset>}
+      <fieldset>
+        <legend>Tipo de movimiento</legend>
+        <div className="movement-category-grid">
+          {movementFilterOptions.map(({ id, label, icon: Icon }) => <button type="button" key={id} className="movement-category" aria-pressed={draft.kinds.includes(id)}
+            onClick={() => setDraft({ ...draft, kinds: toggleMovementFilter(draft.kinds, id) })}><Icon size={17} aria-hidden="true"/><span>{label}</span></button>)}
+          {showExtra && <button type="button" className="movement-category" aria-pressed={draft.kinds.includes('correccion')}
+            onClick={() => setDraft({ ...draft, kinds: toggleMovementFilter(draft.kinds, 'correccion') })}><Pencil size={17} aria-hidden="true"/><span>Ajustes</span></button>}
+        </div>
+      </fieldset>
       <div className="movement-date-fields">
-        <label>Desde<input type="date" required value={start} max={today} onChange={event => setStart(event.target.value)}/></label>
-        <label>Hasta<input type="date" required value={end} max={today} onChange={event => setEnd(event.target.value)}/></label>
+        <label>Orden
+          <select value={draft.order} onChange={event => setDraft({ ...draft, order: event.target.value as CashMovementFilters['order'] })}>
+            <option value="newest">Más recientes primero</option>
+            <option value="oldest">Más antiguos primero</option>
+          </select>
+        </label>
+        <label>Agrupar por
+          <select value={draft.grouping} onChange={event => setDraft({ ...draft, grouping: event.target.value as HistoryGrouping })}>
+            <option value="day">Día</option>
+            <option value="week">Semana</option>
+          </select>
+        </label>
       </div>
-      {start && end && start > end && <p className="alert alert-error" role="alert">La fecha final debe ser igual o posterior a la inicial.</p>}
-      <button type="submit" className="btn btn-primary btn-block" disabled={!valid}>Aplicar fechas<Check size={17} aria-hidden="true"/></button>
+      <div className="cash-movement-filter-actions">
+        <button type="button" className="btn btn-ghost" onClick={() => setDraft(defaultCashMovementFilters)}>Restablecer</button>
+        <button type="submit" className="btn btn-primary" disabled={!valid}>Aplicar filtros</button>
+      </div>
     </form>
   </Modal>
 }
@@ -1947,26 +2011,20 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
   const [selected, setSelected] = useState<RegisterMovement | null>(null)
   const todayKey = dayKey(new Date())
   const archiveBefore = shiftDay(todayKey, -6)
-  const [kinds, setKinds] = useState<Movement['kind'][]>([])
-  const [methods, setMethods] = useState<CashMovementAccount[]>([])
-  const [historyGrouping, setHistoryGrouping] = useState<HistoryGrouping>('day')
-  const [archived, setArchived] = useState(false)
-  const [historyRange, setHistoryRange] = useState<DateRange | null>(null)
-  const [datePickerOpen, setDatePickerOpen] = useState(false)
+  const [filters, setFilters] = useState(defaultCashMovementFilters)
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [movementLimit, setMovementLimit] = useState(50)
   const [movementSearch, setMovementSearch] = useState('')
-  const [movementSearchOpen, setMovementSearchOpen] = useState(false)
   const [transferMode, setTransferMode] = useState<'transferir' | 'retirar' | null>(null)
-  const [extraAdjustment, setExtraAdjustment] = useState<ExtraBalance | null>(null)
   const reservedGain = gainBalance(app.data.accountTransfers)
 
   const cashOnly = business === 'carreta'
   const showExtra = !cashOnly && canCash(app.role, business)
-  const showExtraMovements = methods.length === 0 || methods.includes('extra')
-  const activeRange = archived ? historyRange : null
-  const extra = useExtraCash(showExtra, showExtraMovements,
-    activeRange?.start ?? (archived ? null : archiveBefore),
-    activeRange?.end ?? (archived ? shiftDay(archiveBefore, -1) : null))
+  const { accounts, kinds, period, range, grouping, order } = filters
+  const showExtraMovements = accounts.length === 0 || accounts.includes('extra')
+  const start = period === 'range' ? range.start : period === 'recent' ? archiveBefore : null
+  const end = period === 'range' ? range.end : period === 'archive' ? shiftDay(archiveBefore, -1) : null
+  const extra = useExtraCash(showExtra, showExtraMovements, start, end)
   const movements = useMemo(() => app.data.movements.filter(movement => movement.business === business && (!cashOnly || movement.method === 'efectivo')).sort((a, b) => b.created_at.localeCompare(a.created_at)), [app.data.movements, business, cashOnly])
   const registerMovements = useMemo(() => business === 'palatto'
     ? [...movements, ...gainWithdrawalMovements(app.data.accountTransfers), ...extra.rows.map(extraCashRegisterMovement)]
@@ -1975,17 +2033,21 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
   const query = movementSearch.trim()
   const visibleMovements = useMemo(() => {
     const matches = createMovementMatcher(query, hideAmounts)
-    return registerMovements.filter(movement => {
+    const filtered = registerMovements.filter(movement => {
       const date = dayKey(movement.created_at)
-      const inPeriod = activeRange ? date >= activeRange.start && date <= activeRange.end : (date < archiveBefore) === archived
+      const inPeriod = (!start || date >= start) && (!end || date <= end)
       return inPeriod
         && (!kinds.length || kinds.includes(isOrderVoid(movement) ? 'cobro' : movement.kind))
-        && (!methods.length || (movement.method !== 'ganancia' && methods.includes(movement.method)))
+        && (!accounts.length || (movement.method !== 'ganancia' && accounts.includes(movement.method)))
         && (!query || matches(movement, movement.order_id ? ordersById.get(movement.order_id) : undefined,
           movement.actor ? profilesById.get(movement.actor)?.name : undefined))
     })
-  }, [registerMovements, kinds, methods, query, archived, archiveBefore, activeRange, hideAmounts, ordersById, profilesById])
-  const filterCount = kinds.length + methods.length
+    return order === 'oldest' ? filtered.reverse() : filtered
+  }, [registerMovements, kinds, accounts, query, start, end, order, hideAmounts, ordersById, profilesById])
+  const filterCount = kinds.length + accounts.length + Number(period !== 'recent') + Number(grouping !== 'day') + Number(order !== 'newest')
+  const periodLabel = period === 'range'
+    ? shortMovementDate.formatRange(new Date(range.start + 'T00:00:00Z'), new Date(range.end + 'T00:00:00Z'))
+    : { recent: 'Últimos 7 días', archive: 'Historial', all: 'Todas las fechas' }[period]
   const balances = useMemo(() => movements.reduce((result, movement) => ({ ...result, [movement.method]: result[movement.method] + movement.amount }), { efectivo: 0, transferencia: 0 }), [movements])
   const balance = (method: Method) => balances[method]
 
@@ -2035,9 +2097,6 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
         {showExtra && <div className="cash-split-extra">
           <span><WalletCards size={16} aria-hidden="true"/>Saldo extra</span>
           <b>{extra.fund ? money(extra.fund.balance) : '—'}</b>
-          {extra.balanceFailed
-            ? <button type="button" onClick={extra.reload}>Reintentar</button>
-            : <button type="button" disabled={!extra.fund} onClick={() => setExtraAdjustment(extra.fund)}>Ajustar</button>}
         </div>}
       </div>
     </section>
@@ -2059,72 +2118,31 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
         </div>
       : <p className="alert alert-info"><ShieldCheck size={17}/>Solo administración puede ajustar la caja. Los cobros entran automáticamente.</p>}
 
-    <section className="stack cash-movements">
-        <div className="section-top">
-          <h2>Movimientos</h2>
-          <div className="movement-date-tools">
-            <span className="pill">{displayNumber(visibleMovements.length)}</span>
-            <button type="button" className="icon-button" aria-label={movementSearchOpen ? 'Cerrar buscador' : 'Buscar movimientos'} aria-expanded={movementSearchOpen} aria-controls="movement-text-search" onClick={() => {
-              setMovementSearchOpen(!movementSearchOpen)
-              if (movementSearchOpen) { setMovementSearch(''); setMovementLimit(50) }
-            }}><Search size={19} aria-hidden="true"/></button>
-          </div>
-        </div>
-      <div id="movement-text-search" hidden={!movementSearchOpen}>
-        {movementSearchOpen && <label className="search"><Search size={18} aria-hidden="true"/><input type="search" autoFocus value={movementSearch} onChange={event => { setMovementSearch(event.target.value); setMovementLimit(50) }} placeholder="Buscar por texto o importe" aria-label="Buscar movimientos por texto o importe"/></label>}
-      </div>
-      <div className="segmented" role="group" aria-label="Periodo de movimientos">
-        <button type="button" className={!archived ? 'active' : ''} aria-pressed={!archived} onClick={() => { setArchived(false); setMovementLimit(50) }}>Últimos 7 días</button>
-        <button type="button" className={archived ? 'active' : ''} aria-pressed={archived} onClick={() => { setArchived(true); setMovementLimit(50) }}>Historial</button>
-      </div>
-      {!cashOnly && <div className="movement-category-grid movement-account-grid" role="group" aria-label="Filtrar movimientos por cuenta">
-        {(showExtra ? ['efectivo', 'transferencia', 'extra'] as const : ['efectivo', 'transferencia'] as const).map(method =>
-          <button type="button" key={method} className="movement-category" aria-pressed={methods.includes(method)} onClick={() => {
-            setMovementLimit(50)
-            setMethods(values => values.includes(method) ? values.filter(value => value !== method) : [...values, method])
-          }}>{method === 'extra' ? <WalletCards size={17} aria-hidden="true"/> : <PaymentMethodIcon method={method}/>}
-            <span>{method === 'transferencia' ? 'Transferencia' : movementAccountLabels[method]}</span>
-          </button>)}
-      </div>}
-      {archived && <div className="movement-history-tools">
-        <HistoryGroupPicker value={historyGrouping} change={value => { setHistoryGrouping(value); setMovementLimit(50) }}/>
-        <button type="button" className="movement-history-calendar" aria-label="Filtrar historial por fechas" aria-haspopup="dialog"
-          data-active={Boolean(historyRange)} onClick={() => setDatePickerOpen(true)}>
-          <CalendarDays size={19} aria-hidden="true"/><span>Fechas</span>
+    <section className="stack cash-movements" aria-labelledby="cash-movements-title">
+      <div className="section-top"><h2 id="cash-movements-title">Movimientos</h2></div>
+      <div className="cash-movement-toolbar">
+        <label className="search"><Search size={18} aria-hidden="true"/><input type="search" value={movementSearch}
+          onChange={event => { setMovementSearch(event.target.value); setMovementLimit(50) }}
+          placeholder="Buscar texto o importe" aria-label="Buscar movimientos por texto o importe"/></label>
+        <button type="button" className="btn btn-ghost" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+          <ListFilter size={18} aria-hidden="true"/>Filtros{filterCount > 0 && <span className="pill">{filterCount}</span>}
         </button>
-        {historyRange && <div className="movement-history-range">
-          <span>{shortMovementDate.formatRange(new Date(historyRange.start + 'T00:00:00Z'), new Date(historyRange.end + 'T00:00:00Z'))}</span>
-          <button type="button" className="icon-button" aria-label="Quitar filtro de fechas" onClick={() => { setHistoryRange(null); setMovementLimit(50) }}><X size={16} aria-hidden="true"/></button>
-        </div>}
-      </div>}
-      <details className="movement-controls">
-        <summary className="movement-filter-summary"><ListFilter size={20} aria-hidden="true"/>Filtros {filterCount > 0 && <span className="pill">{filterCount}</span>}<ChevronRight className="movement-filter-indicator" size={18} aria-hidden="true"/></summary>
-        <div className="movement-filter-panel">
-          <fieldset>
-            <legend>Tipo de movimiento</legend>
-            <div className="movement-category-grid">
-              {movementFilterOptions.map(({ id, label, icon: Icon }) => <button type="button" key={id} className="movement-category" aria-pressed={kinds.includes(id)} onClick={() => { setMovementLimit(50); setKinds(values => values.includes(id) ? values.filter(value => value !== id) : [...values, id]) }}><Icon size={17} aria-hidden="true"/><span>{label}</span></button>)}
-              {showExtra && <button type="button" className="movement-category" aria-pressed={kinds.includes('correccion')} onClick={() => {
-                setMovementLimit(50)
-                setKinds(values => values.includes('correccion') ? values.filter(value => value !== 'correccion') : [...values, 'correccion'])
-              }}><Pencil size={17} aria-hidden="true"/><span>Ajustes</span></button>}
-            </div>
-          </fieldset>
-          {filterCount > 0 && <button type="button" className="link-button" onClick={() => { setKinds([]); setMethods([]); setMovementLimit(50) }}>Restablecer filtros</button>}
-        </div>
-      </details>
+      </div>
+      <div className="cash-movement-summary">
+        <span>{periodLabel}{grouping === 'week' && ' · Por semana'}{order === 'oldest' && ' · Más antiguos primero'}</span>
+        <span>{displayNumber(visibleMovements.length)} {visibleMovements.length === 1 ? 'movimiento' : 'movimientos'}</span>
+      </div>
       {extra.historyFailed && <p className="alert alert-error" role="alert">No se cargaron los movimientos de Saldo extra. <button type="button" className="link-button" onClick={extra.reload}>Reintentar</button></p>}
       {!visibleMovements.length && extra.historyLoading ? <p role="status">Cargando movimientos…</p> : !visibleMovements.length
         ? <p className="empty-line">{query ? 'No encontramos movimientos que coincidan con la búsqueda.' : 'No hay movimientos para este periodo y estos filtros.'}</p>
         : <ul className="movement-list">
             {visibleMovements.slice(0, movementLimit).map((movement, index) => {
               const photo = movement.receipt ? movementPhoto(movement) : null
-              const grouping = archived ? historyGrouping : 'day'
               const date = historyGroup(dayKey(movement.created_at), grouping)
               const previousDate = index > 0 ? historyGroup(dayKey(visibleMovements[index - 1].created_at), grouping) : null
               const actor = movement.actor ? profilesById.get(movement.actor) : undefined
               return <Fragment key={movement.id}>
-                {date !== previousDate && <li className="movement-date-separator"><span>{archived ? historyGroupLabel(date, grouping) : movementDayLabel(date)}</span></li>}
+                {date !== previousDate && <li className="movement-date-separator"><span>{grouping === 'day' && period === 'recent' ? movementDayLabel(date) : historyGroupLabel(date, grouping)}</span></li>}
                 <li className="movement">
                   <button type="button" className="movement-open" onClick={() => setSelected(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
                     <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowUpRight size={18}/> : <ArrowRight size={18}/>}</span>
@@ -2139,15 +2157,15 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
       {visibleMovements.length > movementLimit && <button type="button" className="btn btn-ghost" onClick={() => setMovementLimit(limit => limit + 50)}>Cargar más movimientos</button>}
     </section>
 
-    {datePickerOpen && <MovementDatePicker range={historyRange} today={todayKey} close={() => setDatePickerOpen(false)} apply={range => {
-      setHistoryRange(range)
-      setMovementLimit(50)
-      setDatePickerOpen(false)
-    }}/>}
+    {filtersOpen && <CashMovementFilterDialog filters={filters} cashOnly={cashOnly} showExtra={showExtra} today={todayKey}
+      close={() => setFiltersOpen(false)} apply={next => {
+        setFilters(next)
+        setMovementLimit(50)
+        setFiltersOpen(false)
+      }}/>}
 
     {form && <CashMovementForm key={form} app={app} business={business} cashOnly={cashOnly} form={form} initial={repeatExpense} close={closeForm}
       extra={showExtra && extra.fund && !extra.balanceFailed ? { fund: extra.fund, save: extra.save } : undefined}/>}
-    {extraAdjustment && <ExtraCashAdjustment fund={extraAdjustment} close={() => setExtraAdjustment(null)} save={extra.save}/>}
 
     {transferMode === 'transferir' && <CashTransfers app={app} balances={{ efectivo: balance('efectivo'), transferencia: balance('transferencia'), ganancia: reservedGain }} close={() => setTransferMode(null)}/>}
     {transferMode === 'retirar' && <GainWithdrawal app={app} available={reservedGain} close={() => setTransferMode(null)}/>}

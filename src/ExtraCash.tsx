@@ -1,6 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Modal } from './Modal'
-import { cents, money } from './lib/domain'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 
 export type ExtraBalance = { balance: number; revision: number }
@@ -11,7 +9,6 @@ export type ExtraMovement = {
 }
 export type SaveExtraCash = (id: string, revision: number, kind: ExtraMovementKind, amount: number, note: string, receipt?: string | null) => Promise<void>
 
-const limit = 100_000_000
 const pageSize = 500
 const noMovements: ExtraMovement[] = []
 
@@ -97,43 +94,4 @@ export function useExtraCash(enabled: boolean, showMovements: boolean, start: st
     historyLoading: enabled && showMovements && !current && !balanceFailed,
     historyFailed: enabled && showMovements && (balanceFailed || current?.rows === null), reload, save,
   }
-}
-
-export function ExtraCashAdjustment({ fund, close, save }: { fund: ExtraBalance; close: () => void; save: SaveExtraCash }) {
-  const [input, setInput] = useState((fund.balance / 100).toFixed(2))
-  const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [stale, setStale] = useState(false)
-  const [error, setError] = useState('')
-  const references = useRef(new Map<string, string>())
-  const amount = input.trim() ? cents(input) : NaN
-  const valid = Number.isSafeInteger(amount) && amount >= 0 && amount <= limit && amount !== fund.balance
-  return <Modal title="Ajustar saldo extra" close={() => { if (!busy) close() }}>
-    <form className="form-stack" onSubmit={async event => {
-      event.preventDefault()
-      if (!valid || busy || stale) return
-      setBusy(true)
-      setError('')
-      const key = JSON.stringify([amount, note.trim()])
-      const id = references.current.get(key) ?? crypto.randomUUID()
-      references.current.set(key, id)
-      try {
-        await save(id, fund.revision, 'ajuste', amount, note)
-        close()
-      } catch (cause) {
-        if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'PT409') setStale(true)
-        setError(cause && typeof cause === 'object' && 'message' in cause ? String(cause.message) : 'No se pudo guardar.')
-      } finally {
-        setBusy(false)
-      }
-    }}>
-      <p>Saldo disponible <strong>{money(fund.balance)}</strong></p>
-      <label>Nuevo saldo ($)<input type="number" inputMode="decimal" min="0" max={limit / 100} step="0.01"
-        required value={input} disabled={busy || stale} onChange={event => setInput(event.target.value)}/></label>
-      <label>Nota (opcional)<input maxLength={200} value={note} disabled={busy || stale} onChange={event => setNote(event.target.value)}/></label>
-      {valid && <p>El ajuste registrará una {amount > fund.balance ? 'entrada' : 'salida'} de <strong>{money(Math.abs(amount - fund.balance))}</strong>.</p>}
-      {error && <p className="alert alert-error" role="alert">{error}</p>}
-      <button className="btn btn-primary btn-block" disabled={!valid || busy || stale}>{busy ? 'Guardando…' : 'Registrar ajuste'}</button>
-    </form>
-  </Modal>
 }

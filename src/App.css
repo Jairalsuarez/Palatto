@@ -1731,7 +1731,6 @@ dialog.native-dialog.dialog-large {
 .cash-split-extra { display: grid; align-content: center; justify-items: start; padding-inline-start: 12px; border-inline-start: 1px solid rgb(255 248 238 / 24%); gap: 3px; min-width: 0; }
 .cash-split-extra > span { display: flex; align-items: center; gap: 6px; }
 .cash-split-extra > b { font-size: 1.1rem; overflow-wrap: anywhere; }
-.cash-split-extra > button { min-height: 32px; padding: 2px 8px; border: 1px solid rgb(255 248 238 / 42%); border-radius: 8px; background: transparent; color: #fff8ee; font-size: .72rem; }
 .cash-page-header { display: grid; gap: 10px; margin-bottom: 18px; }
 .cash-page-header nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .app-shell .app-main[data-page='cajas'] .cash-page-balance { padding: clamp(18px, 4vw, 24px); background: #1b1715; color: #fff8ee; }
@@ -1886,8 +1885,7 @@ dialog.native-dialog.dialog-large {
 @media (hover: hover) and (pointer: fine) {
   .movement-open:hover strong { color: var(--copper-dark); }
 }
-.movement-category-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.movement-account-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr)); }
+.movement-category-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 8px; }
 .movement-category { display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 44px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink-soft); text-align: left; font-size: .8rem; font-weight: 700; transition: border-color .16s ease, background-color .16s ease, color .16s ease; }
 .movement-category svg { flex: 0 0 auto; color: var(--muted); }
 .movement-category span { min-width: 0; line-height: 1.2; }
@@ -2701,7 +2699,6 @@ dialog.native-dialog.dialog-large {
 .photo-page-bar h1 { font-size: 1.18rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photo-zoom-toggle { flex: 0 0 auto; background: var(--surface); border: 1px solid var(--line); }
 @media (max-width: 600px) {
-  .movement-category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .delivery-confirm-actions { grid-template-columns: 1fr; }
 }
 .photo-stage {
@@ -2884,63 +2881,42 @@ dialog.native-dialog.dialog-large {
 
 .daily-summary-stat.orders { border-color: color-mix(in oklab, var(--blue) 30%, var(--line)); }
 
-.movement-filter-summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; padding: 4px 12px; color: var(--ink); font-weight: 700; list-style: none; }
-.movement-filter-summary::-webkit-details-marker { display: none; }
-.movement-filter-summary > svg { flex-shrink: 0; color: var(--copper-dark); }
-.movement-filter-indicator { margin-inline-start: auto; transition: transform .16s ease; }
-.movement-controls[open] .movement-filter-indicator { transform: rotate(90deg); }
-.movement-filter-panel { display: grid; gap: 10px; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
-.movement-filter-panel fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.movement-filter-panel legend { margin: 0 0 6px; padding: 0; color: var(--muted); font-size: .75rem; font-weight: 700; }
-.movement-filter-panel .link-button { justify-self: start; min-height: 40px; }
-.movement-date-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.movement-history-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-.movement-history-tools > .segmented button { min-width: 0; padding-inline: 6px; }
-.movement-history-calendar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding-inline: 10px;
-  min-width: 44px;
-  min-height: 44px;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  background: var(--surface);
-  color: var(--ink-soft);
-  font-size: .8rem;
-  font-weight: 700;
-}
-@media (hover: hover) and (pointer: fine) {
-  .movement-history-calendar:hover { border-color: var(--copper); }
-}
-.movement-history-calendar[data-active="true"], .movement-date-presets .btn[aria-pressed="true"] {
-  border-color: var(--copper);
-  background: var(--copper-soft);
-  color: var(--copper-dark);
-}
-.movement-history-range {
-  display: flex;
-  grid-column: 1 / -1;
-  align-items: center;
-  justify-content: space-between;
-  min-width: 0;
+.cash-movement-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
-  padding-inline: 12px 2px;
-  border-radius: 11px;
-  background: var(--copper-soft);
-  color: var(--copper-dark);
-  font-size: .8rem;
-  font-weight: 700;
 }
-.movement-history-range .icon-button { flex: none; color: inherit; }
-.movement-date-presets { display: flex; flex-wrap: wrap; gap: 8px; }
-.movement-date-picker .movement-date-presets .btn { min-height: 44px; }
-.movement-date-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr)); gap: 10px; }
+.cash-movement-toolbar .search { min-width: 0; }
+.cash-movement-toolbar .btn { min-height: 44px; padding-inline: clamp(9px, 2.6vw, 16px); white-space: nowrap; }
+.cash-movement-toolbar .btn > svg { color: var(--copper-dark); }
+.cash-movement-toolbar .pill { padding: 2px 6px; background: var(--copper-soft); color: var(--copper-dark); }
+.cash-movement-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: .8rem;
+}
+.cash-movement-summary > :last-child { margin-inline-start: auto; white-space: nowrap; }
+.cash-movement-filters { gap: 16px; }
+.cash-movement-filters fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.cash-movement-filters legend { margin-bottom: 7px; padding: 0; color: var(--ink-soft); font-size: .84rem; font-weight: 700; }
+.cash-movement-filters select { min-width: 0; width: 100%; }
+.movement-date-presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.movement-date-presets .btn { min-height: 44px; }
+.movement-date-presets .btn[aria-pressed="true"] { border-color: var(--copper); background: var(--copper-soft); color: var(--copper-dark); }
+.movement-date-fields, .cash-movement-filter-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr));
+  gap: 8px;
+}
 .movement-date-fields label, .movement-date-fields input { min-width: 0; }
 .movement-date-fields input { width: 100%; }
+.cash-movement-filter-actions { border-top: 1px solid var(--line); padding-top: 12px; }
 @media (prefers-reduced-motion: reduce) {
-  .movement-filter-indicator, .movement-category { transition: none; }
+  .movement-category { transition: none; }
 }
 
 .movement-open .movement-amount-with-total { display: grid; justify-items: end; gap: 3px; text-align: right; }
@@ -3186,7 +3162,6 @@ dialog.native-dialog.dialog-large {
 .release-group li::marker { color: var(--copper-dark); }
 
 .app-main[data-page='cajas'] > :is(.balance-card, .cash-actions) { margin-bottom: 16px; }
-.app-main[data-page='cajas'] .movement-controls { width: 100%; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .app-main[data-page='cajas'] .cash-reconcile-head { background: var(--surface-2); }
 .app-main[data-page='cajas'] .cash-reconcile-result { background: var(--green-soft); color: var(--ink); }
 .app-main[data-page='cajas'] .cash-reconcile-result.has-difference { background: var(--amber-soft); }
