@@ -32,10 +32,12 @@ test('Los fondos de Colas y Saldo extra conservan sus movimientos separados de C
     const viewer = '10000000-0000-0000-0000-000000000002'
     const reference = '30000000-0000-0000-0000-000000000001'
     const other = '30000000-0000-0000-0000-000000000002'
+    const extraReceipt = actor + '/extra-gasto.jpg'
     await db.query('insert into auth.users values ($1), ($2)', [actor, viewer])
     await db.query("insert into public.profiles(id,name,role) values ($1,'Administración','superadmin'), ($2,'Consulta','visualizador')", [actor, viewer])
     await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor])
     await db.query("insert into movements(business,amount,method,reason,actor,kind) values ('carreta',175,'efectivo','Colas del día',$1,'cobro'), ('palatto',1000,'efectivo','Fondo de caja',$1,'ingreso')", [actor])
+    await db.query("insert into storage.objects(bucket_id,name) values ('receipts',$1)", [extraReceipt])
     await db.exec('set role authenticated')
     const cashBefore = (await db.query('select home_cash_balances() as balance')).rows
     const { rows: [{ counter: before }] } = await db.query<{ counter: { revision: number; cash: number; transfer: number; total: number } }>(
@@ -64,12 +66,19 @@ test('Los fondos de Colas y Saldo extra conservan sus movimientos separados de C
     await assert.rejects(db.query(extra, [other, 0, 'ajuste', 600, '']), /saldo extra cambió/)
     await assert.rejects(db.query(extra, [other, 1, 'retiro', 1001, '']), /supera el saldo/)
     assert.deepEqual((await db.query(extra, [other, 1, 'retiro', 400, 'Salida'])).rows, [{ fund: { balance: 600, revision: 2 } }])
+    const expense = '30000000-0000-0000-0000-000000000004'
+    const expenseSql = "select record_extra_cash($1,2,'gasto',150,'Insumos',$2) as fund"
+    await assert.rejects(db.query(expenseSql, [expense, 'incorrecta.jpg']), /foto válida/)
+    assert.deepEqual((await db.query(expenseSql, [expense, extraReceipt])).rows, [{ fund: { balance: 450, revision: 3 } }])
+    assert.deepEqual((await db.query(expenseSql, [expense, extraReceipt])).rows, [{ fund: { balance: 450, revision: 3 } }])
+    assert.deepEqual((await db.query("select receipt from extra_cash_movements where kind = 'gasto'")).rows, [{ receipt: extraReceipt }])
     const adjustment = '30000000-0000-0000-0000-000000000003'
-    assert.deepEqual((await db.query(extra, [adjustment, 2, 'ajuste', 0, 'Ajuste de saldo'])).rows, [{ fund: { balance: 0, revision: 3 } }])
+    assert.deepEqual((await db.query(extra, [adjustment, 3, 'ajuste', 0, 'Ajuste de saldo'])).rows, [{ fund: { balance: 0, revision: 4 } }])
     assert.deepEqual((await db.query("select kind, amount, balance_after, actor from extra_cash_movements where movement_day = (clock_timestamp() at time zone 'America/Guayaquil')::date order by revision")).rows, [
       { kind: 'ingreso', amount: 1000, balance_after: 1000, actor },
       { kind: 'retiro', amount: -400, balance_after: 600, actor },
-      { kind: 'ajuste', amount: -600, balance_after: 0, actor },
+      { kind: 'gasto', amount: -150, balance_after: 450, actor },
+      { kind: 'ajuste', amount: -450, balance_after: 0, actor },
     ])
     assert.deepEqual((await db.query('select home_cash_balances() as balance')).rows, cashBefore)
     assert.deepEqual((await db.query('select get_drink_count() as counter')).rows, [{ counter: after }])
@@ -82,7 +91,7 @@ test('Los fondos de Colas y Saldo extra conservan sus movimientos separados de C
     assert.deepEqual((await db.query('select id from drink_fund_withdrawals')).rows, [])
     assert.deepEqual((await db.query('select id from extra_cash_movements')).rows, [])
     assert.deepEqual((await db.query('select balance from extra_cash_balance')).rows, [])
-    await assert.rejects(db.query(extra, [other, 3, 'ingreso', 100, '']), /No tienes permiso/)
+    await assert.rejects(db.query(extra, [other, 4, 'ingreso', 100, '']), /No tienes permiso/)
   } finally {
     await db.close()
   }

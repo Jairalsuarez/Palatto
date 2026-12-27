@@ -80,6 +80,19 @@ test('Editar movimientos manuales ajusta Caja y conserva el historial', async t 
       await db.query(edit, [funding, 1, 12000, 'efectivo', 'Fondo corregido', 'ingreso', null])
       assert.deepEqual(await balances(), { efectivo: 9500, transferencia: 6500 })
     })
+
+    await t.test('Un gasto de $6,93 cambia de efectivo a transferencia sin exigir otro comprobante', async () => {
+      const id = '30000000-0000-0000-0000-000000000004'
+      await db.query("select record_cash_movement($1,'palatto',-693,'efectivo','Compras','gasto')", [id])
+      assert.deepEqual(await balances(), { efectivo: 8807, transferencia: 6500 })
+      const change = [id, 1, -693, 'transferencia', 'Compras', 'gasto', null]
+      await db.query(edit, change)
+      await db.query(edit, change)
+      assert.deepEqual(await balances(), { efectivo: 9500, transferencia: 5807 })
+      assert.deepEqual((await db.query('select method, amount, version from movements where id=$1', [id])).rows, [
+        { method: 'transferencia', amount: -693, version: 2 },
+      ])
+    })
   } finally {
     await db.close()
   }

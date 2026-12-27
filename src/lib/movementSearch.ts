@@ -1,6 +1,9 @@
 import { cashAccountLabels, cents, orderTotal } from './domain'
 import type { CashAccount, Movement, MovementKind, Order } from './domain'
 
+export const movementAccountLabels = { ...cashAccountLabels, extra: 'Saldo extra' }
+export type MovementAccount = CashAccount | 'extra'
+
 export const movementKindLabel = (kind: MovementKind) => ({
   ingreso: 'Ingreso',
   gasto: 'Gasto',
@@ -30,9 +33,9 @@ function parseAmount(term: string) {
 export function createMovementMatcher(search: string, hideAmounts = false) {
   const terms = normalize(search).trim().replace(/\$\s+(?=\d)/g, '$').split(/\s+/)
     .filter(Boolean).map(text => ({ text, value: hideAmounts ? undefined : parseAmount(text) }))
-  return (movement: Omit<Movement, 'method'> & { method: CashAccount }, order?: Order, actorName?: string) => {
+  return (movement: Omit<Movement, 'method'> & { method: MovementAccount }, order?: Order, actorName?: string) => {
     const description = normalize([
-      movement.reason, movementKindLabel(movement.kind), movement.method, cashAccountLabels[movement.method],
+      movement.reason, movementKindLabel(movement.kind), movement.method, movementAccountLabels[movement.method],
       actorName, order?.customer, !hideAmounts && order ? '#' + order.number : '',
     ].join(' '))
     return terms.every(({ text, value }) => {

@@ -11,13 +11,14 @@ import {
   Eye, EyeOff, ListFilter, Pencil, Plus, Power, QrCode, Receipt, RefreshCw, RotateCcw, Search, ShieldCheck, ShoppingBag, Sparkles, Sun, Trash2, Users, Utensils, Wrench, X, Zap, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
-import { ExtraCash } from './ExtraCash'
+import { ExtraCashAdjustment, useExtraCash } from './ExtraCash'
+import type { ExtraBalance, ExtraMovement, SaveExtraCash } from './ExtraCash'
 import { useRestaurant } from './lib/useRestaurant'
 import type { DrinkCount, Restaurant } from './lib/useRestaurant'
 import { additionalKitchenItems, preparationTimerRunning, preparationWindowEnded, itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, takeawayConversionFee, total } from './lib/domain'
 import type { AccountTransfer, Business, CashAccount, Item, Method, Movement, Order, OrderPayment, Product, Profile, Role } from './lib/domain'
 import { correctedOrderPayments, dailyCashSummary, dayKey, historyGroup, historyGroupLabel, isOrderAmountCorrection, isOrderCharge, isOrderVoid, shiftDay, TZ, type DateRange, type HistoryGrouping } from './lib/analytics'
-import { createMovementMatcher, movementKindLabel } from './lib/movementSearch'
+import { createMovementMatcher, movementAccountLabels, movementKindLabel, type MovementAccount } from './lib/movementSearch'
 import { OrderList, PrepClock } from './OrderList'
 import { ReceiptPage, ReceiptPreviewThumb } from './ReceiptViewer'
 import { ReceiptUpload, type ReceiptUploadState } from './ReceiptUpload'
@@ -1855,21 +1856,31 @@ function ProductPicker({ app, selected, add }: { app: Restaurant; selected: Item
 
 /* ----------------------------------------------------------------- Cajas */
 
-type RegisterMovement = Omit<Movement, 'method'> & { method: CashAccount }
+type RegisterMovement = Omit<Movement, 'method'> & { method: MovementAccount; balanceAfter?: number }
 type ManualMovementKind = 'ingreso' | 'gasto' | 'retiro'
+type CashMovementAccount = Method | 'extra'
 
 function isEditableCashMovement(movement: RegisterMovement): movement is Movement & { kind: ManualMovementKind } {
-  if (movement.method === 'ganancia' || movement.order_id || movement.transfer_id || movement.deleted_order_id) return false
+  if (movement.method === 'ganancia' || movement.method === 'extra' || movement.order_id || movement.transfer_id || movement.deleted_order_id) return false
   return (movement.kind === 'ingreso' && movement.amount > 0)
     || ((movement.kind === 'gasto' || movement.kind === 'retiro') && movement.amount < 0)
 }
 
-function gainWithdrawalMovements(transfers: AccountTransfer[]): RegisterMovement[] {
+function gainWithdrawalMovements(transfers: AccountTransfer[]): (RegisterMovement & { method: 'ganancia' })[] {
   return transfers.filter(entry => entry.source_account === 'ganancia' && entry.target_account === 'retiro')
     .map(entry => ({
       id: 'gain-withdrawal:' + entry.id, business: 'palatto', amount: -entry.amount, method: 'ganancia',
       reason: 'Retiro de ganancias', kind: 'retiro', order_id: null, created_at: entry.created_at, actor: entry.actor,
     }))
+}
+
+function extraCashRegisterMovement(entry: ExtraMovement): RegisterMovement {
+  return {
+    id: 'extra:' + entry.id, business: 'palatto', method: 'extra', amount: entry.amount,
+    kind: entry.kind === 'ajuste' ? 'correccion' : entry.kind,
+    reason: entry.note || (entry.kind === 'ajuste' ? 'Ajuste de saldo extra' : movementKindLabel(entry.kind)),
+    order_id: null, actor: entry.actor, created_at: entry.created_at, receipt: entry.receipt, balanceAfter: entry.balance_after,
+  }
 }
 
 function MovementAmount({ movement, order }: { movement: RegisterMovement; order?: Order }) {
@@ -1937,7 +1948,7 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
   const todayKey = dayKey(new Date())
   const archiveBefore = shiftDay(todayKey, -6)
   const [kinds, setKinds] = useState<Movement['kind'][]>([])
-  const [methods, setMethods] = useState<Method[]>([])
+  const [methods, setMethods] = useState<CashMovementAccount[]>([])
   const [historyGrouping, setHistoryGrouping] = useState<HistoryGrouping>('day')
   const [archived, setArchived] = useState(false)
   const [historyRange, setHistoryRange] = useState<DateRange | null>(null)
@@ -1946,15 +1957,22 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
   const [movementSearch, setMovementSearch] = useState('')
   const [movementSearchOpen, setMovementSearchOpen] = useState(false)
   const [transferMode, setTransferMode] = useState<'transferir' | 'retirar' | null>(null)
+  const [extraAdjustment, setExtraAdjustment] = useState<ExtraBalance | null>(null)
   const reservedGain = gainBalance(app.data.accountTransfers)
 
   const cashOnly = business === 'carreta'
+  const showExtra = !cashOnly && canCash(app.role, business)
+  const showExtraMovements = methods.length === 0 || methods.includes('extra')
+  const activeRange = archived ? historyRange : null
+  const extra = useExtraCash(showExtra, showExtraMovements,
+    activeRange?.start ?? (archived ? null : archiveBefore),
+    activeRange?.end ?? (archived ? shiftDay(archiveBefore, -1) : null))
   const movements = useMemo(() => app.data.movements.filter(movement => movement.business === business && (!cashOnly || movement.method === 'efectivo')).sort((a, b) => b.created_at.localeCompare(a.created_at)), [app.data.movements, business, cashOnly])
   const registerMovements = useMemo(() => business === 'palatto'
-    ? [...movements, ...gainWithdrawalMovements(app.data.accountTransfers)].sort((a, b) => b.created_at.localeCompare(a.created_at))
-    : movements, [movements, business, app.data.accountTransfers])
+    ? [...movements, ...gainWithdrawalMovements(app.data.accountTransfers), ...extra.rows.map(extraCashRegisterMovement)]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    : movements, [movements, business, app.data.accountTransfers, extra.rows])
   const query = movementSearch.trim()
-  const activeRange = archived ? historyRange : null
   const visibleMovements = useMemo(() => {
     const matches = createMovementMatcher(query, hideAmounts)
     return registerMovements.filter(movement => {
@@ -2009,9 +2027,18 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
     <section className="balance-card cash-page-balance" aria-label="Saldo de caja">
       <div className="balance-top"><span>Saldo total</span><span className="balance-state">Disponible</span></div>
       <strong>{money(cashOnly ? balance('efectivo') : balance('efectivo') + balance('transferencia'))}</strong>
-      <div className={`balance-split ${cashOnly ? 'balance-split-cash-only' : ''}`}>
-        <span><PaymentMethodIcon method="efectivo"/>Efectivo<b>{money(balance('efectivo'))}</b></span>
-        {!cashOnly && <span><PaymentMethodIcon method="transferencia"/>Banco Pichincha<b>{money(balance('transferencia'))}</b></span>}
+      <div className={`balance-split ${cashOnly ? 'balance-split-cash-only' : ''} ${showExtra ? 'cash-split-with-extra' : ''}`}>
+        <div className="cash-split-main">
+          <span><PaymentMethodIcon method="efectivo"/>Efectivo<b>{money(balance('efectivo'))}</b></span>
+          {!cashOnly && <span><PaymentMethodIcon method="transferencia"/>Transferencia<b>{money(balance('transferencia'))}</b></span>}
+        </div>
+        {showExtra && <div className="cash-split-extra">
+          <span><WalletCards size={16} aria-hidden="true"/>Saldo extra</span>
+          <b>{extra.fund ? money(extra.fund.balance) : '—'}</b>
+          {extra.balanceFailed
+            ? <button type="button" onClick={extra.reload}>Reintentar</button>
+            : <button type="button" disabled={!extra.fund} onClick={() => setExtraAdjustment(extra.fund)}>Ajustar</button>}
+        </div>}
       </div>
     </section>
 
@@ -2032,8 +2059,6 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
         </div>
       : <p className="alert alert-info"><ShieldCheck size={17}/>Solo administración puede ajustar la caja. Los cobros entran automáticamente.</p>}
 
-    {!cashOnly && canCash(app.role, business) && <ExtraCash/>}
-
     <section className="stack cash-movements">
         <div className="section-top">
           <h2>Movimientos</h2>
@@ -2052,6 +2077,15 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
         <button type="button" className={!archived ? 'active' : ''} aria-pressed={!archived} onClick={() => { setArchived(false); setMovementLimit(50) }}>Últimos 7 días</button>
         <button type="button" className={archived ? 'active' : ''} aria-pressed={archived} onClick={() => { setArchived(true); setMovementLimit(50) }}>Historial</button>
       </div>
+      {!cashOnly && <div className="movement-category-grid movement-account-grid" role="group" aria-label="Filtrar movimientos por cuenta">
+        {(showExtra ? ['efectivo', 'transferencia', 'extra'] as const : ['efectivo', 'transferencia'] as const).map(method =>
+          <button type="button" key={method} className="movement-category" aria-pressed={methods.includes(method)} onClick={() => {
+            setMovementLimit(50)
+            setMethods(values => values.includes(method) ? values.filter(value => value !== method) : [...values, method])
+          }}>{method === 'extra' ? <WalletCards size={17} aria-hidden="true"/> : <PaymentMethodIcon method={method}/>}
+            <span>{method === 'transferencia' ? 'Transferencia' : movementAccountLabels[method]}</span>
+          </button>)}
+      </div>}
       {archived && <div className="movement-history-tools">
         <HistoryGroupPicker value={historyGrouping} change={value => { setHistoryGrouping(value); setMovementLimit(50) }}/>
         <button type="button" className="movement-history-calendar" aria-label="Filtrar historial por fechas" aria-haspopup="dialog"
@@ -2070,18 +2104,17 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
             <legend>Tipo de movimiento</legend>
             <div className="movement-category-grid">
               {movementFilterOptions.map(({ id, label, icon: Icon }) => <button type="button" key={id} className="movement-category" aria-pressed={kinds.includes(id)} onClick={() => { setMovementLimit(50); setKinds(values => values.includes(id) ? values.filter(value => value !== id) : [...values, id]) }}><Icon size={17} aria-hidden="true"/><span>{label}</span></button>)}
+              {showExtra && <button type="button" className="movement-category" aria-pressed={kinds.includes('correccion')} onClick={() => {
+                setMovementLimit(50)
+                setKinds(values => values.includes('correccion') ? values.filter(value => value !== 'correccion') : [...values, 'correccion'])
+              }}><Pencil size={17} aria-hidden="true"/><span>Ajustes</span></button>}
             </div>
           </fieldset>
-          {!cashOnly && <fieldset>
-            <legend>Medio de pago</legend>
-            <div className="movement-category-grid movement-method-grid">
-              {(['efectivo', 'transferencia'] as const).map(method => <button type="button" key={method} className="movement-category" aria-pressed={methods.includes(method)} onClick={() => { setMovementLimit(50); setMethods(values => values.includes(method) ? values.filter(value => value !== method) : [...values, method]) }}><PaymentMethodIcon method={method}/><span>{method === 'efectivo' ? 'Efectivo' : 'Transferencia'}</span></button>)}
-            </div>
-          </fieldset>}
           {filterCount > 0 && <button type="button" className="link-button" onClick={() => { setKinds([]); setMethods([]); setMovementLimit(50) }}>Restablecer filtros</button>}
         </div>
       </details>
-      {!visibleMovements.length
+      {extra.historyFailed && <p className="alert alert-error" role="alert">No se cargaron los movimientos de Saldo extra. <button type="button" className="link-button" onClick={extra.reload}>Reintentar</button></p>}
+      {!visibleMovements.length && extra.historyLoading ? <p role="status">Cargando movimientos…</p> : !visibleMovements.length
         ? <p className="empty-line">{query ? 'No encontramos movimientos que coincidan con la búsqueda.' : 'No hay movimientos para este periodo y estos filtros.'}</p>
         : <ul className="movement-list">
             {visibleMovements.slice(0, movementLimit).map((movement, index) => {
@@ -2095,7 +2128,7 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
                 <li className="movement">
                   <button type="button" className="movement-open" onClick={() => setSelected(movement)} aria-label={`Ver detalle de ${movement.reason}`}>
                     <span className={`movement-icon ${movement.amount < 0 ? 'out' : ''}`}>{movement.amount < 0 ? <ArrowUpRight size={18}/> : <ArrowRight size={18}/>}</span>
-                    <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)} · {cashAccountLabels[movement.method]}</small>{actor && <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small>}</div>
+                    <div><strong>{movement.reason}</strong><small>{movementKindLabel(movement.kind)} · {dateTime(movement.created_at)} · {movementAccountLabels[movement.method]}</small>{actor && <small className="movement-actor"><span className="actor-avatar">{actor.avatar_path ? <img src={app.profilePhotoUrl(actor.avatar_path)} alt=""/> : actor.name.slice(0,1)}</span>{actor.name}</small>}</div>
                     {photo && <span className="movement-photo-indicator" title="Tiene foto adjunta" aria-hidden="true"><ImageIcon size={16}/></span>}
                     <MovementAmount movement={movement} order={movement.order_id ? ordersById.get(movement.order_id) : undefined}/>
                   </button>
@@ -2112,7 +2145,9 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
       setDatePickerOpen(false)
     }}/>}
 
-    {form && <CashMovementForm key={form} app={app} business={business} cashOnly={cashOnly} form={form} initial={repeatExpense} close={closeForm}/>}
+    {form && <CashMovementForm key={form} app={app} business={business} cashOnly={cashOnly} form={form} initial={repeatExpense} close={closeForm}
+      extra={showExtra && extra.fund && !extra.balanceFailed ? { fund: extra.fund, save: extra.save } : undefined}/>}
+    {extraAdjustment && <ExtraCashAdjustment fund={extraAdjustment} close={() => setExtraAdjustment(null)} save={extra.save}/>}
 
     {transferMode === 'transferir' && <CashTransfers app={app} balances={{ efectivo: balance('efectivo'), transferencia: balance('transferencia'), ganancia: reservedGain }} close={() => setTransferMode(null)}/>}
     {transferMode === 'retirar' && <GainWithdrawal app={app} available={reservedGain} close={() => setTransferMode(null)}/>}
@@ -2122,12 +2157,13 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
   </>
 }
 
-function CashMethodOptions({ method, onChange, label, transferLabel = cashAccountLabels.transferencia, disabled }: {
-  method: Method
+function CashMethodOptions({ method, onChange, label, transferLabel = cashAccountLabels.transferencia, disabled, onExtra }: {
+  method: CashMovementAccount
   onChange: (method: Method) => void
   label: string
   transferLabel?: string
   disabled?: boolean
+  onExtra?: () => void
 }) {
   return <div className="segmented segmented-lg payment-options" role="group" aria-label={label}>
     {(['efectivo', 'transferencia'] as const).map(option => <button
@@ -2140,6 +2176,8 @@ function CashMethodOptions({ method, onChange, label, transferLabel = cashAccoun
     >
       <PaymentMethodIcon method={option}/><span>{option === 'transferencia' ? transferLabel : cashAccountLabels.efectivo}</span>
     </button>)}
+    {onExtra && <button type="button" className={method === 'extra' ? 'active' : undefined}
+      aria-pressed={method === 'extra'} onClick={onExtra} disabled={disabled}><WalletCards size={18} aria-hidden="true"/><span>Saldo extra</span></button>}
   </div>
 }
 
@@ -2227,26 +2265,52 @@ function CashTransfers({ app, balances, close }: { app: Restaurant; balances: Re
   </Modal>
 }
 
-function CashMovementForm({ app, business, cashOnly, form, close, initial, editing }: {
+function CashMovementForm({ app, business, cashOnly, form, close, initial, editing, extra }: {
   app: Restaurant; business: Business; cashOnly: boolean; form: ManualMovementKind; close: () => void; initial?: RegisterMovement; editing?: Movement
+  extra?: { fund: ExtraBalance; save: SaveExtraCash }
 }) {
   const original = editing ?? initial
   const [kind, setKind] = useState(form)
-  const [method, setMethod] = useState<Method>(original?.method === 'transferencia' && !cashOnly ? 'transferencia' : 'efectivo')
+  const [method, setMethod] = useState<CashMovementAccount>(
+    original?.method === 'extra' && !cashOnly ? 'extra' : original?.method === 'transferencia' && !cashOnly ? 'transferencia' : 'efectivo')
   const [amount, setAmount] = useState(original ? (Math.abs(original.amount) / 100).toFixed(2) : '')
   const [reason, setReason] = useState(original?.reason ?? '')
   const [receipt, setReceipt] = useState<string | null>(editing?.receipt ?? null)
   const [receiptState, setReceiptState] = useState<ReceiptUploadState>('idle')
-  const requiresReceipt = method === 'transferencia' && (!editing || editing.method !== method || Boolean(editing.receipt))
+  const [extraBusy, setExtraBusy] = useState(false)
+  const [extraError, setExtraError] = useState('')
+  const [extraRevision, setExtraRevision] = useState<number | null>(original?.method === 'extra' ? extra?.fund.revision ?? null : null)
+  const busy = app.busy || extraBusy
+  const correctingExpense = editing?.kind === 'gasto' && kind === 'gasto'
+  const requiresReceipt = method === 'transferencia'
+    && (!editing || (editing.method !== method ? !correctingExpense : Boolean(editing.receipt)))
   const validReceipt = receiptState === 'idle' && (!requiresReceipt || Boolean(receipt))
   const references = useRef(new Map<string, string>())
   const title = editing ? 'Editar movimiento' : kind === 'ingreso' ? 'Ingresar dinero' : kind === 'gasto' ? 'Registrar gasto' : 'Retirar de caja'
-  return <Modal title={title} close={() => { if (!app.busy) close() }} page>
+  return <Modal title={title} close={() => { if (!busy) close() }} page>
     <form className="form-stack" onSubmit={async event => {
       event.preventDefault()
-      if (app.busy || !validReceipt) return
+      if (busy || !validReceipt) return
       const value = cents(amount)
-      if (!Number.isSafeInteger(value) || value <= 0 || value > 100_000_000 || reason.trim().length < 3) return
+      if (!Number.isSafeInteger(value) || value <= 0 || value > 100_000_000 || (method !== 'extra' && reason.trim().length < 3)) return
+      if (method === 'extra') {
+        if (!extra || extraRevision === null || editing) return
+        const attachment = kind === 'gasto' ? receipt : null
+        const key = JSON.stringify(['extra', extraRevision, kind, value, reason.trim(), attachment])
+        const id = references.current.get(key) ?? crypto.randomUUID()
+        references.current.set(key, id)
+        setExtraBusy(true)
+        setExtraError('')
+        try {
+          await extra.save(id, extraRevision, kind, value, reason, attachment)
+          close()
+        } catch (error) {
+          setExtraError(error && typeof error === 'object' && 'message' in error ? String(error.message) : 'No se pudo guardar.')
+        } finally {
+          setExtraBusy(false)
+        }
+        return
+      }
       const signedAmount = kind === 'ingreso' ? value : -value
       if (editing) {
         if (await app.editCashMovement(editing, signedAmount, method, reason, kind, receipt)) close()
@@ -2270,19 +2334,29 @@ function CashMovementForm({ app, business, cashOnly, form, close, initial, editi
       </fieldset>}
       <label>Importe ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" max="1000000" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" autoFocus/></label>
       {!cashOnly && <div className="form-stack">
-        <span>Medio de pago</span>
+        <span>{extra && !editing ? 'Cuenta' : 'Medio de pago'}</span>
         <CashMethodOptions method={method} onChange={next => {
           setMethod(next)
-          if (editing?.method === 'efectivo' && next === 'transferencia' && receipt === editing.receipt) setReceipt(null)
+          setExtraError('')
+          if (!correctingExpense && editing?.method === 'efectivo' && next === 'transferencia' && receipt === editing.receipt) setReceipt(null)
           setReceiptState('idle')
-        }} label="Medio de pago" transferLabel={kind === 'retiro' && !editing ? undefined : 'Transferencias'} disabled={receiptState === 'uploading' || app.busy}/>
+        }} label={extra && !editing ? 'Cuenta' : 'Medio de pago'}
+          transferLabel={extra && !editing ? 'Transferencia' : kind === 'retiro' && !editing ? undefined : 'Transferencias'}
+          onExtra={extra && !editing ? () => {
+            if (method !== 'extra' || extraRevision === null) setExtraRevision(extra.fund.revision)
+            setExtraError('')
+            setMethod('extra')
+          } : undefined}
+          disabled={receiptState === 'uploading' || busy}/>
       </div>}
-      <label>Motivo<textarea rows={2} required minLength={3} maxLength={450} value={reason} onChange={event => setReason(event.target.value)} placeholder={kind === 'ingreso' ? 'Fondo para dar suelto' : kind === 'gasto' ? 'Compra de hielo, proveedor…' : 'Retiro del dueño'}/></label>
+      {method === 'extra' && extra && <p>Saldo extra disponible <strong>{money(extra.fund.balance)}</strong></p>}
+      <label>{method === 'extra' ? 'Nota (opcional)' : 'Motivo'}<textarea rows={2} required={method !== 'extra'} minLength={method === 'extra' ? undefined : 3} maxLength={method === 'extra' ? 200 : 450}
+        value={reason} onChange={event => setReason(event.target.value)} placeholder={kind === 'ingreso' ? 'Fondo para dar suelto' : kind === 'gasto' ? 'Compra de hielo, proveedor…' : 'Retiro del dueño'}/></label>
       {(editing || kind === 'gasto' || requiresReceipt) && <ReceiptUpload app={app} value={receipt} onChange={setReceipt}
         title={method === 'transferencia' ? 'Subir comprobante' : 'Subir factura'} uploadedLabel={method === 'transferencia' ? 'Comprobante cargado' : 'Factura cargada'}
         onUploadState={setReceiptState} optional={!requiresReceipt}/>}
-      {app.error && <p className="alert alert-error" role="alert">{app.error}</p>}
-      <button className="btn btn-primary btn-lg btn-block" disabled={app.busy || !validReceipt}>{app.busy ? 'Guardando…' : receiptState === 'uploading' ? 'Subiendo foto…' : editing ? 'Guardar cambios' : title}<Check size={18}/></button>
+      {(method === 'extra' ? extraError : app.error) && <p className="alert alert-error" role="alert">{method === 'extra' ? extraError : app.error}</p>}
+      <button className="btn btn-primary btn-lg btn-block" disabled={busy || !validReceipt || (method === 'extra' && (!extra || extraRevision === null))}>{busy ? 'Guardando…' : receiptState === 'uploading' ? 'Subiendo foto…' : editing ? 'Guardar cambios' : title}<Check size={18}/></button>
     </form>
   </Modal>
 }
@@ -2324,12 +2398,14 @@ function MovementDetail({ app, movement, close, onOrder, onReceipt, onRepeat }: 
   return <Modal title={movement.method === 'ganancia' ? movement.reason : movementKindLabel(movement.kind)} close={close} page>
     <div className="movement-detail">
       <div className={`movement-detail-total ${movement.amount < 0 ? 'negative' : 'positive'}`}>
-        <small>{movement.method === 'ganancia' ? 'Retirado de Ganancia' : movement.amount < 0 ? 'Salida de caja' : 'Entrada a caja'}</small>
+        <small>{movement.method === 'ganancia' ? 'Retirado de Ganancia' : movement.method === 'extra' ? 'Saldo extra' : movement.amount < 0 ? 'Salida de caja' : 'Entrada a caja'}</small>
         <strong>{(movement.amount < 0 ? '−' : '+') + money(Math.abs(movement.amount))}</strong>
       </div>
       <dl className="movement-detail-list">
         <div><dt>Motivo</dt><dd>{movement.reason}</dd></div>
-        {movement.method === 'ganancia' ? <div><dt>Cuenta de origen</dt><dd>Ganancia</dd></div> : <div><dt>Medio de pago</dt><dd><PaymentMethodTag method={movement.method}/></dd></div>}
+        {movement.method === 'ganancia' || movement.method === 'extra' ? <div><dt>Cuenta</dt><dd>{movementAccountLabels[movement.method]}</dd></div>
+          : <div><dt>Medio de pago</dt><dd><PaymentMethodTag method={movement.method}/></dd></div>}
+        {movement.balanceAfter !== undefined && <div><dt>Saldo después del movimiento</dt><dd>{money(movement.balanceAfter)}</dd></div>}
         <div><dt>Fecha</dt><dd>{dateTime(movement.created_at)}</dd></div>
         {actor && <div><dt>Registrado por</dt><dd>{actor.name}</dd></div>}
         {order && <div><dt>Pedido</dt><dd>#{number(order.number)} · {order.customer}</dd></div>}
@@ -2380,7 +2456,7 @@ function DailySummary({ app, onOrder, openPhoto }: { app: Restaurant; onOrder: (
     if (date <= todayKey) dates.add(date)
     return date === summaryDay
   })
-  const movements: RegisterMovement[] = [...withdrawals, ...summary.activity]
+  const movements = [...withdrawals, ...summary.activity]
   movements.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
   const selected = movements.find(movement => movement.id === selectedMovement)
   const sales = collected.efectivo + collected.transferencia
