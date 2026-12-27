@@ -1114,7 +1114,7 @@ function OrderDetail({ app, order, close, pay, split, edit, onReopened, sharePic
                   <button className="btn btn-ghost btn-block" onClick={split}><Users size={17}/>Dividir cuenta</button>
                 </>)}
             {pickup && order.paid && !finalized && ready && canTakeOrders(app.role) && <button className="btn btn-primary btn-lg btn-block" disabled={app.busy} onClick={() => setDeliveryConfirming(true)}><CheckCheck size={19}/>Entregar</button>}
-            {!pickup && !finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
+            {!finalized && !ready && canKitchen(app.role) && <button className="btn btn-ghost btn-block" type="button"
               disabled={app.busy || Boolean(order.prep_paused_at)} onClick={() => void app.advanceKitchenOrder(order)}><CheckCheck size={18}/>Marcar listo</button>}
             {canExtend && <button className="btn btn-ghost btn-block" type="button" disabled={app.busy}
               onClick={() => { app.setError(''); setCustomTime(false); setExtraMinutes('5'); setExtending(true) }}><Plus size={18}/>Aumentar tiempo</button>}

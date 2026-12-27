@@ -219,7 +219,6 @@ Deno.serve(async request => {
         if (!Number.isInteger(body.version)) return reply({ error: 'No se pudo comprobar el estado del pedido.' }, 400)
         const { error } = await caller.rpc('kitchen_advance_order', { p_id: body.orderId, p_version: body.version })
         if (error) return reply({ error: error.message }, 409)
-        await queuePickupNotice(admin, body.orderId, 'ready')
         return reply({ ok: true })
       }
       const { error } = await caller.rpc('resend_pickup_ready', { p_order_id: body.orderId })

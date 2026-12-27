@@ -588,7 +588,7 @@ export function useRestaurant() {
                 ...current,
                 orders: current.orders.map(candidate => candidate.id === order.id && candidate.version === order.version
                     ? { ...candidate, status: 'completado', ready_at: readyAt, auto_ready_at: null,
-                        delivered_at: candidate.paid ? readyAt : candidate.delivered_at,
+                        delivered_at: candidate.paid && !orderHasPickup(candidate) ? readyAt : candidate.delivered_at,
                         version: candidate.version + 1 }
                     : candidate),
             }));

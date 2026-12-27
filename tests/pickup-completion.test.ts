@@ -116,13 +116,30 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
     await t.test('Compartir sin una visita no cambia la preparación automática', async () => {
       const id = await create()
       await db.query('select share_pickup_whatsapp($1)', [id])
-      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [cook])
-      await assert.rejects(db.query('select kitchen_advance_order($1,2)', [id]), /quedan listos al terminar/)
-      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor])
       await collect(id, 2)
       assert.deepEqual(await flags(id), { status: 'en_proceso', paid: true, delivered: false, version: 3 })
       await endTime(id, true)
       assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: false, version: 4 })
+    })
+
+    await t.test('Listo detiene el reloj de un pedido mixto y avisa al cliente sin darlo por entregado', async () => {
+      const id = await create(false, 4, 1)
+      const link = await scalar<{ token: string }>('select share_pickup_whatsapp($1) as value', [id])
+      await collect(id, 2, false, 1400)
+      const previousDeadline = await scalar<Date>('select ready_at as value from orders where id=$1', [id])
+      await db.exec('reset role')
+      await db.query('select register_pickup_push($1,$2,$3,$4)', [link.token, 'https://fcm.googleapis.com/fcm/send/manual-test', 'test', 'auth'])
+      await db.exec('set role authenticated')
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [cook])
+      await db.query('select kitchen_advance_order($1,3)', [id])
+      assert.deepEqual(await flags(id), { status: 'completado', paid: true, delivered: false, version: 4 })
+      assert.ok(await scalar<Date>('select ready_at as value from orders where id=$1', [id]) < previousDeadline)
+      assert.equal(await scalar<string>("select read_pickup_tracking($1)->>'status' as value", [link.token]), 'ready')
+      await assert.rejects(db.query('select kitchen_advance_order($1,4)', [id]), /no está en preparación/)
+      await db.exec('reset role')
+      assert.equal(await scalar<number>('select count(*)::integer as value from pickup_ready_notices where order_id=$1', [id]), 1)
+      await db.exec('set role authenticated')
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor])
     })
 
     await t.test('Cobrar un retiro al vencer el tiempo lo marca listo antes del próximo ciclo', async () => {
@@ -151,7 +168,7 @@ test('Finalización de pedidos para llevar según el enlace de WhatsApp', async 
       assert.equal(await register('99999999-9999-9999-9999-999999999999', 'test'), false)
       assert.equal(await register(link.token, 'first'), true)
       assert.equal(await register(link.token, 'updated'), true)
-      assert.deepEqual((await db.query('select order_id,token,p256dh from pickup_push_subscriptions')).rows, [
+      assert.deepEqual((await db.query('select order_id,token,p256dh from pickup_push_subscriptions where order_id=$1', [id])).rows, [
         { order_id: id, token: link.token, p256dh: 'updated' },
       ])
       await db.exec('set role authenticated')
