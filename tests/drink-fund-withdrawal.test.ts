@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 
-test('El retiro de Colas afecta únicamente su acumulado', async () => {
+test('Los fondos de Colas y Saldo extra conservan sus movimientos separados de Caja', async () => {
   const db = new PGlite()
   try {
     await db.exec(`
@@ -55,9 +55,34 @@ test('El retiro de Colas afecta únicamente su acumulado', async () => {
     ])
     assert.deepEqual((await db.query('select home_cash_balances() as balance')).rows, cashBefore)
 
+    const mainMovements = (await db.query('select * from movements order by id')).rows
+    const transfers = (await db.query('select * from account_transfers order by id')).rows
+    const extra = 'select record_extra_cash($1,$2,$3,$4,$5) as fund'
+    assert.deepEqual((await db.query("select balance, revision from extra_cash_balance")).rows, [{ balance: 0, revision: 0 }])
+    assert.deepEqual((await db.query(extra, [reference, 0, 'ingreso', 1000, 'Fondo del local'])).rows, [{ fund: { balance: 1000, revision: 1 } }])
+    assert.deepEqual((await db.query(extra, [reference, 0, 'ingreso', 1000, 'Fondo del local'])).rows, [{ fund: { balance: 1000, revision: 1 } }])
+    await assert.rejects(db.query(extra, [other, 0, 'ajuste', 600, '']), /saldo extra cambió/)
+    await assert.rejects(db.query(extra, [other, 1, 'retiro', 1001, '']), /supera el saldo/)
+    assert.deepEqual((await db.query(extra, [other, 1, 'retiro', 400, 'Salida'])).rows, [{ fund: { balance: 600, revision: 2 } }])
+    const adjustment = '30000000-0000-0000-0000-000000000003'
+    assert.deepEqual((await db.query(extra, [adjustment, 2, 'ajuste', 0, 'Ajuste de saldo'])).rows, [{ fund: { balance: 0, revision: 3 } }])
+    assert.deepEqual((await db.query("select kind, amount, balance_after, actor from extra_cash_movements where movement_day = (clock_timestamp() at time zone 'America/Guayaquil')::date order by revision")).rows, [
+      { kind: 'ingreso', amount: 1000, balance_after: 1000, actor },
+      { kind: 'retiro', amount: -400, balance_after: 600, actor },
+      { kind: 'ajuste', amount: -600, balance_after: 0, actor },
+    ])
+    assert.deepEqual((await db.query('select home_cash_balances() as balance')).rows, cashBefore)
+    assert.deepEqual((await db.query('select get_drink_count() as counter')).rows, [{ counter: after }])
+    assert.deepEqual((await db.query('select * from movements order by id')).rows, mainMovements)
+    assert.deepEqual((await db.query('select * from account_transfers order by id')).rows, transfers)
+    await assert.rejects(db.query('update extra_cash_balance set balance=200'), /permission denied/)
+
     await db.query("select set_config('request.jwt.claim.sub',$1,false)", [viewer])
     await assert.rejects(db.query(sql, [other, after.revision]), /No tienes permiso/)
     assert.deepEqual((await db.query('select id from drink_fund_withdrawals')).rows, [])
+    assert.deepEqual((await db.query('select id from extra_cash_movements')).rows, [])
+    assert.deepEqual((await db.query('select balance from extra_cash_balance')).rows, [])
+    await assert.rejects(db.query(extra, [other, 3, 'ingreso', 100, '']), /No tienes permiso/)
   } finally {
     await db.close()
   }

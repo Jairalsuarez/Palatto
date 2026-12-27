@@ -11,6 +11,7 @@ import {
   Eye, EyeOff, ListFilter, Pencil, Plus, Power, QrCode, Receipt, RefreshCw, RotateCcw, Search, ShieldCheck, ShoppingBag, Sparkles, Sun, Trash2, Users, Utensils, Wrench, X, Zap, WalletCards, Image as ImageIcon,
 } from 'lucide-react'
 import { Modal } from './Modal'
+import { ExtraCash } from './ExtraCash'
 import { useRestaurant } from './lib/useRestaurant'
 import type { DrinkCount, Restaurant } from './lib/useRestaurant'
 import { additionalKitchenItems, preparationTimerRunning, preparationWindowEnded, itemIsDrink, itemTotal, cashAccountLabels, gainBalance, canCash, canEdit, canKitchen, canMenu, canTakeOrders, cents, displayNumber, displayNumericText, labels, money, isReopenedOrderInProcess, orderFinalized, orderHasPickup, orderKitchenReady, orderService, orderTotal, learnPreparationTimes, estimatePreparation, roles, setSensitiveValuesHidden, takeawayConversionFee, total } from './lib/domain'
@@ -2030,6 +2031,8 @@ function Cash({ app, hideAmounts, back, business = 'palatto', onSummary, onOrder
           {!cashOnly && <button className="cash-action reconcile" onClick={() => { app.setError(''); setTransferMode('transferir') }}><ArrowLeftRight size={20}/>Transferencias</button>}
         </div>
       : <p className="alert alert-info"><ShieldCheck size={17}/>Solo administración puede ajustar la caja. Los cobros entran automáticamente.</p>}
+
+    {!cashOnly && canCash(app.role, business) && <ExtraCash/>}
 
     <section className="stack cash-movements">
         <div className="section-top">

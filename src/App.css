@@ -3393,6 +3393,28 @@ dialog.native-dialog.dialog-large {
 .gain-reserve-card > span > span { display: grid; }
 .gain-reserve-card small { color: var(--muted); font-size: .74rem; }
 .gain-reserve-card > b { font-variant-numeric: tabular-nums; }
+.extra-cash {
+  display: grid;
+  gap: 12px;
+  margin-block: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.extra-cash > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.extra-cash > header p { color: var(--muted); font-size: .8rem; }
+.extra-cash > header svg { color: var(--copper-dark); flex-shrink: 0; }
+.extra-cash-balance { font: 750 clamp(1.8rem, 6vw, 2.5rem)/1 var(--font-display); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.extra-cash-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 8px; }
+.extra-cash-history { display: grid; margin: 0; padding: 0; list-style: none; }
+.extra-cash-history li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.extra-cash-history li > div { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.extra-cash-history li > div:last-child { text-align: end; font-variant-numeric: tabular-nums; }
+.extra-cash-history time, .extra-cash-history small { color: var(--muted); font-size: .76rem; }
+.extra-cash-history [data-flow="in"] > div:last-child strong { color: color-mix(in oklab, var(--green) 64%, var(--ink)); }
+.extra-cash-history [data-flow="out"] > div:last-child strong { color: color-mix(in oklab, var(--red) 64%, var(--ink)); }
+.extra-cash-pagination { display: flex; justify-content: space-between; gap: 8px; }
 
 .gain-reserve-button { width: 100%; color: var(--ink); text-align: left; cursor: pointer; }
 .gain-reserve-button > b { display: flex; align-items: center; gap: 8px; }
